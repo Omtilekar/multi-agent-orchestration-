@@ -1,0 +1,38 @@
+# local-harness
+
+A local multi-agent assistant for Windows. Each morning it reads your inbox (and later Slack,
+Calendar and GitHub), and a team of local AI agents writes you a one-page briefing. You can also
+chat with it about your own data.
+
+**Privacy model:** every model runs on your machine through [Ollama](https://ollama.com). Email and
+other personal content never go to a cloud service. V1 is read-only: it cannot send, delete or post
+anything.
+
+> Status: pre-alpha, milestone M0. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
+
+## How it works
+
+A **planner** agent splits a request across read-only **specialist** agents, a **critic** checks
+their results (including for prompt injection hidden in emails), and a **synthesizer** writes the
+answer. Agents are built with [Google ADK](https://adk.dev); all model calls queue through one GPU
+lock so an 8 GB GPU is enough. Details: [docs/architecture.md](docs/architecture.md).
+
+## Requirements
+
+- Windows 10/11, an NVIDIA GPU with 8 GB VRAM (or CPU, slowly)
+- [uv](https://docs.astral.sh/uv/) and Python 3.12 (`uv python install 3.12`)
+- [Ollama](https://ollama.com) running locally
+
+## Quick start (development)
+
+```powershell
+git clone <repo-url> local-harness
+cd local-harness
+uv sync
+uv run pre-commit install
+copy .env.example .env
+uv run pytest
+```
+
+Developer guide: [docs/development.md](docs/development.md). Security model:
+[docs/security.md](docs/security.md).

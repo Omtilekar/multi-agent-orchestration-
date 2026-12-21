@@ -1,0 +1,45 @@
+# --- Personal data and credentials: never commit ---
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/README.md
+data/*
+!data/README.md
+logs/*
+!logs/README.md
+*.db
+*.sqlite
+*.sqlite3
+token*.json
+client_secret*.json
+credentials*.json
+
+# --- Claude Code private files ---
+CLAUDE.local.md
+.claude/settings.local.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Benchmark output ---
+bench/results.csv
+bench/summary.md

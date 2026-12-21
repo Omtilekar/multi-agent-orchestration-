@@ -1,0 +1,21 @@
+# Roadmap
+
+Each milestone ends in something runnable, on fake data first. Full plan:
+[project plan](https://claude.ai/artifact/MUHehUx3vs653iyosRoBat).
+
+- [ ] **M0. Runtime and fakes:** pinned ADK, Ollama wrapper with GPU lock, Pydantic message types,
+      SQLite task board, audit log, fake Gmail fixtures, model benchmark.
+      *Done when* a one-agent ADK app answers through Ollama on Windows, two parallel calls run one
+      after the other, every call lands in the audit log, and the benchmark picks the model.
+- [ ] **M1. Email agent and synthesizer:** read-only Gmail tool (`gmail.readonly`), Email agent,
+      synthesizer, briefing graph. *Done when* `briefing run` produces a Markdown briefing from the real inbox.
+- [ ] **M2. Planner routing:** coordinator picks specialists per request.
+      *Done when* the planner routes 30 eval questions correctly at least 90% of the time.
+- [ ] **M3. Critic loop:** schema checks, prompt-injection flags, bounded retry (max 2).
+- [ ] **M4. Chat and memory:** local chat, `nomic-embed-text` memory in SQLite.
+- [ ] **M5. Dashboard:** task board, runs, audit log, critic flags.
+- [ ] **M6. MCP:** Gmail (and Slack) as local MCP servers through `McpToolset` with `tool_filter`.
+- [ ] **M7. Packaging:** Tauri desktop app, Ollama check on start, scheduled morning briefing.
+- [ ] **M8. Slack (after V1, pending decision):** read-only Slack agent as an MCP server.
+
+**V2:** Calendar, GitHub, News; OAuth token into Windows Credential Manager.

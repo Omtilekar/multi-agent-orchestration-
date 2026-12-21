@@ -1,0 +1,52 @@
+# Project: local-harness
+
+A local multi-agent harness for Windows. A planner agent splits a request across read-only
+specialist agents (Email first, then Slack, Calendar, GitHub), a critic checks their typed results,
+and a synthesizer writes the daily briefing or chat answer. Python 3.12 + uv, Google ADK (pinned),
+Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see @docs/security.md).
+
+## Commands
+- Install / update env: `uv sync`
+- All unit + e2e tests (fakes only): `uv run pytest`
+- One test: `uv run pytest tests/unit/test_x.py::test_name -q`
+- Real Gmail (manual only, never CI): `uv run pytest -m integration`
+- Real Ollama (manual only): `uv run pytest -m ollama`
+- Lint + format: `uv run ruff check --fix . ; uv run ruff format .`
+- Types: `uv run mypy`
+- All checks as in CI: `uv run pre-commit run --all-files`
+- Model benchmark: `uv run python bench/bench.py --models <a> <b>`
+
+## Workflow
+- Work comes as numbered tasks: `/start-task` opens `prompts/NNN-slug.md` and branch `task/NNN-slug`;
+  `/finish-task` runs checks, writes the completion report, updates progress.md, commits.
+- One task = one branch = one PR into `main`. Never commit to `main` directly.
+- Plan first (`/plan-feature`) for anything touching more than 2 files.
+- Bug fix: write the failing test first.
+- Conventional Commits: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.
+- Done means: ruff, mypy and pytest pass, progress.md updated, completion report written.
+- Record lasting design choices as an ADR with `/new-adr`.
+
+## Ask Om before
+- Adding any dependency not already in pyproject.toml.
+- Moving or renaming modules, or any refactor across more than one package.
+- Anything that sends, deletes, labels or posts (V1 is read-only everywhere).
+- Requesting a new OAuth scope or adding a cloud model call.
+
+## Conventions
+- `src/harness/`: `agents/` ADK agents, `connectors/` auth + read-only tools, `llm/` model client + GPU
+  lock, `core/` task board / job queue / audit / scheduler, `memory/`, `storage/` (all SQLite access),
+  `schemas/` Pydantic messages, `api/` FastAPI (later).
+- Every tool returns a Pydantic model. Every model output is validated against a schema.
+- Core never imports UI or API code. Scheduler only enqueues jobs; no business logic in it.
+
+## Gotchas
+- LiteLlm model strings must be `ollama_chat/<model>`, not `ollama/` (that loops on tool calls).
+- Every model call goes through the GPU lock in `harness.llm`; one 8 GB GPU cannot run two 8B models.
+- ADK is pinned to an exact version on purpose; upgrades need an ADR and a green eval run.
+- Windows: use `pathlib`, never hard-coded `/` or `\`; MCP stdio servers need the Proactor event loop.
+- Claude cannot read `secrets/`, `data/`, `logs/` or `.env` (deny rules + hook). Ask Om for what you need.
+
+## More context
+- Current state: @progress.md
+- Architecture: @docs/architecture.md
+- Roadmap: ROADMAP.md, decisions: docs/decisions/
