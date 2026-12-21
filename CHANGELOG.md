@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- GPU-locked model client `harness.llm.LocalLlm`: local Ollama only, one call at a time, one metadata-only
+  record per call, provider error text kept out of logs (task 002).
 - Project scaffold: uv project, package layout under `src/harness/`, pre-commit (gitleaks, ruff, mypy),
   GitHub Actions CI, docs and ADRs 0001-0004 (task 001).
 - Claude Code setup: CLAUDE.md, path-scoped rules, `/start-task`, `/finish-task`, `/plan-feature`,

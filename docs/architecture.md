@@ -40,6 +40,19 @@ Only the Gmail API call leaves the machine, to fetch your own mail. No model cal
 | `harness.schemas` | Pydantic messages and results |
 | `harness.api` | FastAPI backend (M5+) |
 
+## Model calls
+Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
+- **Local only:** accepts `ollama_chat/<model>` names (no Ollama `:cloud` tags) and loopback URLs.
+  Proxies, redirects, LiteLLM's price-list download, and LiteLLM globals or request options that could
+  redirect or copy a prompt are switched off or refused.
+- **Errors:** failures surface as `ModelCallError` with only the error type and status code. ADK logs
+  exceptions with tracebacks, and provider messages can quote the prompt.
+- **GPU lock:** one call at a time per process, first come first served, across threads and event loops.
+  It is released before a complete response is handed to ADK, because ADK runs tools at that point and
+  a tool may call a model. Partial stream chunks arrive while it is held.
+- **Record:** each call emits one `ModelCallRecord` (run ID, model, status, timings, token counts; no
+  text). `run_context(run_id)` sets the run ID. Records go to the log until the SQLite audit log exists.
+
 ## Decisions
 - [0001 Use Google ADK, pinned](decisions/0001-use-google-adk.md)
 - [0002 Local-only data boundary](decisions/0002-local-only-data-boundary.md)

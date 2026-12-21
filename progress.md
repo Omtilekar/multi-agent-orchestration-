@@ -2,13 +2,19 @@
 
 Current state only. Older entries move to [docs/history/](docs/history/).
 
-**Milestone:** M0 (not started)
-**Last task:** 001 project scaffold (done)
-**Next task:** 002, first M0 item from ROADMAP.md
+**Milestone:** M0 (in progress)
+**Last task:** 002 GPU-locked Ollama model client (done)
+**Next task:** 003, next M0 item from ROADMAP.md (SQLite audit log and task board)
 
 ## State
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
-- No harness code yet. `uv run pytest` runs the smoke and hook tests only.
+- `harness.llm.LocalLlm` is the model class for all agents: local Ollama only, one call at a time, one
+  `ModelCallRecord` per call. Records go to the log until the SQLite audit log exists.
+- No agents, connectors or storage yet. Nothing loads `.env` yet: set `HARNESS_MODEL` in the shell.
+
+## Known gaps
+- Ollama cloud models are blocked by tag only; a local alias of one would pass.
+- The protect_paths hook does not cover the PowerShell tool.
 
 ## Open decisions
 - Local model: pending `bench/bench.py` results.
