@@ -1,0 +1,35 @@
+"""Deletes old rows from the database. Each entry point runs this once at startup."""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+
+from harness.storage import AuditRepository, Database, TaskRepository
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DAYS = 30
+MAX_DAYS = 3650
+
+
+def retention_days(env: Mapping[str, str] | None = None) -> int:
+    """How long to keep records, from HARNESS_RETENTION_DAYS. An empty value counts as unset."""
+    source = os.environ if env is None else env
+    text = source.get("HARNESS_RETENTION_DAYS") or str(DEFAULT_DAYS)
+    if not re.fullmatch(r"[0-9]{1,4}", text) or not 1 <= int(text) <= MAX_DAYS:
+        raise ValueError(f"HARNESS_RETENTION_DAYS must be a whole number from 1 to {MAX_DAYS}")
+    return int(text)
+
+
+def delete_old_records(database: Database, days: int) -> int:
+    """Delete model calls, tool calls and tasks older than `days`. Returns how many rows went."""
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    deleted = AuditRepository(database).delete_before(cutoff)
+    deleted += TaskRepository(database).delete_before(cutoff)
+    database.compact()  # always, in case an earlier start stopped before it got here
+    logger.info("deleted %d records older than %d days", deleted, days)
+    return deleted

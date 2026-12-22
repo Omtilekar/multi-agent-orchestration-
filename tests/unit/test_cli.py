@@ -86,4 +86,4 @@ def test_an_unusable_data_folder_is_explained(
     monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
     monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "file"))
     assert cli.main([]) == 1
-    assert "Cannot open the database" in capsys.readouterr().err
+    assert "Cannot use the database" in capsys.readouterr().err

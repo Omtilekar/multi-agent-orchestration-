@@ -89,6 +89,13 @@ class Database:
                 raise
             connection.commit()
 
+    def compact(self) -> None:
+        """Rebuild the file from its live rows. Else the text of deleted and changed rows stays readable
+        in it, and SQLite's `secure_delete` misses some copies."""
+        with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as connection:
+            connection.execute("PRAGMA temp_store = MEMORY")  # no second copy in the temp folder
+            connection.execute("VACUUM")
+
     def _migrate(self) -> None:
         with self.transaction() as connection:
             version: int = connection.execute("PRAGMA user_version").fetchone()[0]

@@ -119,8 +119,9 @@ def _prepare_litellm(api_base: str) -> None:
 
     # Both libraries log whole prompts at DEBUG. Set per call, since either may reset its level.
     _raise_level("google_adk", logging.INFO)
-    # Its warnings quote tool names, which the model writes and can copy from an email.
+    # Their warnings quote tool names, which the model writes and can copy from an email.
     _raise_level("google_adk.google.adk.models.lite_llm", logging.ERROR)
+    _raise_level("google_adk.google.adk.flows.llm_flows.tools._caller", logging.ERROR)
     _raise_level("LiteLLM", logging.WARNING)
 
 

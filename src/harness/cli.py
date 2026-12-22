@@ -13,8 +13,10 @@ from datetime import datetime
 from uuid import uuid4
 
 from harness.agents.email import AgentOutputError, run_email_agent
-from harness.connectors.gmail import FakeInbox, InboxError
+from harness.connectors.gmail import FakeInbox
 from harness.connectors.gmail.tools import describe_time
+from harness.core.errors import ToolError
+from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
 from harness.llm import LlmSettings, ModelCallError
@@ -56,13 +58,15 @@ def _run(question: str) -> int:
     try:
         load_env()
         settings = LlmSettings.from_env()
+        keep_days = retention_days()
     except ValueError as error:  # these messages never quote a value
         return _fail(f"Settings problem: {error}")
 
     try:
         database = Database(database_path())
+        delete_old_records(database, keep_days)
     except (OSError, sqlite3.Error) as error:
-        return _fail(f"Cannot open the database {database_path()}: {type(error).__name__}")
+        return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
     run_id = uuid4().hex
     now = datetime.now().astimezone()
     print(f"Asking {settings.model} about the made-up inbox...\n", flush=True)
@@ -80,7 +84,7 @@ def _run(question: str) -> int:
         )
     except ModelCallError as error:
         return _fail(f"{error}. Is Ollama running, and is the model installed? (run {run_id})")
-    except (AgentOutputError, InboxError) as error:
+    except (AgentOutputError, ToolError) as error:
         return _fail(f"The email agent gave up: {error} (run {run_id})")
     except KeyboardInterrupt:
         return _fail(f"Stopped (run {run_id})")

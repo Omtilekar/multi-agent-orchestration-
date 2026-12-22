@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Old records are deleted at every start: model calls, tool calls and tasks older than
+  `HARNESS_RETENTION_DAYS`, 30 by default (task 006).
 - `uv run harness "<question>"`: the first agent answers questions about a made-up inbox through local Ollama,
   and records the run in the database (task 005).
 - SQLite database with an audit log of every model and tool call, and a task board (task 004).
@@ -30,6 +32,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
 ### Fixed
+- Email text can no longer reach the logs through the error message of a tool, or through a tool name the
+  model made up (task 006).
 - Nested types in tool parameters reach the model. Ollama dropped them (task 005).
 - The first model call on a fresh Windows install no longer downloads a tokenizer file, so it works
   offline (task 002).

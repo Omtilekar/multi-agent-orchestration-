@@ -10,12 +10,15 @@ from google.adk.tools.function_tool import FunctionTool
 from google.adk.tools.tool_context import ToolContext
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
+from harness.core.errors import ToolError
+
 
 class ModelTool(FunctionTool):
     """Wraps a function that returns a Pydantic model.
 
     ADK passes on arguments as the model wrote them, so `"7"` or `null` would crash a tool that wants a
-    number. It would also show the model the result's `repr` instead of its JSON.
+    number. It would also show the model the result's `repr` instead of its JSON, and log the message of
+    any exception, which can quote an email.
     """
 
     def __init__(self, func: Callable[..., BaseModel]) -> None:
@@ -34,5 +37,9 @@ class ModelTool(FunctionTool):
         except ValidationError as error:
             wrong = ", ".join(sorted({str(detail["loc"][0]) for detail in error.errors()}))
             return {"error": f"Missing or wrong type: {wrong}. Correct it and call the tool again."}
-        result = await super().run_async(args=checked, tool_context=tool_context)
-        return result.model_dump(mode="json") if isinstance(result, BaseModel) else result
+        try:
+            result = await super().run_async(args=checked, tool_context=tool_context)
+            return result.model_dump(mode="json") if isinstance(result, BaseModel) else result
+        except Exception as error:
+            failure = ToolError(self.name, error)
+        raise failure  # out here, so the original is not attached as its context
