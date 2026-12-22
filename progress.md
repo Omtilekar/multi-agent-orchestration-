@@ -10,6 +10,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
 - `harness.llm.LocalLlm` is the model class for all agents: local Ollama only, one call at a time, one
   `ModelCallRecord` per call. Records go to the log until the SQLite audit log exists.
+- Default local model: `ollama_chat/bonsai-2:9b` (ADR 0005), set through `HARNESS_MODEL`.
+  Thinking is off unless `HARNESS_THINK=true`.
 - No agents, connectors or storage yet. Nothing loads `.env` yet: set `HARNESS_MODEL` in the shell.
 
 ## Known gaps
@@ -17,6 +19,4 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The protect_paths hook does not cover the PowerShell tool.
 
 ## Open decisions
-- Local model: pending `bench/bench.py` results.
 - Slack in V1 (M1b) or after V1 (M8).
-- GitHub remote not created yet.

@@ -46,6 +46,8 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
   Proxies, redirects, LiteLLM's price-list download, and LiteLLM globals or request options that could
   redirect or copy a prompt are switched off or refused. LiteLLM's Windows package has damaged
   tokenizer files that it would replace by downloading, so the harness repairs copies in the temp folder.
+- **Thinking:** off unless `HARNESS_THINK=true`. The choice is sent with every call, because Ollama lets a
+  thinking model think when it is missing.
 - **Errors:** failures surface as `ModelCallError` with only the error type and status code. ADK logs
   exceptions with tracebacks, and provider messages can quote the prompt.
 - **GPU lock:** one call at a time per process, first come first served, across threads and event loops.
@@ -59,3 +61,4 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 - [0002 Local-only data boundary](decisions/0002-local-only-data-boundary.md)
 - [0003 SQLite behind a repository layer](decisions/0003-sqlite-repository-layer.md)
 - [0004 uv for packaging](decisions/0004-uv-for-packaging.md)
+- [0005 bonsai-2:9b as the default local model](decisions/0005-bonsai-default-local-model.md)

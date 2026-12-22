@@ -6,6 +6,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `HARNESS_THINK` setting for model thinking, off by default. Before, Ollama let the model think on
+  every call.
+- `bench/bench_email.py`: 11 harder, made-up email tasks with automatic scoring.
 - GPU-locked model client `harness.llm.LocalLlm`: local Ollama only, one call at a time, one metadata-only
   record per call, provider error text kept out of logs (task 002).
 - Project scaffold: uv project, package layout under `src/harness/`, pre-commit (gitleaks, ruff, mypy),
@@ -13,6 +16,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Claude Code setup: CLAUDE.md, path-scoped rules, `/start-task`, `/finish-task`, `/plan-feature`,
   `/new-adr`, `/new-agent` skills, code-reviewer, test-runner and security-auditor subagents,
   hooks that protect personal data and format Python (task 001).
+
+### Changed
+- `bonsai-2:9b` is the documented default model (ADR 0005).
+- Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
 ### Fixed
 - The first model call on a fresh Windows install no longer downloads a tokenizer file, so it works

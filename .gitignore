@@ -43,3 +43,5 @@ desktop.ini
 # --- Benchmark output ---
 bench/results.csv
 bench/summary.md
+bench/email_results_*.csv
+bench/email_summary_*.md

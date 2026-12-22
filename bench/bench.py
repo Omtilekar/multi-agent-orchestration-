@@ -15,7 +15,8 @@ Standard library only.
 import argparse, csv, json, os, statistics, subprocess, sys, time, urllib.request
 
 NUM_CTX = 4096  # set by --ctx
-HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+# 127.0.0.1, not localhost: Windows tries IPv6 first, which adds about 2 s to every call.
+HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 if not HOST.startswith("http"):
     HOST = "http://" + HOST
 
