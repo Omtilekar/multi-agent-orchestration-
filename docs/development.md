@@ -17,7 +17,7 @@
 | What | Command |
 | --- | --- |
 | Tests (fakes) | `uv run pytest` |
-| Real Gmail | `uv run pytest -m integration` |
+| Real Gmail (after `harness --login`) | `uv run pytest -m integration -s` |
 | Real Ollama | `uv run pytest -m ollama` |
 | Lint + format | `uv run ruff check --fix .` and `uv run ruff format .` |
 | Types | `uv run mypy` |

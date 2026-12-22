@@ -1,0 +1,197 @@
+"""Turns a message from the Gmail API into an `Email` with plain, readable text."""
+
+from __future__ import annotations
+
+import base64
+import re
+from datetime import UTC, datetime
+from email.errors import MessageError
+from email.header import decode_header, make_header
+from email.message import Message
+from html import unescape
+from html.parser import HTMLParser
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from harness.schemas import Email
+
+
+class _GmailModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+
+
+class _Header(_GmailModel):
+    name: str
+    value: str = Field(repr=False)
+
+
+class _Body(_GmailModel):
+    data: str = Field(default="", repr=False)
+
+
+class _Part(_GmailModel):
+    mimeType: str = ""  # noqa: N815  (Google's names)
+    filename: str = ""
+    headers: list[_Header] = []
+    body: _Body = _Body()
+    parts: list[_Part] = []
+
+    def header(self, name: str) -> str:
+        return next((h.value for h in self.headers if h.name.lower() == name), "")
+
+
+class GmailMessage(_GmailModel):
+    id: str
+    internalDate: int  # noqa: N815  (milliseconds since 1970)
+    labelIds: list[str] = []  # noqa: N815
+    snippet: str = Field(default="", repr=False)
+    payload: _Part = _Part()
+
+    def to_email(self) -> Email:
+        return Email(
+            id=self.id,
+            sender=_storable(_decoded(self.payload.header("from"))),
+            subject=_storable(_decoded(self.payload.header("subject"))),
+            received_at=datetime.fromtimestamp(self.internalDate / 1000, UTC),
+            unread="UNREAD" in self.labelIds,
+            body=_storable(self._body()),
+        )
+
+    def _body(self) -> str:
+        texts = [_text(self.payload, kind) for kind in ("text/plain", "text/html")]
+        if texts == [None, None]:
+            return unescape(self.snippet)
+        # Not the snippet if the HTML shows nothing: it can quote what the sender hid.
+        return texts[0] or texts[1] or ""
+
+
+def _storable(text: str) -> str:
+    """Some character sets can produce half characters, which cannot be written as JSON."""
+    return text.encode("utf-8", errors="replace").decode()
+
+
+def _text(part: _Part, mime_type: str) -> str | None:
+    """The text of every part of this type, without attachments. None if there is no such part."""
+    if part.filename:
+        return None
+    if part.mimeType.lower() == mime_type:
+        text = _decode_body(part)
+        return tidy(html_to_text(text) if mime_type == "text/html" else text)
+    found = [_text(child, mime_type) for child in part.parts]
+    texts = [text for text in found if text is not None]
+    return "\n\n".join(text for text in texts if text) if texts else None
+
+
+def _decode_body(part: _Part) -> str:
+    raw = base64.urlsafe_b64decode(part.body.data + "=" * (-len(part.body.data) % 4))
+    message = Message()
+    message["Content-Type"] = part.header("content-type").replace("\n", " ").replace("\r", " ")
+    named = str(message.get_content_charset("utf-8"))
+    # Google usually sends UTF-8, whatever character set the email names. ISO-2022 text would pass as
+    # UTF-8 but be unreadable.
+    for charset in (named, "utf-8") if named.startswith("iso-2022") else ("utf-8", named):
+        try:
+            return raw.decode(charset)
+        except (LookupError, ValueError):
+            continue
+    return raw.decode("cp1252", errors="replace")
+
+
+def _decoded(header: str) -> str:
+    if "=?" not in header:
+        return header
+    try:
+        return str(make_header(decode_header(header)))
+    except (MessageError, LookupError, ValueError):
+        return header
+
+
+_LONG_LINK = re.compile(r"(https?://[^\s/?#<>\"]{1,100})[^\s<>\"]{40,}")
+
+
+def tidy(text: str) -> str:
+    """Shorten what would waste the model's context: tracking links, blank lines and padding."""
+    text = _LONG_LINK.sub(r"\1/...", text)
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+_BREAKS = frozenset(
+    [
+        "address",
+        "article",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "td",
+        "th",
+        "tr",
+        "ul",
+    ]
+)
+_NEVER_SHOWN = frozenset({"script", "style", "title"})
+# Only tags that must be closed: a <p> or <td> often is not, and would hide the rest of the email.
+_CAN_BE_HIDDEN = frozenset(
+    {"a", "b", "center", "div", "em", "font", "i", "span", "strong", "table"}
+)
+_HIDDEN = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)", re.IGNORECASE)
+
+
+class _TextOnly(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.pieces: list[str] = []
+        self._hidden_by = ""
+        self._depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._hidden_by:
+            self._depth += tag == self._hidden_by
+            return
+        style = dict(attrs).get("style") or ""
+        if tag in _NEVER_SHOWN or (tag in _CAN_BE_HIDDEN and _HIDDEN.search(style)):
+            self._hidden_by, self._depth = tag, 1
+        elif tag in _BREAKS:
+            self.pieces.append("\n")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _BREAKS and not self._hidden_by:
+            self.pieces.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self._hidden_by:
+            self._depth -= 1
+            if not self._depth:
+                self._hidden_by = ""
+        elif tag in _BREAKS and not self._hidden_by:
+            self.pieces.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden_by:
+            self.pieces.append(data)
+
+
+def html_to_text(html: str) -> str:
+    """The visible text. Text that the sender hid from the reader is left out where that is easy."""
+    parser = _TextOnly()
+    parser.feed(html)
+    parser.close()
+    return "".join(parser.pieces)

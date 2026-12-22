@@ -1,0 +1,101 @@
+"""The user's real Gmail inbox, read through the Gmail API."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from harness.connectors.gmail.auth import AccessToken
+from harness.connectors.gmail.google import (
+    GmailAnswerUnreadableError,
+    NotFoundError,
+    Send,
+    get_json,
+    send,
+)
+from harness.connectors.gmail.message import GmailMessage
+from harness.schemas import Email, FoundEmails
+
+MAX_LOADED = 25
+"""Emails read per search. More would rarely fit the model's context, and Gmail limits the rate."""
+_MAX_LISTED = 500  # the most that Gmail lists at once
+_PARALLEL = 5
+
+
+class _Listed(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+
+    id: str
+
+
+class _ListPage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+
+    messages: list[_Listed] = []
+
+
+@dataclass(frozen=True)
+class _Unreadable:
+    id: str
+
+
+class GmailInbox:
+    """Make a new one for each run: it keeps the emails it has read, in memory only."""
+
+    def __init__(self, token: AccessToken, send: Send = send) -> None:
+        self._token = token
+        self._send = send
+        self._read: dict[str, Email] = {}
+
+    def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
+        ids = self._list(words, since, unread_only)
+        with ThreadPoolExecutor(_PARALLEL) as pool:
+            results = list(pool.map(self._get, ids[:MAX_LOADED]))
+        unreadable = [result.id for result in results if isinstance(result, _Unreadable)]
+        emails = [result for result in results if isinstance(result, Email)]
+        if unreadable and not emails:  # not one odd email, but a change at Google
+            raise GmailAnswerUnreadableError
+        emails = [email for email in emails if email.received_at >= since]
+        emails.sort(key=lambda email: email.received_at, reverse=True)
+        return FoundEmails(emails=emails, not_loaded=unreadable + ids[MAX_LOADED:])
+
+    def _list(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[str]:
+        params = {
+            "labelIds": ["INBOX", "UNREAD"] if unread_only else ["INBOX"],
+            "q": gmail_query(words, since),
+            "maxResults": _MAX_LISTED,
+            "fields": "messages/id",
+        }
+        answer = get_json(self._send, self._token.get(), "messages", params)
+        try:
+            return [message.id for message in _ListPage.model_validate_json(answer).messages]
+        except ValidationError:
+            raise GmailAnswerUnreadableError from None
+
+    def _get(self, email_id: str) -> Email | _Unreadable | None:
+        """None if the email was deleted in the meantime."""
+        if email_id not in self._read:
+            params = {"format": "full", "fields": "id,internalDate,labelIds,snippet,payload"}
+            path = f"messages/{email_id}"
+            try:
+                answer = get_json(self._send, self._token.get(), path, params)
+            except NotFoundError:
+                return None
+            try:
+                self._read[email_id] = GmailMessage.model_validate_json(answer).to_email()
+            except Exception:  # anyone can send a broken email, and it must not hide the others
+                return _Unreadable(email_id)
+        return self._read[email_id]
+
+
+def gmail_query(words: Sequence[str], since: datetime) -> str:
+    """Quotes each word, so the model's words cannot act as search operators such as `in:trash`."""
+    plain = ("".join(c for c in word if c.isprintable() and c != '"') for word in words)
+    quoted = [f'"{word}"' for word in plain if any(c.isalnum() for c in word)]
+    after = math.ceil(since.timestamp()) - 1  # Gmail may leave out the exact second
+    return " ".join([*quoted, f"after:{after}"])

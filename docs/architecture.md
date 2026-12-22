@@ -26,7 +26,8 @@ flowchart LR
     GM -. OAuth over HTTPS .- G((Google))
 ```
 
-Only the Gmail API call leaves the machine, to fetch your own mail. No model call leaves it.
+Only the Gmail API call leaves the machine, to fetch your own mail. It carries the model's search words, which can
+quote an email, to Google, which already has that email. No model call leaves it.
 
 ## Modules
 | Package | Owns |
@@ -65,14 +66,15 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 
 ## Email agent
 `harness.agents.email.run_email_agent` answers one question as one task: it searches with `search_emails`,
-then returns an `EmailResult` (`answer`, `items`, `sources`, `confidence`). For now the mail is made up.
+then returns an `EmailResult` (`answer`, `items`, `sources`, `confidence`). The mail comes from an `Inbox`: real Gmail
+([connectors.md](connectors.md)) or the made-up one.
 
 - **Code does the exact parts.** The tool says "yesterday" or "3 days ago" next to each email and numbers the
   emails. The model answers with numbers, and code fills in the IDs, senders and dates. Deadlines are
   quoted from the email, not worked out.
 - **Text budget.** Ollama drops the start of a prompt that is too long, so the emails in one prompt together get
   only what `HARNESS_NUM_CTX` leaves free. Emails that do not fit are counted in `left_out`, and the task
-  ends as `partial`.
+  ends as `partial`. Matches that Gmail found but the connector did not read count too.
 - **Checks.** The agent must search first, unless it declines to change something, and may only use emails it was shown. A bad answer gets up to
   two more tries. Each try is limited to 6 model calls.
 - **Tools of any agent** are wrapped in `harness.agents.tools.ModelTool`, because ADK would send the model
@@ -106,3 +108,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0003 SQLite behind a repository layer](decisions/0003-sqlite-repository-layer.md)
 - [0004 uv for packaging](decisions/0004-uv-for-packaging.md)
 - [0005 bonsai-2:9b as the default local model](decisions/0005-bonsai-default-local-model.md)
+- [0006 Gmail without a client library](decisions/0006-gmail-without-client-library.md)

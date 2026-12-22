@@ -32,7 +32,7 @@ def test_render_shows_source_and_quoted_deadline() -> None:
 
 
 def test_render_says_what_was_not_read() -> None:
-    assert "3 more matching emails" in cli.render(result(left_out=3), NOW)
+    assert "Not read: 3 more matching emails." in cli.render(result(left_out=3), NOW)
 
 
 def test_control_characters_are_not_printed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -85,5 +85,32 @@ def test_an_unusable_data_folder_is_explained(
     monkeypatch.setattr(cli, "load_env", lambda: None)
     monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
     monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "file"))
-    assert cli.main([]) == 1
+    assert cli.main(["--fake"]) == 1
     assert "Cannot use the database" in capsys.readouterr().err
+
+
+def test_real_gmail_is_the_default_and_a_missing_sign_in_is_explained(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class SignedOut:
+        def load(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setattr(cli, "WindowsSignInStore", SignedOut)
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path))
+    deleted: list[int] = []
+    monkeypatch.setattr(cli, "delete_old_records", lambda database, days: deleted.append(days))
+    assert cli.main([]) == 1
+    assert "uv run harness --login" in capsys.readouterr().err
+    assert deleted, "old records are deleted at every start, also without a sign-in"
+
+
+def test_login_explains_a_missing_client_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setenv("HARNESS_SECRETS_DIR", str(tmp_path))
+    assert cli.main(["--login"]) == 1
+    assert "docs/gmail-setup.md" in capsys.readouterr().err
