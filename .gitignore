@@ -11,6 +11,7 @@ logs/*
 *.db
 *.sqlite
 *.sqlite3
+*.db-*
 token*.json
 client_secret*.json
 credentials*.json

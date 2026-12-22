@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, NonNegativeFloat, NonNegativeInt
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    NonNegativeInt,
+)
 
 
 class ModelCallStatus(StrEnum):
@@ -28,3 +36,4 @@ class ModelCallRecord(BaseModel):
     output_tokens: NonNegativeInt | None = None
     error_type: str | None = None
     """Exception class name or model error code. Messages can quote content, so they are left out."""
+    finished_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))

@@ -61,7 +61,19 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
   It is released before a complete response is handed to ADK, because ADK runs tools at that point and
   a tool may call a model. Partial stream chunks arrive while it is held.
 - **Record:** each call emits one `ModelCallRecord` (run ID, model, status, timings, token counts; no
-  text). `run_context(run_id)` sets the run ID. Records go to the log until the SQLite audit log exists.
+  text) to the recorder that `LocalLlm` requires. `run_context(run_id)` sets the run ID.
+
+## Database
+One SQLite file, `harness.db` in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
+root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
+transaction uses its own connection, so threads and event loops can share them. Schema changes are
+appended to `_MIGRATIONS` in `harness.storage.database` and run at the next start.
+
+- **Audit log:** `AuditRepository` is the recorder for `LocalLlm`. Tool calls are written by
+  `AuditPlugin(audit)`, which must be the first plugin of every ADK runner. Without it, tool calls are not
+  recorded. If a record cannot be written, the harness logs an error and the run goes on.
+- **Task board:** `TaskBoard` tracks each agent's work in a run: queued, running, then done, partial,
+  failed or cancelled. `start()` succeeds for only one caller.
 
 ## Decisions
 - [0001 Use Google ADK, pinned](decisions/0001-use-google-adk.md)

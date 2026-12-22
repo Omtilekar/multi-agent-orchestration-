@@ -48,12 +48,17 @@ _run_id: ContextVar[str | None] = ContextVar("harness_run_id", default=None)
 
 @contextmanager
 def run_context(run_id: str) -> Iterator[None]:
-    """Tag every model call made inside this block with `run_id`."""
+    """Tag every model and tool call made inside this block with `run_id`."""
     token = _run_id.set(run_id)
     try:
         yield
     finally:
         _run_id.reset(token)
+
+
+def current_run_id() -> str | None:
+    """The run ID set by the innermost `run_context`, if any."""
+    return _run_id.get()
 
 
 class ModelCallError(Exception):
@@ -67,14 +72,9 @@ class ModelCallError(Exception):
 
 
 class ModelCallRecorder(Protocol):
+    """Where call records go. In the harness this is `harness.storage.AuditRepository`."""
+
     def record(self, call: ModelCallRecord) -> None: ...
-
-
-class LogRecorder:
-    """Default recorder: one log line per call, until the SQLite audit log exists."""
-
-    def record(self, call: ModelCallRecord) -> None:
-        logger.info("model_call %s", call.model_dump_json())
 
 
 class _NoRedirectClient(LiteLLMClient):
@@ -152,7 +152,7 @@ class LocalLlm(LiteLlm):
     def __init__(
         self,
         settings: LlmSettings,
-        recorder: ModelCallRecorder | None = None,
+        recorder: ModelCallRecorder,
         *,
         llm_client: LiteLLMClient | None = None,
     ) -> None:
@@ -165,7 +165,7 @@ class LocalLlm(LiteLlm):
             llm_client=llm_client or _NoRedirectClient(),
         )
         self._api_base = settings.api_base
-        self._recorder = recorder or LogRecorder()
+        self._recorder = recorder
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
@@ -221,7 +221,7 @@ class LocalLlm(LiteLlm):
             ended_at = time.perf_counter()
             self._record(
                 ModelCallRecord(
-                    run_id=_run_id.get(),
+                    run_id=current_run_id(),
                     model=model,
                     status=status,
                     queue_wait_s=(started_at or ended_at) - queued_at,
