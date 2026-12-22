@@ -18,6 +18,7 @@ _ENV_VARS = {
     "api_base": "OLLAMA_API_BASE",
     "timeout_s": "HARNESS_MODEL_TIMEOUT_S",
     "num_ctx": "HARNESS_NUM_CTX",
+    "think": "HARNESS_THINK",
 }
 
 
@@ -55,6 +56,7 @@ class LlmSettings(BaseModel):
     api_base: Annotated[str, AfterValidator(require_loopback_url)] = "http://127.0.0.1:11434"
     timeout_s: float = Field(default=300.0, gt=0)
     num_ctx: int = Field(default=4096, gt=0)
+    think: bool = False  # much slower when on (ADR 0005)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Self:

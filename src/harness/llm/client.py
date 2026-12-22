@@ -161,6 +161,7 @@ class LocalLlm(LiteLlm):
             api_base=settings.api_base,
             timeout=settings.timeout_s,
             num_ctx=settings.num_ctx,
+            think=settings.think,  # always sent: Ollama thinks by default if it is missing
             llm_client=llm_client or _NoRedirectClient(),
         )
         self._api_base = settings.api_base

@@ -101,6 +101,21 @@ def test_proxy_settings_are_ignored(
 
 
 @pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("think", [None, False, True])
+def test_ollama_is_told_whether_to_think(think: bool | None, stream: bool) -> None:
+    # Left out of the request, Ollama lets a thinking model think, so "off" must be sent too.
+    choice = {} if think is None else {"think": think}
+    with serve(Stub()) as ollama:
+        settings = LlmSettings(
+            model="ollama_chat/fake", api_base=ollama.url, timeout_s=15, **choice
+        )
+        assert asyncio.run(ask(LocalLlm(settings), stream)) == "hi"
+        requests = [json.loads(body) for body in ollama.bodies]
+        # LiteLLM may also ask for model details, which has no messages.
+        assert [r.get("think") for r in requests if "messages" in r] == [bool(think)]
+
+
+@pytest.mark.parametrize("stream", [False, True])
 def test_redirects_are_not_followed(stream: bool) -> None:
     with serve(Stub()) as elsewhere, serve(Stub(307, elsewhere.url)) as ollama:
         with pytest.raises(ModelCallError):

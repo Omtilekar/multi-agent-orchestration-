@@ -23,8 +23,8 @@ comes from 3 of 11 tasks, and repeat runs gave the same answers, so treat qualit
 
 ## Consequences
 - 8192 context still fits fully on the GPU (3711 MB); `qwen3.5:9b` only fits 87% there.
-- Keep thinking off by default: it made calls about 14 times slower. `LocalLlm` does not send that
-  setting yet, so the model thinks on every call until it does.
+- Keep thinking off by default: it made calls about 14 times slower. Ollama lets the model think
+  unless told not to, so `LocalLlm` always sends the setting (`HARNESS_THINK`, default false).
 - Both models failed the date and time zone task, so do that arithmetic in code.
 - With thinking off it flagged a genuine security alert as phishing: do not act on that label alone.
 - The first load took 33 s once, then 3 to 4 s in later runs.
