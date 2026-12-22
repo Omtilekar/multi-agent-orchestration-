@@ -118,8 +118,9 @@ def _prepare_litellm(api_base: str) -> None:
         os.environ[variable] = ",".join(dict.fromkeys([*current, *filter(None, hosts)]))
 
     # Both libraries log whole prompts at DEBUG. Set per call, since either may reset its level.
-    for name in ("google_adk", "google_adk.google.adk.models.lite_llm"):
-        _raise_level(name, logging.INFO)
+    _raise_level("google_adk", logging.INFO)
+    # Its warnings quote tool names, which the model writes and can copy from an email.
+    _raise_level("google_adk.google.adk.models.lite_llm", logging.ERROR)
     _raise_level("LiteLLM", logging.WARNING)
 
 

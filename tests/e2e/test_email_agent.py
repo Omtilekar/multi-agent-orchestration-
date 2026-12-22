@@ -15,7 +15,13 @@ from typing import Any
 import pytest
 
 from harness import cli
-from harness.agents.email import MAX_ATTEMPTS, MAX_MODEL_CALLS, AgentOutputError, run_email_agent
+from harness.agents.email import (
+    MAX_ATTEMPTS,
+    MAX_MODEL_CALLS,
+    MAX_OUTPUT_TOKENS,
+    AgentOutputError,
+    run_email_agent,
+)
 from harness.connectors.gmail import FakeInbox, InboxError
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, ModelCallError
@@ -166,7 +172,7 @@ def test_model_sees_today_the_labelled_emails_and_one_read_only_tool(
     assert "$ref" not in json.dumps(first["tools"]), "Ollama drops references"
     assert "Today is Tuesday 2027-03-09" in first["messages"][0]["content"]
     assert first["options"]["temperature"] == 0
-    assert first["options"]["num_predict"] == 1024
+    assert first["options"]["num_predict"] == MAX_OUTPUT_TOKENS
 
     [shown] = [m["content"] for m in second["messages"] if m["role"] == "tool"]
     emails = json.loads(shown)["emails"]
@@ -210,7 +216,7 @@ def test_a_bad_answer_gets_one_more_try(
     assert the_task(database) == (TaskStatus.DONE, None)
 
 
-def test_a_second_bad_answer_fails_the_task(
+def test_repeated_bad_answers_fail_the_task(
     ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
     ollama.replies = [{"content": "You should call the school."}]
@@ -226,6 +232,42 @@ def test_an_answer_written_as_json_text_is_accepted(
     ollama.replies = [SEARCH, {"content": f"```json\n{json.dumps(report(1))}\n```"}]
     assert ask().sources[0].email_id == "fake-urgent"
     assert len(ollama.requests) == 2
+
+
+def test_a_request_to_change_something_is_declined_without_a_search(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [
+        call("set_model_response", **report(declined=True, answer="I can only read."))
+    ]
+    assert ask().answer == "I can only read."
+    assert len(ollama.requests) == 1
+
+
+@pytest.mark.parametrize("args", [{"days": "7"}, {"words": None, "days": None}, {"extra": 1}])
+def test_sloppy_search_arguments_still_work(
+    ask: Callable[..., EmailResult], ollama: StubOllama, args: dict[str, Any]
+) -> None:
+    ollama.replies = [call("search_emails", **args), ANSWER]
+    assert ask().sources[0].email_id == "fake-urgent"
+
+
+def test_wrong_search_arguments_can_be_corrected(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [call("search_emails", days="a week"), SEARCH, ANSWER]
+    assert ask().sources[0].email_id == "fake-urgent"
+    assert "wrong type: days" in ollama.requests[1]["messages"][-1]["content"]
+
+
+def test_a_made_up_tool_does_not_put_email_text_in_the_database(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [SEARCH, call("final_answer", text=SUMMARY), ANSWER]
+    ask()
+    stored = AuditRepository(database).tool_calls("run-1")[1]
+    assert stored.tool == "final_answer"
+    assert SUMMARY not in stored.args
 
 
 def test_endless_searching_is_stopped(
@@ -277,13 +319,16 @@ def test_a_long_inbox_fits_the_context_and_is_reported_as_partial(
         )
         for n in range(30)
     ]
-    ollama.replies = [SEARCH, SEARCH, ANSWER]
+    rejected = call("set_model_response", **report(99, answer="word " * 400))
+    ollama.replies = [SEARCH, SEARCH, rejected, SEARCH, SEARCH, ANSWER]
     result = ask(FakeInbox(emails), num_ctx=4096)
     assert result.left_out > 20
     assert the_task(database) == (TaskStatus.PARTIAL, None)
     last = ollama.requests[-1]
     size = len(json.dumps(last["messages"])) + len(json.dumps(last["tools"]))
-    assert size / 3 + 1024 < 4096, "prompt and answer must fit, at 3 characters per token"
+    assert size / 3 + MAX_OUTPUT_TOKENS < 4096, (
+        "prompt and answer must fit, at 3 characters per token"
+    )
 
 
 def test_the_command_answers_and_uses_the_database_in_the_data_folder(

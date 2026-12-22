@@ -30,8 +30,8 @@ command that starts the harness, and it closes M0.
 - **The prompt fits the context.** Ollama silently drops the start of a prompt that is too long, which
   would be the instructions. So the tool gets a text budget from `HARNESS_NUM_CTX`, and says how many
   emails it left out. The run is then `partial`.
-- **Answers are checked.** The agent must have searched, and may only cite emails it was shown. A bad
-  answer gets one more try, then the run fails.
+- **Answers are checked.** The agent must have searched, unless it declines to change something, and may
+  only cite emails it was shown. A bad answer gets up to two more tries, then the run fails.
 - **Email text is untrusted.** Sender, subject and body reach the model inside one labelled block that an
   email cannot close. Control characters are removed before anything is printed.
 

@@ -133,7 +133,7 @@ def test_call_reaches_local_ollama_and_is_recorded(recorder: ListRecorder) -> No
     assert asyncio.run(scenario()) == REPLY
     sent = client.requests[0]
     assert (sent["model"], sent["api_base"]) == (MODEL, "http://127.0.0.1:11434")
-    assert (sent["timeout"], sent["num_ctx"]) == (300.0, 4096)
+    assert (sent["timeout"], sent["num_ctx"]) == (300.0, 8192)
     [call] = recorder.calls
     assert (call.run_id, call.model, call.status) == ("run-1", MODEL, ModelCallStatus.OK)
     assert (call.prompt_tokens, call.output_tokens) == (11, 7)

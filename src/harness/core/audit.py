@@ -12,6 +12,7 @@ from weakref import WeakKeyDictionary
 
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
+from google.adk.tools.function_tool import FunctionTool
 from google.adk.tools.tool_context import ToolContext
 from pydantic_core import to_jsonable_python
 
@@ -25,9 +26,9 @@ logger = logging.getLogger(__name__)
 MAX_ARGS_CHARS = 500
 MAX_TOOL_NAME_CHARS = 100
 
-# ADK's own tool for handing in a structured answer. Its arguments are the answer, which quotes emails.
-_ANSWER_TOOL = "set_model_response"
-_ANSWER_ARGS = {"omitted": "the agent's answer"}
+# Stored instead of the arguments of anything but our own tools. ADK's `set_model_response` carries the
+# agent's answer, and a tool the model made up can carry anything: both may quote emails.
+_OMITTED = {"omitted": "not one of our tools"}
 
 
 class AuditPlugin(BasePlugin):
@@ -93,7 +94,7 @@ class AuditPlugin(BasePlugin):
         started_at = self._started.pop(tool_context, None)
         if started_at is None:  # already recorded as an error that another callback then handled
             return
-        args = _ANSWER_ARGS if tool.name == _ANSWER_TOOL else tool_args
+        args = tool_args if isinstance(tool, FunctionTool) else _OMITTED
         try:
             self._audit.record_tool_call(
                 ToolCallRecord(

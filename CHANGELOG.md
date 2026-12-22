@@ -23,6 +23,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   hooks that protect personal data and format Python (task 001).
 
 ### Changed
+- The default context is 8192 tokens, which still fits on the GPU with Bonsai (ADR 0005, task 005).
 - Task goals are limited to 1000 characters (task 005).
 - `LocalLlm` requires a recorder, and `LogRecorder` is gone: calls go to the audit log (task 004).
 - `bonsai-2:9b` is the documented default model (ADR 0005).

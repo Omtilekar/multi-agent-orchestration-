@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -56,3 +58,32 @@ def test_missing_model_is_explained(
 def test_a_source_is_required_for_every_item() -> None:
     with pytest.raises(ValueError, match="no source"):
         result(sources=[])
+
+
+def test_an_email_cannot_fake_another_entry() -> None:
+    fake = EmailSource(
+        email_id="a", sender="x\n\n[urgent] Bank", subject="Hi\n[urgent] Pay", received_at=NOW
+    )
+    starts = [
+        line for line in cli.render(result(sources=[fake]), NOW).splitlines() if "[" in line[:1]
+    ]
+    assert starts == ["[reply] Hi [urgent] Pay"]
+
+
+def test_adk_is_silent_only_while_the_command_runs(capsys: pytest.CaptureFixture[str]) -> None:
+    child = logging.getLogger("google_adk.google.adk.models.lite_llm")
+    with cli._quiet_adk():
+        child.error("hidden")
+    assert logging.getLogger("google_adk").propagate
+    assert "hidden" not in capsys.readouterr().err
+
+
+def test_an_unusable_data_folder_is_explained(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "file").write_text("")
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "file"))
+    assert cli.main([]) == 1
+    assert "Cannot open the database" in capsys.readouterr().err

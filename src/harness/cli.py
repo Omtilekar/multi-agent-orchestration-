@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import sqlite3
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from uuid import uuid4
 
@@ -32,15 +34,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not 0 < len(question) <= MAX_GOAL_CHARS:
         parser.error(f"the question must have 1 to {MAX_GOAL_CHARS} characters")
 
-    # ADK prints a traceback for every failure. The short message below is enough here.
-    logging.getLogger("google_adk").setLevel(logging.CRITICAL)
+    with _quiet_adk():
+        return _run(question)
+
+
+@contextmanager
+def _quiet_adk() -> Iterator[None]:
+    """ADK prints a traceback for every failure. The short messages below are enough here."""
+    adk = logging.getLogger("google_adk")
+    propagate, silence = adk.propagate, logging.NullHandler()
+    adk.propagate = False
+    adk.addHandler(silence)
+    try:
+        yield
+    finally:
+        adk.propagate = propagate
+        adk.removeHandler(silence)
+
+
+def _run(question: str) -> int:
     try:
         load_env()
         settings = LlmSettings.from_env()
     except ValueError as error:  # these messages never quote a value
         return _fail(f"Settings problem: {error}")
 
-    database = Database(database_path())
+    try:
+        database = Database(database_path())
+    except (OSError, sqlite3.Error) as error:
+        return _fail(f"Cannot open the database {database_path()}: {type(error).__name__}")
     run_id = uuid4().hex
     now = datetime.now().astimezone()
     print(f"Asking {settings.model} about the made-up inbox...\n", flush=True)
@@ -71,20 +93,25 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def render(result: EmailResult, now: datetime) -> str:
     sources = {source.email_id: source for source in result.sources}
-    lines = [result.answer]
+    lines = [_line(result.answer)]
     for item in result.items:
         source = sources[item.email_id]
         lines += [
             "",
-            f"[{item.category}] {source.subject}",
-            f"  From {source.sender}, {describe_time(source.received_at, now)}",
-            f"  {item.summary}",
+            f"[{item.category}] {_line(source.subject)}",
+            f"  From {_line(source.sender)}, {describe_time(source.received_at, now)}",
+            f"  {_line(item.summary)}",
         ]
         if item.deadline:
-            lines.append(f'  Deadline in the email: "{item.deadline}"')
+            lines.append(f'  Deadline in the email: "{_line(item.deadline)}"')
     if result.left_out:
         lines += ["", f"Not read: {result.left_out} more matching emails did not fit."]
     return "\n".join(lines)
+
+
+def _line(text: str) -> str:
+    """On one line, so text from an email cannot pose as another entry."""
+    return " ".join(text.split())
 
 
 def _print(text: str) -> None:
