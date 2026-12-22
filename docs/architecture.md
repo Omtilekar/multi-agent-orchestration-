@@ -73,11 +73,11 @@ then returns an `EmailResult` (`answer`, `items`, `sources`, `confidence`). For 
 - **Text budget.** Ollama drops the start of a prompt that is too long, so the emails in one prompt together get
   only what `HARNESS_NUM_CTX` leaves free. Emails that do not fit are counted in `left_out`, and the task
   ends as `partial`.
-- **Checks.** The agent must search first and may only use emails it was shown. A bad answer gets up to
+- **Checks.** The agent must search first, unless it declines to change something, and may only use emails it was shown. A bad answer gets up to
   two more tries. Each try is limited to 6 model calls.
 - **Tools of any agent** are wrapped in `harness.agents.tools.ModelTool`, because ADK would send the model
-  the `repr` of a Pydantic result and pass on arguments of the wrong type. `LocalLlm` writes nested tool types out in full, because Ollama drops
-  JSON schema references.
+  the `repr` of a Pydantic result and pass on arguments of the wrong type.
+  `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
 ## Database
 One SQLite file, `harness.db` in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
@@ -87,8 +87,8 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 
 - **Audit log:** `AuditRepository` is the recorder for `LocalLlm`. Tool calls are written by
   `AuditPlugin(audit)`, which must be the first plugin of every ADK runner. Without it, tool calls are not
-  recorded. Arguments are kept only for our own tools
-  (`FunctionTool`), so an agent's final answer is recorded without its text. If a record cannot be written, the harness logs an error and the run goes on.
+  recorded. Arguments are kept only for our own tools (`FunctionTool`), so an agent's final answer is
+  recorded without its text. If a record cannot be written, the harness logs an error and the run goes on.
 - **Task board:** `TaskBoard` tracks each agent's work in a run: queued, running, then done, partial,
   failed or cancelled. `start()` succeeds for only one caller.
 

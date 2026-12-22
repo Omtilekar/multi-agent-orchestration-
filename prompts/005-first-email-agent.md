@@ -1,6 +1,6 @@
 # 005: First email agent, end to end on fake mail
 
-Status: in progress
+Status: done
 Branch: claude/project-thread-i6cr22
 Milestone: M0
 
@@ -40,17 +40,33 @@ command that starts the harness, and it closes M0.
   `src/harness/connectors/gmail/{inbox,fake,tools}.py`, `tests/fixtures/emails/inbox.json`,
   `tests/unit/test_{email_tools,cli}.py`, `tests/e2e/test_email_agent.py`,
   `tests/integration/test_email_agent_ollama.py`
-- Changed: `src/harness/core/audit.py`, `src/harness/llm/client.py`,
+- Changed: `src/harness/llm/settings.py`, `.env.example`, `src/harness/core/audit.py`, `src/harness/llm/client.py`,
   `src/harness/schemas/{task,__init__}.py`, `pyproject.toml`, docs
 
 ## Acceptance
-- [ ] The agent searches and answers through the full HTTP stack against a stub Ollama
-- [ ] Its task, model calls and tool calls are in the database under one run ID
-- [ ] An answer without a search, or citing an email that was not shown, is refused
-- [ ] A failing inbox or model fails the task without a crash or email text in the logs
-- [ ] A long inbox stays inside the context budget and is reported as partial
-- [ ] The agent has exactly one tool, and it only reads
-- [ ] ruff, mypy, pytest green
-- [ ] `uv run harness` answers with Bonsai on Om's machine (manual)
+- [x] The agent searches and answers through the full HTTP stack against a stub Ollama
+- [x] Its task, model calls and tool calls are in the database under one run ID
+- [x] An answer without a search, or citing an email that was not shown, is refused
+- [x] A failing inbox or model fails the task without a crash or email text in the logs
+- [x] A long inbox stays inside the context budget and is reported as partial
+- [x] The agent has exactly one tool, and it only reads
+- [x] ruff, mypy, pytest green
+- [x] `uv run harness` answers with Bonsai on Om's machine (manual)
 
 ## Completion report
+- **Changed:** the files listed above. `LocalLlm` also writes nested tool types out in full, because Ollama
+  drops JSON schema references, and the default context is now 8192 tokens.
+- **Tested:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` and `uv run pytest`
+  (219 passed, Linux; CI also runs Windows). On Om's machine with Bonsai: six questions answered
+  correctly on the main points, and `uv run pytest -m ollama` passed three times in a row.
+- **Reviewed:** code-reviewer and security-auditor on the first version. Fixed: wrong argument types
+  crashed the run, one huge email hid the rest, the command muted ADK's log for the whole process,
+  rejected answers used up the context, and made-up tool calls could store email text.
+- **Found on real Bonsai and fixed:** it declined "Delete the newsletter" without the `items` field, was
+  refused, and repeated itself until the call limit. The old lock test compared two waiting times and
+  failed at random; it now checks that the calls do not overlap.
+- **Deferred:**
+  - Quality: "What needs my attention?" still lists the newsletter, as `fyi`. One summary of the scam
+    email reads like a to-do. For the critic (M3) and the eval set.
+  - Speed: about 13 s per question, of which only about 3 s is the model. Not profiled yet.
+  - A look-alike closing tag in an email, such as `</untrusted-email>`, is not removed.

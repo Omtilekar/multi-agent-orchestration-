@@ -3,7 +3,7 @@
 Each milestone ends in something runnable, on fake data first. Full plan:
 [project plan](https://claude.ai/artifact/MUHehUx3vs653iyosRoBat).
 
-- [ ] **M0. Runtime and fakes:** pinned ADK, Ollama wrapper with GPU lock, Pydantic message types,
+- [x] **M0. Runtime and fakes:** pinned ADK, Ollama wrapper with GPU lock, Pydantic message types,
       SQLite task board, audit log, fake Gmail fixtures, model benchmark.
       *Done when* a one-agent ADK app answers through Ollama on Windows, two parallel calls run one
       after the other, every call lands in the audit log, and the benchmark picks the model.

@@ -2,7 +2,7 @@
 
 Current state only. Older entries move to [docs/history/](docs/history/).
 
-**Milestone:** M0 (in progress)
+**Milestone:** M0 done, M1 next
 **Last task:** 005 first email agent, end to end on fake mail (done)
 **Next task:** 006, first M1 item: read-only Gmail connector
 
@@ -20,10 +20,13 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
-- Nothing deletes old audit rows or tasks yet. Needed before real email (M1). A crash leaves its tasks `running`.
+- Nothing deletes old audit rows or tasks yet. Needed before real email (M1). A crash
+  leaves its tasks `running`.
 - ADK logs the message of an exception raised in a tool, so connector tools must raise errors without
   content, as `InboxError` asks (M1).
 - `search_emails` blocks the event loop while it runs. Real Gmail needs it to be async (M1).
+- A question takes about 13 s, of which only about 3 s is the model. The rest is not profiled yet.
+- "What needs my attention?" also lists the newsletter, and the summary of a scam email can read like a to-do.
 - Ollama cloud models are blocked by tag only; a local alias of one would pass.
 - The protect_paths hook does not cover the PowerShell tool.
 
