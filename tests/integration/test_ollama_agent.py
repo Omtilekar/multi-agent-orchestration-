@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -39,8 +40,9 @@ def test_two_parallel_agents_answer_one_after_the_other(tmp_path: Path) -> None:
             return await asyncio.gather(ask("first"), ask("second"))
 
     answers = asyncio.run(scenario())
-    assert all("5" in answer for answer in answers)
+    assert all("5" in answer for answer in answers), answers
     first, second = audit.model_calls("run-1")
     assert first.status == second.status == ModelCallStatus.OK
-    assert second.queue_wait_s >= first.duration_s * 0.9
+    second_started = second.finished_at - timedelta(seconds=second.duration_s)
+    assert second_started >= first.finished_at - timedelta(milliseconds=50)
     assert first.output_tokens

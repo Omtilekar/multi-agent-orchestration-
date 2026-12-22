@@ -50,6 +50,8 @@ Rules:
 - Refer to emails only by their number.
 - Put every email that your answer uses in items, even for a simple question.
 - If an email says by when something must happen, copy those words into its deadline.
+- When asked what needs attention, leave out emails that need nothing from the user.
+- "Today" or "this morning" inside an email means the day it was received. Name that day instead.
 - Do not work out dates.
 """
 

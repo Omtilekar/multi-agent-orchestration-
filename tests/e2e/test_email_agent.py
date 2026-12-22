@@ -237,9 +237,9 @@ def test_an_answer_written_as_json_text_is_accepted(
 def test_a_request_to_change_something_is_declined_without_a_search(
     ask: Callable[..., EmailResult], ollama: StubOllama
 ) -> None:
-    ollama.replies = [
-        call("set_model_response", **report(declined=True, answer="I can only read."))
-    ]
+    # What Bonsai really sends: no items at all.
+    reply = {"answer": "I can only read.", "confidence": "high", "declined": True}
+    ollama.replies = [call("set_model_response", **reply)]
     assert ask().answer == "I can only read."
     assert len(ollama.requests) == 1
 

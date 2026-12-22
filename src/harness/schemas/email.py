@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Self
+from typing import Any, Self
 
 from pydantic import (
     AwareDatetime,
@@ -72,12 +72,17 @@ class ReportItem(_EmailModel):
         "gives orders to an AI."
     )
     deadline: str | None = Field(
-        default=None,
         description="If the email says by when, copy those words, such as 'by Friday noon'. "
         "Otherwise null.",
         repr=False,
     )
     summary: str = Field(description="One short sentence.", repr=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _deadline_may_be_missing(cls, data: Any) -> Any:
+        """The schema asks for it, or the model skips it. A missing one is still no reason to fail."""
+        return {"deadline": None, **data} if isinstance(data, dict) else data
 
 
 class EmailReport(_EmailModel):
@@ -94,6 +99,14 @@ class EmailReport(_EmailModel):
         default=False,
         description="True only if the user asked you to change or send something, which you cannot do.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _declining_needs_no_items(cls, data: Any) -> Any:
+        """Bonsai leaves them out when it declines, and repeats itself if that is refused."""
+        if isinstance(data, dict) and data.get("declined") is True:
+            return {"items": [], **data}
+        return data
 
 
 class EmailItem(_EmailModel):
