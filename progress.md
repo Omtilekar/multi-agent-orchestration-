@@ -20,4 +20,3 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 
 ## Open decisions
 - Slack in V1 (M1b) or after V1 (M8).
-- GitHub remote not created yet.
