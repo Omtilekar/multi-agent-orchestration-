@@ -17,6 +17,7 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 
 from harness.llm import LlmSettings, LocalLlm, ModelCallError
+from harness.schemas import ModelCallRecord
 
 PROMPT = "prompt-fixture-7f3a"
 ANSWER = {
@@ -28,6 +29,11 @@ ANSWER = {
     "prompt_eval_count": 3,
     "eval_count": 1,
 }
+
+
+class NullRecorder:
+    def record(self, call: ModelCallRecord) -> None:
+        pass
 
 
 class Stub(HTTPServer):
@@ -74,7 +80,7 @@ def serve(stub: Stub) -> Iterator[Stub]:
 
 def make_llm(stub: Stub) -> LocalLlm:
     settings = LlmSettings(model="ollama_chat/fake", api_base=stub.url, timeout_s=15)
-    return LocalLlm(settings)
+    return LocalLlm(settings, NullRecorder())
 
 
 async def ask(llm: LocalLlm, stream: bool) -> str:
@@ -109,7 +115,7 @@ def test_ollama_is_told_whether_to_think(think: bool | None, stream: bool) -> No
         settings = LlmSettings(
             model="ollama_chat/fake", api_base=ollama.url, timeout_s=15, **choice
         )
-        assert asyncio.run(ask(LocalLlm(settings), stream)) == "hi"
+        assert asyncio.run(ask(LocalLlm(settings, NullRecorder()), stream)) == "hi"
         requests = [json.loads(body) for body in ollama.bodies]
         # LiteLLM may also ask for model details, which has no messages.
         assert [r.get("think") for r in requests if "messages" in r] == [bool(think)]

@@ -101,7 +101,7 @@ def recorder() -> ListRecorder:
     return ListRecorder()
 
 
-def make_llm(recorder: ListRecorder | None, client: FakeClient | None = None) -> LocalLlm:
+def make_llm(recorder: ListRecorder, client: FakeClient | None = None) -> LocalLlm:
     return LocalLlm(LlmSettings(model=MODEL), recorder, llm_client=client or FakeClient())
 
 
@@ -266,16 +266,18 @@ def test_breaking_out_of_a_stream_frees_the_lock(recorder: ListRecorder) -> None
 
 
 def test_personal_text_never_reaches_the_logs(
-    caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
+    recorder: ListRecorder,
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     for name in (None, "google_adk", "google_adk.google.adk.models.lite_llm", "LiteLLM", "harness"):
         caplog.set_level(logging.DEBUG, logger=name)
-    asyncio.run(run_agent(make_agent(make_llm(None))))
-    asyncio.run(ask(make_llm(None), stream=True))
+    asyncio.run(run_agent(make_agent(make_llm(recorder))))
+    asyncio.run(ask(make_llm(recorder), stream=True))
     with pytest.raises(ModelCallError):
-        asyncio.run(ask(make_llm(None, FakeClient(ConnectionError(PROMPT)))))
+        asyncio.run(ask(make_llm(recorder, FakeClient(ConnectionError(PROMPT)))))
     out, err = capfd.readouterr()
-    assert caplog.text.count("model_call {") == 3
+    assert len(recorder.calls) == 3
     logged = caplog.text + out + err
     assert PROMPT not in logged
     assert REPLY not in logged

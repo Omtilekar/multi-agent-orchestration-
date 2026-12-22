@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from harness.llm.client import (
     LocalLlm,
-    LogRecorder,
     ModelCallError,
     ModelCallRecorder,
+    current_run_id,
     run_context,
 )
 from harness.llm.settings import LlmSettings
@@ -14,8 +14,8 @@ from harness.llm.settings import LlmSettings
 __all__ = [
     "LlmSettings",
     "LocalLlm",
-    "LogRecorder",
     "ModelCallError",
     "ModelCallRecorder",
+    "current_run_id",
     "run_context",
 ]

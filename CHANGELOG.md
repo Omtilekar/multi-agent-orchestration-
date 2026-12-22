@@ -6,6 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- SQLite database with an audit log of every model and tool call, and a task board (task 004).
 - `harness.env.load_env()` reads settings from `.env`, so `HARNESS_MODEL` no longer has to be set in
   each shell (task 003).
 - `HARNESS_THINK` setting for model thinking, off by default. Before, Ollama let the model think on
@@ -20,6 +21,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   hooks that protect personal data and format Python (task 001).
 
 ### Changed
+- `LocalLlm` requires a recorder, and `LogRecorder` is gone: calls go to the audit log (task 004).
 - `bonsai-2:9b` is the documented default model (ADR 0005).
 - Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
