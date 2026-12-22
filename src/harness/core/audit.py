@@ -16,19 +16,21 @@ from google.adk.tools.function_tool import FunctionTool
 from google.adk.tools.tool_context import ToolContext
 from pydantic_core import to_jsonable_python
 
+from harness.core.errors import ToolError
 from harness.llm import current_run_id
 from harness.schemas import ToolCallRecord, ToolCallStatus
 from harness.storage import AuditRepository
 
 logger = logging.getLogger(__name__)
 
-# The model writes both, so without a limit it could copy a long email into the log.
+# The model writes the arguments, so without a limit it could copy a long email into the log.
 MAX_ARGS_CHARS = 500
-MAX_TOOL_NAME_CHARS = 100
 
 # Stored instead of the arguments of anything but our own tools. ADK's `set_model_response` carries the
 # agent's answer, and a tool the model made up can carry anything: both may quote emails.
 _OMITTED = {"omitted": "not one of our tools"}
+UNKNOWN_TOOL = "<unknown tool>"
+"""Stored instead of a tool name the model made up."""
 
 
 class AuditPlugin(BasePlugin):
@@ -78,7 +80,8 @@ class AuditPlugin(BasePlugin):
     ) -> None:
         cancelled = isinstance(error, asyncio.CancelledError)
         status = ToolCallStatus.CANCELLED if cancelled else ToolCallStatus.ERROR
-        self._record(tool, tool_args, tool_context, status, error_type=type(error).__name__)
+        error_type = error.error_type if isinstance(error, ToolError) else type(error).__name__
+        self._record(tool, tool_args, tool_context, status, error_type=error_type)
 
     def _record(
         self,
@@ -94,13 +97,15 @@ class AuditPlugin(BasePlugin):
         started_at = self._started.pop(tool_context, None)
         if started_at is None:  # already recorded as an error that another callback then handled
             return
+        # ADK stands in a plain BaseTool for a tool that does not exist.
+        name = UNKNOWN_TOOL if type(tool) is BaseTool else tool.name
         args = tool_args if isinstance(tool, FunctionTool) else _OMITTED
         try:
             self._audit.record_tool_call(
                 ToolCallRecord(
                     run_id=current_run_id(),
                     agent=tool_context.agent_name,
-                    tool=tool.name[:MAX_TOOL_NAME_CHARS],
+                    tool=name,
                     status=status,
                     duration_s=time.perf_counter() - started_at,
                     args=_to_json(args)[:MAX_ARGS_CHARS],

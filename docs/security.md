@@ -21,12 +21,15 @@ model. A cloud model may only ever receive public inputs (news, weather), behind
 | OAuth token theft | Token in gitignored `secrets/`; V2 moves it to Windows Credential Manager |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
-| Email text piling up in the audit log | Tool results stored only as a hash; arguments kept only for our own tools, cut to 500 characters; tool names cut to 100. A search can still quote an email |
+| Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
+| Email text piling up in the audit log | Tool results stored only as a hash; arguments kept only for our own tools, cut to 500 characters. The model writes those, even ones the tool refuses, so they can still quote an email |
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
-request, up to 1000 characters) are stored as text. It is not encrypted and nothing deletes old rows yet.
+request, up to 1000 characters) are stored as text. It is not encrypted. Each start of the harness deletes rows older than
+`HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
+nothing is deleted. Backups and the drive itself can still hold older copies.
 A result hash is not anonymous: a short result can be guessed from it.
 
 Keep `HARNESS_DATA_DIR` at `data/`. The Claude Code deny rules and hook do not cover another folder, and a

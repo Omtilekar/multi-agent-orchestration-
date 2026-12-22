@@ -10,7 +10,11 @@ from harness.schemas import Email
 
 
 class InboxError(Exception):
-    """The mailbox could not be read. ADK logs the message, so never put email text in it."""
+    """The mailbox could not be read.
+
+    `ModelTool` passes on only the class name, so raise a subclass for each cause that the user should
+    be able to tell apart. Still keep email text out of the message.
+    """
 
 
 class Inbox(Protocol):

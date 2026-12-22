@@ -76,7 +76,9 @@ then returns an `EmailResult` (`answer`, `items`, `sources`, `confidence`). For 
 - **Checks.** The agent must search first, unless it declines to change something, and may only use emails it was shown. A bad answer gets up to
   two more tries. Each try is limited to 6 model calls.
 - **Tools of any agent** are wrapped in `harness.agents.tools.ModelTool`, because ADK would send the model
-  the `repr` of a Pydantic result and pass on arguments of the wrong type.
+  the `repr` of a Pydantic result, pass on arguments of the wrong type, and log the message of any exception.
+  A failing tool surfaces as `harness.core.errors.ToolError`, which names only the tool and the exception
+  class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
 ## Database
@@ -91,6 +93,12 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
   recorded without its text. If a record cannot be written, the harness logs an error and the run goes on.
 - **Task board:** `TaskBoard` tracks each agent's work in a run: queued, running, then done, partial,
   failed or cancelled. `start()` succeeds for only one caller.
+
+- **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
+  run. It deletes model calls, tool calls and tasks older than `HARNESS_RETENTION_DAYS` (default 30, at
+  least 1), including tasks a crash left `running`. It then rebuilds the file with `VACUUM`,
+  because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
+  A new table that holds personal data must be added there.
 
 ## Decisions
 - [0001 Use Google ADK, pinned](decisions/0001-use-google-adk.md)

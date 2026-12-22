@@ -1,6 +1,8 @@
-"""Audit log rows: one per model call and one per tool call. Rows are only ever added."""
+"""Audit log rows: one per model call and one per tool call. Rows never change, and go once old."""
 
 from __future__ import annotations
+
+from datetime import datetime
 
 from harness.schemas import ModelCallRecord, ToolCallRecord
 from harness.storage.database import Database
@@ -33,6 +35,19 @@ class AuditRepository:
                     :args, :result_sha256, :error_type, :finished_at)
                 """,
                 call.model_dump(mode="json"),
+            )
+
+    def delete_before(self, cutoff: datetime) -> int:
+        """Delete the calls that finished before `cutoff`. Returns how many."""
+        # datetime() turns both sides into UTC, whatever offset they were written with.
+        statements = (
+            "DELETE FROM model_calls WHERE datetime(finished_at) < datetime(?)",
+            "DELETE FROM tool_calls WHERE datetime(finished_at) < datetime(?)",
+        )
+        with self._database.transaction() as connection:
+            return sum(
+                connection.execute(statement, (cutoff.isoformat(),)).rowcount
+                for statement in statements
             )
 
     def model_calls(self, run_id: str) -> list[ModelCallRecord]:

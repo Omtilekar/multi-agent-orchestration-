@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 
 from harness.schemas import Task, TaskStatus
 from harness.storage.database import Database
@@ -36,6 +37,14 @@ class TaskRepository:
                 {**task.model_dump(mode="json"), "expected": expected.value},
             )
             return cursor.rowcount == 1
+
+    def delete_before(self, cutoff: datetime) -> int:
+        """Delete the tasks created before `cutoff`, whatever their status: one that is still running
+        after that long was left behind by a crash. Returns how many."""
+        with self._database.transaction() as connection:
+            return connection.execute(
+                "DELETE FROM tasks WHERE datetime(created_at) < datetime(?)", (cutoff.isoformat(),)
+            ).rowcount
 
     def get(self, task_id: str) -> Task | None:
         with self._database.transaction() as connection:

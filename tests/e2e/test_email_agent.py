@@ -6,8 +6,9 @@ import asyncio
 import json
 import logging
 import threading
+import traceback
 from collections.abc import Callable, Iterator, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from harness.agents.email import (
     run_email_agent,
 )
 from harness.connectors.gmail import FakeInbox, InboxError
+from harness.core.errors import ToolError
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, ModelCallError
 from harness.schemas import (
@@ -30,6 +32,7 @@ from harness.schemas import (
     EmailCategory,
     EmailResult,
     ModelCallStatus,
+    Task,
     TaskStatus,
     ToolCallStatus,
 )
@@ -260,14 +263,22 @@ def test_wrong_search_arguments_can_be_corrected(
     assert "wrong type: days" in ollama.requests[1]["messages"][-1]["content"]
 
 
+def test_a_made_up_tool_name_is_not_logged(
+    ask: Callable[..., EmailResult], ollama: StubOllama, caplog: pytest.LogCaptureFixture
+) -> None:
+    ollama.replies = [SEARCH, call(SUMMARY), ANSWER]
+    ask()
+    assert SUMMARY not in caplog.text
+
+
 def test_a_made_up_tool_does_not_put_email_text_in_the_database(
     ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
-    ollama.replies = [SEARCH, call("final_answer", text=SUMMARY), ANSWER]
+    ollama.replies = [SEARCH, call(f"note {SUMMARY}", text=SUMMARY), ANSWER]
     ask()
     stored = AuditRepository(database).tool_calls("run-1")[1]
-    assert stored.tool == "final_answer"
-    assert SUMMARY not in stored.args
+    assert stored.status == ToolCallStatus.ERROR
+    assert SUMMARY not in stored.model_dump_json()
 
 
 def test_endless_searching_is_stopped(
@@ -293,16 +304,28 @@ def test_a_failing_model_fails_the_task_without_leaking_the_prompt(
     assert "Maya" not in caplog.text
 
 
-def test_a_failing_inbox_fails_the_task(
-    ask: Callable[..., EmailResult], database: Database
+@pytest.mark.parametrize("error_type", [InboxError, UnicodeError])
+def test_a_failing_inbox_fails_the_task_without_leaking_its_message(
+    ask: Callable[..., EmailResult],
+    database: Database,
+    caplog: pytest.LogCaptureFixture,
+    error_type: type[Exception],
 ) -> None:
-    class Offline:
+    class Broken:
         def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[Email]:
-            raise InboxError("no connection")
+            try:
+                raise ValueError(SUMMARY)
+            except ValueError as error:
+                raise error_type(f"cannot read: {SUMMARY}") from error
 
-    with pytest.raises(InboxError):
-        ask(Offline())
-    assert the_task(database) == (TaskStatus.FAILED, "InboxError")
+    with pytest.raises(ToolError, match=f"^search_emails failed: {error_type.__name__}$") as caught:
+        ask(Broken())
+    assert SUMMARY not in "".join(traceback.format_exception(caught.value))
+    assert "search_emails failed" in caplog.text, "ADK logs the failure"
+    assert SUMMARY not in caplog.text
+    assert the_task(database) == (TaskStatus.FAILED, "ToolError")
+    [tool_call] = AuditRepository(database).tool_calls("run-1")
+    assert (tool_call.status, tool_call.error_type) == (ToolCallStatus.ERROR, error_type.__name__)
 
 
 def test_a_long_inbox_fits_the_context_and_is_reported_as_partial(
@@ -341,12 +364,22 @@ def test_the_command_answers_and_uses_the_database_in_the_data_folder(
     monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
     monkeypatch.setenv("OLLAMA_API_BASE", ollama.url)
     monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "home"))
+    monkeypatch.delenv("HARNESS_RETENTION_DAYS", raising=False)
+    tasks = TaskRepository(Database(tmp_path / "home" / "harness.db"))
+    now = datetime.now(UTC)
+    for days in (29, 31):
+        old = Task(
+            run_id=f"{days}d", agent="email", goal="g", created_at=now - timedelta(days=days)
+        )
+        tasks.add(old)
+
     assert cli.main([]) == 0
+    assert tasks.for_run("29d"), "kept for 30 days by default"
+    assert not tasks.for_run("31d")
     out = capsys.readouterr().out
     assert "Call the school." in out
     assert "[urgent] Please call us today" in out
     assert "(today)" in out
-    assert (tmp_path / "home" / "harness.db").exists()
 
     ollama.replies = [500]
     assert cli.main(["Anything from Raj?"]) == 1

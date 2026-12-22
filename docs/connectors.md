@@ -7,7 +7,8 @@ typed capabilities (for example `search_emails`). Every tool returns a
 Pydantic model. Agents receive tools through an explicit allow-list.
 
 A mailbox implements `harness.connectors.gmail.Inbox`, which can only search. `EmailTools` turns it into the
-agent's tool. Make a new one for each run.
+agent's tool. Make a new one for each run. When a mailbox fails, only the class name of its exception reaches
+the logs and the user, so raise a subclass of `InboxError` for each cause worth telling apart.
 
 | Connector | Status | Tools | Scope |
 | --- | --- | --- | --- |

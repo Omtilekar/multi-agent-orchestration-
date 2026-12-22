@@ -19,7 +19,7 @@ from google.adk.tools import FunctionTool
 from google.genai import types
 from litellm import ModelResponse
 
-from harness.core.audit import MAX_ARGS_CHARS, MAX_TOOL_NAME_CHARS, AuditPlugin
+from harness.core.audit import MAX_ARGS_CHARS, UNKNOWN_TOOL, AuditPlugin
 from harness.llm import LlmSettings, LocalLlm, run_context
 from harness.schemas import ModelCallRecord, ModelCallStatus, ToolCallRecord, ToolCallStatus
 from harness.storage import AuditRepository, Database
@@ -133,16 +133,13 @@ def test_a_failing_tool_is_recorded_without_its_message(audit: AuditRepository) 
     assert BODY not in call.model_dump_json()
 
 
-def test_a_tool_name_the_model_made_up_is_recorded(audit: AuditRepository) -> None:
-    assert asyncio.run(run_agent(audit, read_mail, name="send_mail")) == "done"
+def test_a_call_to_a_made_up_tool_is_recorded_without_its_name(
+    audit: AuditRepository, path: Path
+) -> None:
+    assert asyncio.run(run_agent(audit, read_mail, name=BODY)) == "done"
     [call] = audit.tool_calls("run-1")
-    assert (call.tool, call.status) == ("send_mail", ToolCallStatus.ERROR)
-
-
-def test_a_long_made_up_tool_name_is_cut(audit: AuditRepository) -> None:
-    asyncio.run(run_agent(audit, read_mail, name="x" * 3000))
-    [call] = audit.tool_calls("run-1")
-    assert len(call.tool) == MAX_TOOL_NAME_CHARS
+    assert (call.tool, call.status) == (UNKNOWN_TOOL, ToolCallStatus.ERROR)
+    assert BODY.encode() not in path.read_bytes()
 
 
 def test_a_call_without_a_required_argument_is_recorded_as_failed(audit: AuditRepository) -> None:
