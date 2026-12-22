@@ -4,7 +4,7 @@
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then `uv python install 3.12`.
 2. Install [Ollama](https://ollama.com) and pull the chosen model (see `bench/`).
 3. `uv sync` then `uv run pre-commit install`.
-4. `copy .env.example .env` and adjust.
+4. `copy .env.example .env` and adjust. A variable set in the shell wins over the file.
 
 ## Daily loop (Claude Code)
 1. `/start-task` writes `prompts/NNN-slug.md` and creates `task/NNN-slug`. Approve the prompt.

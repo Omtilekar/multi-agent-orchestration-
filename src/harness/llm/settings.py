@@ -64,5 +64,7 @@ class LlmSettings(BaseModel):
         source = os.environ if env is None else env
         values = {field: source[var] for field, var in _ENV_VARS.items() if source.get(var)}
         if "model" not in values:
-            raise ValueError("HARNESS_MODEL is not set, e.g. HARNESS_MODEL=ollama_chat/<model>")
+            raise ValueError(
+                "HARNESS_MODEL is not set: copy .env.example to .env, or set it in the shell"
+            )
         return cls.model_validate(values)

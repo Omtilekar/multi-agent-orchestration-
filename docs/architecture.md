@@ -40,6 +40,13 @@ Only the Gmail API call leaves the machine, to fetch your own mail. No model cal
 | `harness.schemas` | Pydantic messages and results |
 | `harness.api` | FastAPI backend (M5+) |
 
+## Settings
+Settings are environment variables. Each harness entry point must call `harness.env.load_env()` once at startup,
+which fills in what the shell has not set from `.env` in the project root. Only `HARNESS_*` and
+`OLLAMA_API_BASE` are taken from the file, so it cannot turn on a proxy or a cloud key.
+ADK's own `adk web` and `adk run` commands load the whole file instead, so do not use them. Importing
+`harness` never reads the file, so unit tests do not depend on it.
+
 ## Model calls
 Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 - **Local only:** accepts `ollama_chat/<model>` names (no Ollama `:cloud` tags) and loopback URLs.

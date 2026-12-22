@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `harness.env.load_env()` reads settings from `.env`, so `HARNESS_MODEL` no longer has to be set in
+  each shell (task 003).
 - `HARNESS_THINK` setting for model thinking, off by default. Before, Ollama let the model think on
   every call.
 - `bench/bench_email.py`: 11 harder, made-up email tasks with automatic scoring.

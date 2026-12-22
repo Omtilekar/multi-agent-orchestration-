@@ -1,4 +1,4 @@
-"""Manual check against real Ollama: set HARNESS_MODEL, then `uv run pytest -m ollama`."""
+"""Manual check against real Ollama: put HARNESS_MODEL in .env, then `uv run pytest -m ollama`."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from google.adk.agents import LlmAgent
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
+from harness.env import load_env
 from harness.llm import LlmSettings, LocalLlm
 from harness.schemas import ModelCallRecord, ModelCallStatus
 
@@ -23,6 +24,7 @@ class ListRecorder:
 
 @pytest.mark.ollama
 def test_two_parallel_agents_answer_one_after_the_other() -> None:
+    load_env()
     recorder = ListRecorder()
 
     async def ask(name: str) -> str:
