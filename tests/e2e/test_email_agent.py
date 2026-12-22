@@ -1,0 +1,308 @@
+"""The email agent through ADK, LiteLLM and HTTP, against a stub Ollama with recorded replies."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from harness import cli
+from harness.agents.email import MAX_ATTEMPTS, MAX_MODEL_CALLS, AgentOutputError, run_email_agent
+from harness.connectors.gmail import FakeInbox, InboxError
+from harness.core.task_board import TaskBoard
+from harness.llm import LlmSettings, ModelCallError
+from harness.schemas import (
+    Email,
+    EmailCategory,
+    EmailResult,
+    ModelCallStatus,
+    TaskStatus,
+    ToolCallStatus,
+)
+from harness.storage import AuditRepository, Database, TaskRepository
+
+NOW = datetime(2027, 3, 9, 9, 30, tzinfo=timezone(timedelta(hours=-5)))
+QUESTION = "What needs my attention?"
+SUMMARY = "summary-fixture-22c4"
+
+Reply = dict[str, Any]
+
+
+def call(tool: str, **args: Any) -> Reply:
+    return {"content": "", "tool_calls": [{"function": {"name": tool, "arguments": args}}]}
+
+
+def report(*numbers: int, **changes: Any) -> dict[str, Any]:
+    items = [{"email": n, "category": "urgent", "summary": SUMMARY} for n in numbers]
+    return {"answer": "Call the school.", "items": items, "confidence": "high", **changes}
+
+
+SEARCH = call("search_emails", days=7)
+ANSWER = call("set_model_response", **report(1))
+
+
+class StubOllama(HTTPServer):
+    """Sends `replies` in order, repeating the last one. A number is sent as an HTTP error."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), StubHandler)
+        self.replies: list[Reply | int] = [SEARCH, ANSWER]
+        self.requests: list[dict[str, Any]] = []
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
+
+class StubHandler(BaseHTTPRequestHandler):
+    server: StubOllama
+
+    def do_POST(self) -> None:
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        reply: Reply | int = {}
+        if "messages" in request:  # LiteLLM may also ask for model details
+            self.server.requests.append(request)
+            replies = self.server.replies
+            reply = replies.pop(0) if len(replies) > 1 else replies[0]
+        failed = isinstance(reply, int)
+        answer = {
+            "model": "fake",
+            "created_at": "2026-01-01T00:00:00Z",
+            "message": {"role": "assistant", **({} if isinstance(reply, int) else reply)},
+            "done": True,
+            "done_reason": "stop",
+            "prompt_eval_count": 3,
+            "eval_count": 1,
+        }
+        body = json.dumps(request if failed else answer).encode()  # errors echo the prompt
+        self.send_response(reply if isinstance(reply, int) else 200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def ollama() -> Iterator[StubOllama]:
+    stub = StubOllama()
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    yield stub
+    stub.shutdown()
+    stub.server_close()
+
+
+@pytest.fixture
+def database(tmp_path: Path) -> Database:
+    return Database(tmp_path / "harness.db")
+
+
+@pytest.fixture
+def ask(ollama: StubOllama, database: Database, fixtures_dir: Path) -> Callable[..., EmailResult]:
+    def run(inbox: Any = None, **settings: Any) -> EmailResult:
+        return asyncio.run(
+            run_email_agent(
+                QUESTION,
+                run_id="run-1",
+                inbox=inbox or FakeInbox.from_file(fixtures_dir / "emails" / "inbox.json", NOW),
+                settings=LlmSettings(
+                    model="ollama_chat/fake", api_base=ollama.url, timeout_s=15, **settings
+                ),
+                audit=AuditRepository(database),
+                board=TaskBoard(TaskRepository(database)),
+                now=NOW,
+            )
+        )
+
+    return run
+
+
+def the_task(database: Database) -> tuple[TaskStatus, str | None]:
+    [task] = TaskRepository(database).for_run("run-1")
+    assert (task.agent, task.goal) == ("email", QUESTION)
+    return task.status, task.error_type
+
+
+def test_answer_comes_from_the_inbox_and_is_fully_recorded(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    result = ask()
+
+    assert result.answer == "Call the school."
+    [item] = result.items
+    [source] = result.sources
+    assert (item.email_id, item.category) == ("fake-urgent", EmailCategory.URGENT)
+    assert (source.email_id, source.subject) == ("fake-urgent", "Please call us today")
+    assert source.received_at == NOW.replace(hour=7, minute=40)
+    assert result.left_out == 0
+
+    assert the_task(database) == (TaskStatus.DONE, None)
+    audit = AuditRepository(database)
+    assert [c.status for c in audit.model_calls("run-1")] == [ModelCallStatus.OK] * 2
+    tools = audit.tool_calls("run-1")
+    assert [(c.tool, c.status) for c in tools] == [
+        ("search_emails", ToolCallStatus.OK),
+        ("set_model_response", ToolCallStatus.OK),
+    ]
+    assert tools[0].args == '{"days": 7}'
+
+
+def test_model_sees_today_the_labelled_emails_and_one_read_only_tool(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ask()
+    first, second = ollama.requests
+    names = [tool["function"]["name"] for tool in first["tools"]]
+    assert sorted(names) == ["search_emails", "set_model_response"]  # the second only ends the run
+    assert "$ref" not in json.dumps(first["tools"]), "Ollama drops references"
+    assert "Today is Tuesday 2027-03-09" in first["messages"][0]["content"]
+    assert first["options"]["temperature"] == 0
+    assert first["options"]["num_predict"] == 1024
+
+    [shown] = [m["content"] for m in second["messages"] if m["role"] == "tool"]
+    emails = json.loads(shown)["emails"]
+    assert len(emails) == 6
+    assert emails[0]["received"] == "Tuesday 2027-03-09 07:40 (today)"
+    for email in emails:
+        assert email["text"].startswith("<untrusted_email>")
+        assert email["text"].index("</untrusted_email>") == len(email["text"]) - 18
+
+
+def test_answer_text_stays_out_of_the_database_and_the_logs(
+    ask: Callable[..., EmailResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in (None, "google_adk", "LiteLLM", "harness"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    ask()
+    stored = (tmp_path / "harness.db").read_bytes()
+    for text in (SUMMARY, "Maya", "oakfield"):
+        assert text.encode() not in stored
+        assert text not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("bad", "complaint"),
+    [
+        ([SEARCH, call("set_model_response", **report(99))], "only email numbers"),
+        ([call("set_model_response", **report())], "search_emails first"),
+        ([SEARCH, {"content": "You should call the school."}], "every required field"),
+    ],
+)
+def test_a_bad_answer_gets_one_more_try(
+    ask: Callable[..., EmailResult],
+    ollama: StubOllama,
+    database: Database,
+    bad: Sequence[Reply],
+    complaint: str,
+) -> None:
+    ollama.replies = [*bad, SEARCH, ANSWER]
+    assert ask().sources[0].email_id == "fake-urgent"
+    assert complaint in ollama.requests[len(bad)]["messages"][-1]["content"]
+    assert the_task(database) == (TaskStatus.DONE, None)
+
+
+def test_a_second_bad_answer_fails_the_task(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [{"content": "You should call the school."}]
+    with pytest.raises(AgentOutputError):
+        ask()
+    assert len(ollama.requests) == MAX_ATTEMPTS
+    assert the_task(database) == (TaskStatus.FAILED, "AgentOutputError")
+
+
+def test_an_answer_written_as_json_text_is_accepted(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [SEARCH, {"content": f"```json\n{json.dumps(report(1))}\n```"}]
+    assert ask().sources[0].email_id == "fake-urgent"
+    assert len(ollama.requests) == 2
+
+
+def test_endless_searching_is_stopped(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [SEARCH]
+    with pytest.raises(Exception, match="Max number of llm calls"):
+        ask()
+    assert len(ollama.requests) == MAX_MODEL_CALLS
+    assert the_task(database) == (TaskStatus.FAILED, "LlmCallsLimitExceededError")
+
+
+def test_a_failing_model_fails_the_task_without_leaking_the_prompt(
+    ask: Callable[..., EmailResult],
+    ollama: StubOllama,
+    database: Database,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ollama.replies = [SEARCH, 500]
+    with pytest.raises(ModelCallError):
+        ask()
+    assert the_task(database) == (TaskStatus.FAILED, "ModelCallError")
+    assert "Maya" not in caplog.text
+
+
+def test_a_failing_inbox_fails_the_task(
+    ask: Callable[..., EmailResult], database: Database
+) -> None:
+    class Offline:
+        def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[Email]:
+            raise InboxError("no connection")
+
+    with pytest.raises(InboxError):
+        ask(Offline())
+    assert the_task(database) == (TaskStatus.FAILED, "InboxError")
+
+
+def test_a_long_inbox_fits_the_context_and_is_reported_as_partial(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    emails = [
+        Email(
+            id=f"e{n}",
+            sender="a@b.example",
+            subject="s",
+            received_at=NOW - timedelta(minutes=n),
+            unread=True,
+            body="word " * 400,
+        )
+        for n in range(30)
+    ]
+    ollama.replies = [SEARCH, SEARCH, ANSWER]
+    result = ask(FakeInbox(emails), num_ctx=4096)
+    assert result.left_out > 20
+    assert the_task(database) == (TaskStatus.PARTIAL, None)
+    last = ollama.requests[-1]
+    size = len(json.dumps(last["messages"])) + len(json.dumps(last["tools"]))
+    assert size / 3 + 1024 < 4096, "prompt and answer must fit, at 3 characters per token"
+
+
+def test_the_command_answers_and_uses_the_database_in_the_data_folder(
+    ollama: StubOllama,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "load_env", lambda: None)  # never read the developer's own .env
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("OLLAMA_API_BASE", ollama.url)
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "home"))
+    assert cli.main([]) == 0
+    out = capsys.readouterr().out
+    assert "Call the school." in out
+    assert "[urgent] Please call us today" in out
+    assert "(today)" in out
+    assert (tmp_path / "home" / "harness.db").exists()
+
+    ollama.replies = [500]
+    assert cli.main(["Anything from Raj?"]) == 1
+    assert "Is Ollama running" in capsys.readouterr().err

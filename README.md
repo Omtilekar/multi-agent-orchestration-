@@ -32,7 +32,11 @@ uv sync
 uv run pre-commit install
 copy .env.example .env
 uv run pytest
+uv run harness "What needs my attention?"
 ```
+
+The last command needs Ollama and the model in `.env`. It asks the first agent about a made-up inbox, so no
+real email is read yet.
 
 Developer guide: [docs/development.md](docs/development.md). Security model:
 [docs/security.md](docs/security.md).

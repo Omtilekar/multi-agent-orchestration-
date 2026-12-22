@@ -63,6 +63,22 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 - **Record:** each call emits one `ModelCallRecord` (run ID, model, status, timings, token counts; no
   text) to the recorder that `LocalLlm` requires. `run_context(run_id)` sets the run ID.
 
+## Email agent
+`harness.agents.email.run_email_agent` answers one question as one task: it searches with `search_emails`,
+then returns an `EmailResult` (`answer`, `items`, `sources`, `confidence`). For now the mail is made up.
+
+- **Code does the exact parts.** The tool says "yesterday" or "3 days ago" next to each email and numbers the
+  emails. The model answers with numbers, and code fills in the IDs, senders and dates. Deadlines are
+  quoted from the email, not worked out.
+- **Text budget.** Ollama drops the start of a prompt that is too long, so the emails of a run together get
+  only what `HARNESS_NUM_CTX` leaves free. Emails that do not fit are counted in `left_out`, and the task
+  ends as `partial`.
+- **Checks.** The agent must search first and may only use emails it was shown. A bad answer gets one more
+  try. Each try is limited to 6 model calls.
+- **Tools of any agent** are wrapped in `harness.agents.tools.ModelTool`, because ADK would send the model
+  the `repr` of a Pydantic result. `LocalLlm` writes nested tool types out in full, because Ollama drops
+  JSON schema references.
+
 ## Database
 One SQLite file, `harness.db` in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
 root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
@@ -71,7 +87,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 
 - **Audit log:** `AuditRepository` is the recorder for `LocalLlm`. Tool calls are written by
   `AuditPlugin(audit)`, which must be the first plugin of every ADK runner. Without it, tool calls are not
-  recorded. If a record cannot be written, the harness logs an error and the run goes on.
+  recorded. The final answer an agent hands in is recorded without its text. If a record cannot be written, the harness logs an error and the run goes on.
 - **Task board:** `TaskBoard` tracks each agent's work in a run: queued, running, then done, partial,
   failed or cancelled. `start()` succeeds for only one caller.
 

@@ -3,12 +3,15 @@
 > Stub from task 001. Filled in from M1.
 
 A **connector** owns auth and data access for one source and exposes **tools**: single, read-only,
-typed capabilities (for example `get_recent_threads`, `search_emails`). Every tool returns a
+typed capabilities (for example `search_emails`). Every tool returns a
 Pydantic model. Agents receive tools through an explicit allow-list.
+
+A mailbox implements `harness.connectors.gmail.Inbox`, which can only search. `EmailTools` turns it into the
+agent's tool. Make a new one for each run.
 
 | Connector | Status | Tools | Scope |
 | --- | --- | --- | --- |
-| Gmail | planned (M1) | `get_recent_threads`, `search_emails`, `get_thread` | `gmail.readonly` |
+| Gmail | made-up inbox (M0), real mail in M1 | `search_emails` | `gmail.readonly` |
 | Slack | planned (M8) | channel and DM history | read scopes |
 | Calendar | V2 | | read |
 | GitHub | V2 | | read |

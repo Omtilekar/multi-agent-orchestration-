@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 MAX_ARGS_CHARS = 500
 MAX_TOOL_NAME_CHARS = 100
 
+# ADK's own tool for handing in a structured answer. Its arguments are the answer, which quotes emails.
+_ANSWER_TOOL = "set_model_response"
+_ANSWER_ARGS = {"omitted": "the agent's answer"}
+
 
 class AuditPlugin(BasePlugin):
     """Sees the tool calls of every agent in the runner, so no agent has to opt in.
@@ -89,6 +93,7 @@ class AuditPlugin(BasePlugin):
         started_at = self._started.pop(tool_context, None)
         if started_at is None:  # already recorded as an error that another callback then handled
             return
+        args = _ANSWER_ARGS if tool.name == _ANSWER_TOOL else tool_args
         try:
             self._audit.record_tool_call(
                 ToolCallRecord(
@@ -97,7 +102,7 @@ class AuditPlugin(BasePlugin):
                     tool=tool.name[:MAX_TOOL_NAME_CHARS],
                     status=status,
                     duration_s=time.perf_counter() - started_at,
-                    args=_to_json(tool_args)[:MAX_ARGS_CHARS],
+                    args=_to_json(args)[:MAX_ARGS_CHARS],
                     result_sha256=result_sha256,
                     error_type=error_type,
                 )

@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `uv run harness "<question>"`: the first agent answers questions about a made-up inbox through local Ollama,
+  and records the run in the database (task 005).
 - SQLite database with an audit log of every model and tool call, and a task board (task 004).
 - `harness.env.load_env()` reads settings from `.env`, so `HARNESS_MODEL` no longer has to be set in
   each shell (task 003).
@@ -21,10 +23,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   hooks that protect personal data and format Python (task 001).
 
 ### Changed
+- Task goals are limited to 1000 characters (task 005).
 - `LocalLlm` requires a recorder, and `LogRecorder` is gone: calls go to the audit log (task 004).
 - `bonsai-2:9b` is the documented default model (ADR 0005).
 - Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
 ### Fixed
+- Nested types in tool parameters reach the model. Ollama dropped them (task 005).
 - The first model call on a fresh Windows install no longer downloads a tokenizer file, so it works
   offline (task 002).

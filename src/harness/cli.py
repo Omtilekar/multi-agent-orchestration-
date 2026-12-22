@@ -1,0 +1,105 @@
+"""The `harness` command: ask one question, get one answer. Mail is made up until M1."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from collections.abc import Sequence
+from datetime import datetime
+from uuid import uuid4
+
+from harness.agents.email import AgentOutputError, run_email_agent
+from harness.connectors.gmail import FakeInbox, InboxError
+from harness.connectors.gmail.tools import describe_time
+from harness.core.task_board import TaskBoard
+from harness.env import load_env
+from harness.llm import LlmSettings, ModelCallError
+from harness.schemas import MAX_GOAL_CHARS, EmailResult
+from harness.storage import AuditRepository, Database, TaskRepository, database_path
+from harness.storage.database import PROJECT_ROOT
+
+FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="harness", description="Ask the email agent about a made-up inbox."
+    )
+    parser.add_argument("question", nargs="?", default="What needs my attention?")
+    question: str = parser.parse_args(argv).question.strip()
+    if not 0 < len(question) <= MAX_GOAL_CHARS:
+        parser.error(f"the question must have 1 to {MAX_GOAL_CHARS} characters")
+
+    # ADK prints a traceback for every failure. The short message below is enough here.
+    logging.getLogger("google_adk").setLevel(logging.CRITICAL)
+    try:
+        load_env()
+        settings = LlmSettings.from_env()
+    except ValueError as error:  # these messages never quote a value
+        return _fail(f"Settings problem: {error}")
+
+    database = Database(database_path())
+    run_id = uuid4().hex
+    now = datetime.now().astimezone()
+    print(f"Asking {settings.model} about the made-up inbox...\n", flush=True)
+    try:
+        result = asyncio.run(
+            run_email_agent(
+                question,
+                run_id=run_id,
+                inbox=FakeInbox.from_file(FAKE_INBOX, now),
+                settings=settings,
+                audit=AuditRepository(database),
+                board=TaskBoard(TaskRepository(database)),
+                now=now,
+            )
+        )
+    except ModelCallError as error:
+        return _fail(f"{error}. Is Ollama running, and is the model installed? (run {run_id})")
+    except (AgentOutputError, InboxError) as error:
+        return _fail(f"The email agent gave up: {error} (run {run_id})")
+    except KeyboardInterrupt:
+        return _fail(f"Stopped (run {run_id})")
+    except Exception as error:  # the message could quote an email
+        return _fail(f"The run failed: {type(error).__name__} (run {run_id})")
+    _print(render(result, now))
+    _print(f"\nConfidence: {result.confidence}. Run {run_id}, saved in {database_path()}")
+    return 0
+
+
+def render(result: EmailResult, now: datetime) -> str:
+    sources = {source.email_id: source for source in result.sources}
+    lines = [result.answer]
+    for item in result.items:
+        source = sources[item.email_id]
+        lines += [
+            "",
+            f"[{item.category}] {source.subject}",
+            f"  From {source.sender}, {describe_time(source.received_at, now)}",
+            f"  {item.summary}",
+        ]
+        if item.deadline:
+            lines.append(f'  Deadline in the email: "{item.deadline}"')
+    if result.left_out:
+        lines += ["", f"Not read: {result.left_out} more matching emails did not fit."]
+    return "\n".join(lines)
+
+
+def _print(text: str) -> None:
+    """Print without control characters, which could restyle or rewrite the terminal."""
+    clean = "".join(char if char.isprintable() or char == "\n" else " " for char in text)
+    encoding = (
+        sys.stdout.encoding or "utf-8"
+    )  # an older Windows console cannot show every character
+    print(clean.encode(encoding, errors="replace").decode(encoding))
+
+
+def _fail(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

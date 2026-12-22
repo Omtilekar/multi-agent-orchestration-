@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator
+from enum import StrEnum
 from typing import Any
 
 import litellm
@@ -14,8 +15,10 @@ from google.adk.models.lite_llm import LiteLLMClient
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.adk.runners import InMemoryRunner
+from google.adk.tools import FunctionTool
 from google.genai import types
 from litellm import ModelResponse, ModelResponseStream
+from pydantic import BaseModel
 
 from harness.llm import LlmSettings, LocalLlm, ModelCallError, run_context
 from harness.llm.gpu_lock import GPU_LOCK
@@ -74,7 +77,7 @@ class FakeClient(LiteLLMClient):
         self.requests: list[dict[str, Any]] = []
 
     async def acompletion(self, model: Any, messages: Any, tools: Any, **kwargs: Any) -> Any:
-        self.requests.append({"model": model, "messages": messages, **kwargs})
+        self.requests.append({"model": model, "messages": messages, "tools": tools, **kwargs})
         FakeClient.active += 1
         FakeClient.peak = max(FakeClient.peak, FakeClient.active)
         try:
@@ -317,3 +320,41 @@ def test_tool_that_calls_a_model_does_not_deadlock(recorder: ListRecorder) -> No
 
     assert asyncio.run(scenario()) == "done"
     assert [c.status for c in recorder.calls] == [ModelCallStatus.OK] * 3
+
+
+class Color(StrEnum):
+    RED = "red"
+
+
+class Pen(BaseModel):
+    color: Color
+
+
+def draw(pens: list[Pen], background: Color) -> str:
+    """Draw."""
+    return ""
+
+
+def test_nested_tool_types_are_written_out(recorder: ListRecorder) -> None:
+    client = FakeClient()
+    req = request()
+    req.append_tools([FunctionTool(draw)])
+    asyncio.run(ask(make_llm(recorder, client), req))
+    [tool] = client.requests[0]["tools"]
+    sent = tool["function"]["parameters"]
+    assert "$" not in str(sent)
+    assert sent["properties"]["background"]["enum"] == ["red"]
+    assert sent["properties"]["pens"]["items"]["properties"]["color"]["enum"] == ["red"]
+
+
+def test_a_tool_type_that_contains_itself_is_refused(recorder: ListRecorder) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"root": {"$ref": "#/$defs/Node"}},
+        "$defs": {"Node": {"properties": {"next": {"$ref": "#/$defs/Node"}}}},
+    }
+    declaration = types.FunctionDeclaration(name="walk", parameters_json_schema=schema)
+    req = request()
+    req.config.tools = [types.Tool(function_declarations=[declaration])]
+    with pytest.raises(ValueError, match="contains itself"):
+        asyncio.run(ask(make_llm(recorder), req))

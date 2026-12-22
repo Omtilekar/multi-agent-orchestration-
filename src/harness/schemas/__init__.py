@@ -2,13 +2,36 @@
 
 from __future__ import annotations
 
+from harness.schemas.email import (
+    Confidence,
+    Email,
+    EmailCategory,
+    EmailItem,
+    EmailReport,
+    EmailResult,
+    EmailSearchResult,
+    EmailSource,
+    EmailView,
+    ReportItem,
+)
 from harness.schemas.model_call import ModelCallRecord, ModelCallStatus
-from harness.schemas.task import Task, TaskStatus
+from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
 __all__ = [
+    "MAX_GOAL_CHARS",
+    "Confidence",
+    "Email",
+    "EmailCategory",
+    "EmailItem",
+    "EmailReport",
+    "EmailResult",
+    "EmailSearchResult",
+    "EmailSource",
+    "EmailView",
     "ModelCallRecord",
     "ModelCallStatus",
+    "ReportItem",
     "Task",
     "TaskStatus",
     "ToolCallRecord",

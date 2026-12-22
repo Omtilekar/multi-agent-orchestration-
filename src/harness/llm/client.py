@@ -137,6 +137,31 @@ def _check_request(llm_request: LlmRequest, model: str) -> None:
         raise ValueError("http_options.extra_body and headers are not allowed")
 
 
+def _inline_tool_refs(llm_request: LlmRequest) -> None:
+    """Write nested types out in full. Ollama drops `$ref` from tool parameters, so the model would
+    never learn which values such a parameter takes."""
+    for tool in llm_request.config.tools or []:
+        for declaration in getattr(tool, "function_declarations", None) or []:
+            schema = declaration.parameters_json_schema
+            if isinstance(schema, dict) and "$defs" in schema:
+                rest = {key: value for key, value in schema.items() if key != "$defs"}
+                declaration.parameters_json_schema = _inline(rest, schema["$defs"], ())
+
+
+def _inline(node: Any, defs: dict[str, Any], parents: tuple[str, ...]) -> Any:
+    if isinstance(node, list):
+        return [_inline(item, defs, parents) for item in node]
+    if not isinstance(node, dict):
+        return node
+    plain = {key: _inline(value, defs, parents) for key, value in node.items() if key != "$ref"}
+    if not isinstance(ref := node.get("$ref"), str):
+        return plain
+    name = ref.removeprefix("#/$defs/")
+    if name in parents:
+        raise ValueError(f"tool parameter type {name} contains itself")
+    return {**_inline(defs[name], defs, (*parents, name)), **plain}
+
+
 class LocalLlm(LiteLlm):
     """`LiteLlm` limited to Ollama on this machine and serialized through the GPU lock.
 
@@ -180,6 +205,7 @@ class LocalLlm(LiteLlm):
         started_at: float | None = None
         try:
             _check_request(llm_request, model)
+            _inline_tool_refs(llm_request)
             _prepare_litellm(self._api_base)
             queued_at = time.perf_counter()  # the first import takes seconds; it is not queueing
             failure: ModelCallError | None = None
