@@ -24,6 +24,7 @@ from harness.agents.email import (
     run_email_agent,
 )
 from harness.connectors.gmail import FakeInbox, InboxError
+from harness.connectors.gmail.google import GmailBusyError
 from harness.core.errors import ToolError
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, ModelCallError
@@ -31,6 +32,7 @@ from harness.schemas import (
     Email,
     EmailCategory,
     EmailResult,
+    FoundEmails,
     ModelCallStatus,
     Task,
     TaskStatus,
@@ -312,7 +314,7 @@ def test_a_failing_inbox_fails_the_task_without_leaking_its_message(
     error_type: type[Exception],
 ) -> None:
     class Broken:
-        def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[Email]:
+        def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
             try:
                 raise ValueError(SUMMARY)
             except ValueError as error:
@@ -326,6 +328,30 @@ def test_a_failing_inbox_fails_the_task_without_leaking_its_message(
     assert the_task(database) == (TaskStatus.FAILED, "ToolError")
     [tool_call] = AuditRepository(database).tool_calls("run-1")
     assert (tool_call.status, tool_call.error_type) == (ToolCallStatus.ERROR, error_type.__name__)
+
+
+def test_the_command_says_what_to_do_when_gmail_fails(
+    ollama: StubOllama,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Busy:
+        def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
+            raise GmailBusyError
+
+    class SignedIn:
+        def get(self) -> str:
+            return "access-1"
+
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setattr(cli, "AccessToken", lambda store: SignedIn())
+    monkeypatch.setattr(cli, "GmailInbox", lambda token: Busy())
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("OLLAMA_API_BASE", ollama.url)
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path))
+    assert cli.main([]) == 1
+    assert "Try again in a minute" in capsys.readouterr().err
 
 
 def test_a_long_inbox_fits_the_context_and_is_reported_as_partial(
@@ -373,7 +399,7 @@ def test_the_command_answers_and_uses_the_database_in_the_data_folder(
         )
         tasks.add(old)
 
-    assert cli.main([]) == 0
+    assert cli.main(["--fake"]) == 0
     assert tasks.for_run("29d"), "kept for 30 days by default"
     assert not tasks.for_run("31d")
     out = capsys.readouterr().out
@@ -382,5 +408,5 @@ def test_the_command_answers_and_uses_the_database_in_the_data_folder(
     assert "(today)" in out
 
     ollama.replies = [500]
-    assert cli.main(["Anything from Raj?"]) == 1
+    assert cli.main(["--fake", "Anything from Raj?"]) == 1
     assert "Is Ollama running" in capsys.readouterr().err

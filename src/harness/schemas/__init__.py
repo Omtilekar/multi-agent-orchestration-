@@ -12,6 +12,7 @@ from harness.schemas.email import (
     EmailSearchResult,
     EmailSource,
     EmailView,
+    FoundEmails,
     ReportItem,
 )
 from harness.schemas.model_call import ModelCallRecord, ModelCallStatus
@@ -29,6 +30,7 @@ __all__ = [
     "EmailSearchResult",
     "EmailSource",
     "EmailView",
+    "FoundEmails",
     "ModelCallRecord",
     "ModelCallStatus",
     "ReportItem",

@@ -32,6 +32,14 @@ class Email(_EmailModel):
     body: str = Field(repr=False)
 
 
+class FoundEmails(_EmailModel):
+    """What a mailbox returns for one search."""
+
+    emails: list[Email]
+    not_loaded: list[str] = []
+    """IDs of older matches that were not read, because there were too many."""
+
+
 class EmailView(_EmailModel):
     """One message as the model sees it."""
 

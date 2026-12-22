@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import unicodedata
 from datetime import datetime, timedelta
@@ -44,7 +45,7 @@ class EmailTools:
         """Emails that matched a search but were never shown."""
         return len(self._left_out - self._numbers.keys())
 
-    def search_emails(
+    async def search_emails(
         self, words: str = "", days: int = 7, unread_only: bool = False
     ) -> EmailSearchResult:
         """Search the user's inbox. Returns matching emails, newest first.
@@ -57,12 +58,13 @@ class EmailTools:
         """
         midnight = self._now.replace(hour=0, minute=0, second=0, microsecond=0)
         since = midnight - timedelta(days=min(max(days, 1), MAX_DAYS) - 1)
-        found = self._inbox.search(words.split(), since, unread_only)
+        # In a thread, so the wait for Gmail does not hold up other agents.
+        found = await asyncio.to_thread(self._inbox.search, words.split(), since, unread_only)
         self.searches += 1
 
         views: list[EmailView] = []
-        missed: list[str] = []
-        for email in found:
+        missed = list(found.not_loaded)
+        for email in found.emails:
             number = self._numbers.get(email.id, len(self._numbers) + 1)
             view = self._view(number, email)
             size = len(view.model_dump_json().encode())
@@ -94,7 +96,9 @@ class EmailTools:
 
 def _visible(text: str) -> str:
     """Without control and invisible characters, which waste the budget and can hide a closing tag."""
-    return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf"})
+    return "".join(
+        c for c in text if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf", "Cs"}
+    )
 
 
 def describe_time(moment: datetime, now: datetime) -> str:

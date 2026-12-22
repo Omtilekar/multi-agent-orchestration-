@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Real Gmail, read-only: `harness --login`, `harness --logout`, and answers from the user's own inbox. The sign-in is
+  kept in Windows Credential Manager (task 007).
 - Old records are deleted at every start: model calls, tool calls and tasks older than
   `HARNESS_RETENTION_DAYS`, 30 by default (task 006).
 - `uv run harness "<question>"`: the first agent answers questions about a made-up inbox through local Ollama,
@@ -25,6 +27,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   hooks that protect personal data and format Python (task 001).
 
 ### Changed
+- `harness` reads real Gmail by default. The made-up inbox needs `--fake` (task 007).
+- `search_emails` waits for the mailbox in a worker thread (task 007).
 - The default context is 8192 tokens, which still fits on the GPU with Bonsai (ADR 0005, task 005).
 - Task goals are limited to 1000 characters (task 005).
 - `LocalLlm` requires a recorder, and `LogRecorder` is gone: calls go to the audit log (task 004).

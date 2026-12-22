@@ -1,0 +1,268 @@
+"""Signs in to Gmail with Google's flow for desktop apps: browser, loopback address and PKCE."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import secrets
+import threading
+import time
+from collections.abc import Callable, Mapping
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from queue import Empty, Queue
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from harness.connectors.gmail.credentials import SignIn, SignInStore
+from harness.connectors.gmail.google import (
+    REVOKE_URL,
+    TOKEN_URL,
+    GmailAnswerUnreadableError,
+    GmailRefusedError,
+    GmailSignInNeededError,
+    Send,
+    get_json,
+    post_form,
+    send,
+)
+from harness.connectors.gmail.inbox import InboxError
+from harness.storage.database import PROJECT_ROOT
+
+SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+"""The only permission the harness asks for. Never add another."""
+
+_CONSENT_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+_WAIT_FOR_USER_S = 300
+_RENEW_EARLY_S = 60
+
+
+class SignInError(InboxError):
+    """Signing in did not work. The message tells the user what to do."""
+
+
+class _GoogleModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+
+
+class _DesktopClient(_GoogleModel):
+    client_id: str = Field(min_length=1)
+    client_secret: str = Field(min_length=1, repr=False)
+
+
+class _ClientFile(_GoogleModel):
+    installed: _DesktopClient  # the addresses in the file are ignored
+
+
+class _Tokens(_GoogleModel):
+    access_token: str = Field(min_length=1, repr=False)
+    expires_in: float
+    refresh_token: str | None = Field(default=None, repr=False)
+    scope: str = ""
+
+
+class _Profile(_GoogleModel):
+    emailAddress: str = Field(repr=False)  # noqa: N815  (Google's name)
+
+
+class AccessToken:
+    """Gets a short-lived token when needed and keeps it in memory only. Safe to share by threads."""
+
+    def __init__(self, store: SignInStore, send: Send = send) -> None:
+        self._store = store
+        self._send = send
+        self._lock = threading.Lock()
+        self._token = ""
+        self._good_until = 0.0
+
+    def get(self) -> str:
+        with self._lock:
+            if time.monotonic() >= self._good_until:
+                self._renew()
+            return self._token
+
+    def _renew(self) -> None:
+        sign_in = self._store.load()
+        if sign_in is None:
+            raise GmailSignInNeededError
+        tokens = _request_tokens(
+            self._send,
+            {
+                "grant_type": "refresh_token",
+                "client_id": sign_in.client_id,
+                "client_secret": sign_in.client_secret,
+                "refresh_token": sign_in.refresh_token,
+            },
+        )
+        self._token = tokens.access_token
+        self._good_until = time.monotonic() + tokens.expires_in - _RENEW_EARLY_S
+
+
+def secrets_dir(env: Mapping[str, str] | None = None) -> Path:
+    """HARNESS_SECRETS_DIR. A relative folder starts at the project root."""
+    source = os.environ if env is None else env
+    return PROJECT_ROOT / (source.get("HARNESS_SECRETS_DIR") or "secrets")
+
+
+def log_in(
+    folder: Path, store: SignInStore, open_browser: Callable[[str], object], send: Send = send
+) -> str:
+    """Let the user sign in, store the result and return the address of the account."""
+    client = _read_client(folder)
+    verifier = secrets.token_urlsafe(64)
+    state = secrets.token_urlsafe(32)
+    with _Loopback(state) as loopback:
+        open_browser(_consent_url(client, loopback.url, verifier, state))
+        code = loopback.wait()
+    tokens = _request_tokens(
+        send,
+        {
+            "grant_type": "authorization_code",
+            "client_id": client.client_id,
+            "client_secret": client.client_secret,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": loopback.url,
+        },
+    )
+    if tokens.scope.split() != [SCOPE]:
+        _revoke(send, tokens.access_token)
+        raise SignInError(
+            "Google did not grant exactly 'read your email'. Sign in again and allow that box"
+        )
+    if not tokens.refresh_token:
+        raise GmailAnswerUnreadableError
+    store.save(
+        SignIn(
+            client_id=client.client_id,
+            client_secret=client.client_secret,
+            refresh_token=tokens.refresh_token,
+        )
+    )
+    # Also shows right away whether the Gmail API is switched on.
+    answer = get_json(send, tokens.access_token, "profile", {"fields": "emailAddress"})
+    try:
+        return _Profile.model_validate_json(answer).emailAddress
+    except ValidationError:
+        raise GmailAnswerUnreadableError from None
+
+
+def log_out(store: SignInStore, send: Send = send) -> bool:
+    """Forget the sign-in here and at Google. Returns False if Google could not be told."""
+    sign_in = store.load()
+    store.delete()
+    if sign_in is None:
+        return True
+    return _revoke(send, sign_in.refresh_token)
+
+
+def _revoke(send: Send, token: str) -> bool:
+    """End the access at Google. Returns False if that is not certain."""
+    try:
+        post_form(send, REVOKE_URL, {"token": token})
+    except GmailRefusedError as error:
+        return error.reason == "invalid_token"  # it had ended already
+    except InboxError:
+        return False
+    return True
+
+
+def _read_client(folder: Path) -> _DesktopClient:
+    files = list(folder.glob("client_secret*.json"))
+    if len(files) != 1:
+        raise SignInError(
+            f"Expected one client_secret*.json file in {folder}, found {len(files)}."
+            " See docs/gmail-setup.md"
+        )
+    try:
+        return _ClientFile.model_validate_json(files[0].read_bytes()).installed
+    except (OSError, ValidationError):
+        raise SignInError(
+            "The client_secret file is not the one of a 'Desktop app' client. See docs/gmail-setup.md"
+        ) from None
+
+
+def _consent_url(client: _DesktopClient, redirect: str, verifier: str, state: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    query = {
+        "client_id": client.client_id,
+        "redirect_uri": redirect,
+        "response_type": "code",
+        "scope": SCOPE,
+        "state": state,
+        "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+        "code_challenge_method": "S256",
+        "access_type": "offline",
+        "prompt": "consent",  # else Google may leave out the refresh token the second time
+    }
+    return f"{_CONSENT_URL}?{urlencode(query)}"
+
+
+def _request_tokens(send: Send, fields: Mapping[str, str]) -> _Tokens:
+    answer = post_form(send, TOKEN_URL, fields)
+    try:
+        return _Tokens.model_validate_json(answer)
+    except ValidationError:
+        raise GmailAnswerUnreadableError from None
+
+
+class _Loopback:
+    """A web server on this computer only, for the one request that brings the browser back."""
+
+    def __init__(self, state: str) -> None:
+        self._answers: Queue[str | None] = Queue()
+        self._server = _Server(("127.0.0.1", 0), _handler(state, self._answers))
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+
+    def __enter__(self) -> _Loopback:
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def wait(self) -> str:
+        deadline = time.monotonic() + _WAIT_FOR_USER_S
+        while time.monotonic() < deadline:
+            try:
+                code = self._answers.get(timeout=0.5)  # short, else Windows ignores Ctrl+C
+            except Empty:
+                continue
+            if code is None:
+                raise SignInError("The sign-in was cancelled")
+            return code
+        raise SignInError("Nobody signed in within 5 minutes")
+
+
+class _Server(ThreadingHTTPServer):  # threads, because browsers open connections they do not use
+    daemon_threads = True
+    allow_reuse_address = False  # on Windows it would let another program take the same port
+
+
+def _handler(state: str, answers: Queue[str | None]) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def do_GET(self) -> None:
+            query = parse_qs(urlsplit(self.path).query)
+            if not secrets.compare_digest(query.get("state", [""])[0].encode(), state.encode()):
+                self.send_error(404)  # a favicon, or another program that guesses
+                return
+            code = query.get("code", [None])[0]
+            page = b"Signed in. You can close this tab and go back to the terminal."
+            if code is None:
+                page = b"The sign-in was cancelled. You can close this tab."
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            answers.put(code)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """The default prints the address, which holds the code."""
+
+    return Handler

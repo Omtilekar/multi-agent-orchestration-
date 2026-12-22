@@ -1,4 +1,4 @@
-"""The `harness` command: ask one question, get one answer. Mail is made up until M1."""
+"""The `harness` command: ask one question, get one answer. Also signs in to Gmail."""
 
 from __future__ import annotations
 
@@ -7,13 +7,31 @@ import asyncio
 import logging
 import sqlite3
 import sys
+import webbrowser
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from uuid import uuid4
 
 from harness.agents.email import AgentOutputError, run_email_agent
-from harness.connectors.gmail import FakeInbox
+from harness.connectors.gmail import (
+    AccessToken,
+    FakeInbox,
+    GmailInbox,
+    Inbox,
+    InboxError,
+    WindowsSignInStore,
+    log_in,
+    log_out,
+    secrets_dir,
+)
+from harness.connectors.gmail.google import (
+    GmailAnswerUnreadableError,
+    GmailBusyError,
+    GmailRefusedError,
+    GmailSignInNeededError,
+    GmailUnreachableError,
+)
 from harness.connectors.gmail.tools import describe_time
 from harness.core.errors import ToolError
 from harness.core.retention import delete_old_records, retention_days
@@ -24,20 +42,38 @@ from harness.schemas import MAX_GOAL_CHARS, EmailResult
 from harness.storage import AuditRepository, Database, TaskRepository, database_path
 from harness.storage.database import PROJECT_ROOT
 
+# A tool failure passes on only the name of the error.
+_GMAIL_HELP = {
+    type(error).__name__: str(error)
+    for error in (
+        GmailAnswerUnreadableError(),
+        GmailBusyError(),
+        GmailRefusedError("reason not known"),
+        GmailSignInNeededError(),
+        GmailUnreachableError(),
+    )
+}
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="harness", description="Ask the email agent about a made-up inbox."
+        prog="harness", description="Ask the email agent about your Gmail inbox. It can only read."
     )
     parser.add_argument("question", nargs="?", default="What needs my attention?")
-    question: str = parser.parse_args(argv).question.strip()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fake", action="store_true", help="use the made-up inbox")
+    mode.add_argument("--login", action="store_true", help="sign in to Gmail")
+    mode.add_argument("--logout", action="store_true", help="forget the Gmail sign-in")
+    args = parser.parse_args(argv)
+    if args.login or args.logout:
+        return _sign_in() if args.login else _sign_out()
+    question: str = args.question.strip()
     if not 0 < len(question) <= MAX_GOAL_CHARS:
         parser.error(f"the question must have 1 to {MAX_GOAL_CHARS} characters")
 
     with _quiet_adk():
-        return _run(question)
+        return _run(question, fake=args.fake)
 
 
 @contextmanager
@@ -54,7 +90,39 @@ def _quiet_adk() -> Iterator[None]:
         adk.removeHandler(silence)
 
 
-def _run(question: str) -> int:
+def _sign_in() -> int:
+    try:
+        load_env()
+        address = log_in(secrets_dir(), WindowsSignInStore(), _open_browser)
+    except ValueError as error:  # from load_env, which never quotes a value
+        return _fail(f"Settings problem: {error}")
+    except InboxError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    _print(f"Signed in as {address}. The harness can read this mailbox, and nothing else.")
+    return 0
+
+
+def _open_browser(url: str) -> None:
+    print(f"Sign in with Google in your browser. If it does not open, go to:\n{url}\n", flush=True)
+    webbrowser.open(url)
+
+
+def _sign_out() -> int:
+    try:
+        told_google = log_out(WindowsSignInStore())
+    except InboxError as error:
+        return _fail(f"{error}.")
+    print("Signed out. The Gmail sign-in is deleted from this computer.")
+    if not told_google:
+        print(
+            "Google could not be told. Remove the access at https://myaccount.google.com/connections"
+        )
+    return 0
+
+
+def _run(question: str, *, fake: bool) -> int:
     try:
         load_env()
         settings = LlmSettings.from_env()
@@ -67,15 +135,32 @@ def _run(question: str) -> int:
         delete_old_records(database, keep_days)
     except (OSError, sqlite3.Error) as error:
         return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
-    run_id = uuid4().hex
+
     now = datetime.now().astimezone()
-    print(f"Asking {settings.model} about the made-up inbox...\n", flush=True)
+    inbox: Inbox
+    if fake:
+        inbox = FakeInbox.from_file(FAKE_INBOX, now)
+    else:
+        token = AccessToken(WindowsSignInStore())
+        try:
+            token.get()  # a missing sign-in is explained now, not after a model call
+        except InboxError as error:
+            return _fail(f"{error}.")
+        except KeyboardInterrupt:
+            return _fail("Stopped.")
+        inbox = GmailInbox(token)
+
+    run_id = uuid4().hex
+    print(
+        f"Asking {settings.model} about {'the made-up' if fake else 'your Gmail'} inbox...\n",
+        flush=True,
+    )
     try:
         result = asyncio.run(
             run_email_agent(
                 question,
                 run_id=run_id,
-                inbox=FakeInbox.from_file(FAKE_INBOX, now),
+                inbox=inbox,
                 settings=settings,
                 audit=AuditRepository(database),
                 board=TaskBoard(TaskRepository(database)),
@@ -84,7 +169,10 @@ def _run(question: str) -> int:
         )
     except ModelCallError as error:
         return _fail(f"{error}. Is Ollama running, and is the model installed? (run {run_id})")
-    except (AgentOutputError, ToolError) as error:
+    except ToolError as error:
+        help_text = _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
+        return _fail(f"{help_text} (run {run_id})")
+    except AgentOutputError as error:
         return _fail(f"The email agent gave up: {error} (run {run_id})")
     except KeyboardInterrupt:
         return _fail(f"Stopped (run {run_id})")
@@ -109,7 +197,7 @@ def render(result: EmailResult, now: datetime) -> str:
         if item.deadline:
             lines.append(f'  Deadline in the email: "{_line(item.deadline)}"')
     if result.left_out:
-        lines += ["", f"Not read: {result.left_out} more matching emails did not fit."]
+        lines += ["", f"Not read: {result.left_out} more matching emails."]
     return "\n".join(lines)
 
 

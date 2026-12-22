@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, get_type_hints
 
 from google.adk.tools.function_tool import FunctionTool
@@ -14,14 +14,14 @@ from harness.core.errors import ToolError
 
 
 class ModelTool(FunctionTool):
-    """Wraps a function that returns a Pydantic model.
+    """Wraps a function, async or not, that returns a Pydantic model.
 
     ADK passes on arguments as the model wrote them, so `"7"` or `null` would crash a tool that wants a
     number. It would also show the model the result's `repr` instead of its JSON, and log the message of
     any exception, which can quote an email.
     """
 
-    def __init__(self, func: Callable[..., BaseModel]) -> None:
+    def __init__(self, func: Callable[..., BaseModel | Awaitable[BaseModel]]) -> None:
         super().__init__(func)
         hints = get_type_hints(func)
         fields: dict[str, Any] = {

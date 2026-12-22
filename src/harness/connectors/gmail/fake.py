@@ -1,4 +1,4 @@
-"""A made-up inbox, read from a JSON file. Used by tests and by the `harness` command until M1."""
+"""A made-up inbox, read from a JSON file. Used by tests and by `harness --fake`."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt, TypeAdapter
 
-from harness.schemas import Email
+from harness.schemas import Email, FoundEmails
 
 
 class _FakeEmail(BaseModel):
@@ -51,8 +51,8 @@ class FakeInbox:
             ]
         )
 
-    def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[Email]:
-        return [
+    def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
+        emails = [
             email
             for email in self._emails
             if email.received_at >= since
@@ -62,3 +62,4 @@ class FakeInbox:
                 for word in words
             )
         ]
+        return FoundEmails(emails=emails)
