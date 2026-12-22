@@ -59,3 +59,4 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 - [0002 Local-only data boundary](decisions/0002-local-only-data-boundary.md)
 - [0003 SQLite behind a repository layer](decisions/0003-sqlite-repository-layer.md)
 - [0004 uv for packaging](decisions/0004-uv-for-packaging.md)
+- [0005 bonsai-2:9b as the default local model](decisions/0005-bonsai-default-local-model.md)
