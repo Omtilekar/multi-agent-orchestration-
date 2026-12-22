@@ -1,0 +1,241 @@
+"""The model class every agent uses: local Ollama only, one call at a time, one record per call."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import aclosing, contextmanager
+from contextvars import ContextVar
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+
+from google.adk.models.lite_llm import LiteLlm, LiteLLMClient
+from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
+from pydantic import PrivateAttr
+
+from harness.llm.gpu_lock import GPU_LOCK
+from harness.llm.settings import LlmSettings, require_local_model
+from harness.llm.tokenizer import use_bundled_tokenizers
+from harness.schemas import ModelCallRecord, ModelCallStatus
+
+logger = logging.getLogger(__name__)
+
+# Set before anything imports LiteLLM (ADK does so on first use).
+os.environ["LITELLM_MODE"] = "PRODUCTION"  # DEV mode loads .env on import
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"  # else it downloads a price list
+os.environ["ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS"] = "false"  # keep prompts out of traces
+use_bundled_tokenizers()  # else the first call may download a tokenizer file
+
+# LiteLLM globals that can redirect a call or hand its content to other code.
+_FORBIDDEN_LITELLM_GLOBALS = (
+    "api_base",
+    "model_alias_map",
+    "callbacks",
+    "input_callback",
+    "success_callback",
+    "failure_callback",
+    "_async_input_callback",
+    "_async_success_callback",
+    "_async_failure_callback",
+)
+
+_run_id: ContextVar[str | None] = ContextVar("harness_run_id", default=None)
+
+
+@contextmanager
+def run_context(run_id: str) -> Iterator[None]:
+    """Tag every model call made inside this block with `run_id`."""
+    token = _run_id.set(run_id)
+    try:
+        yield
+    finally:
+        _run_id.reset(token)
+
+
+class ModelCallError(Exception):
+    """A model call failed. Holds no provider text, because ADK logs exceptions with tracebacks."""
+
+    def __init__(self, cause: Exception) -> None:
+        self.error_type = type(cause).__name__
+        status = getattr(cause, "status_code", None)
+        self.status_code = status if isinstance(status, int) else None
+        super().__init__(f"model call failed: {self.error_type} (status {self.status_code})")
+
+
+class ModelCallRecorder(Protocol):
+    def record(self, call: ModelCallRecord) -> None: ...
+
+
+class LogRecorder:
+    """Default recorder: one log line per call, until the SQLite audit log exists."""
+
+    def record(self, call: ModelCallRecord) -> None:
+        logger.info("model_call %s", call.model_dump_json())
+
+
+class _NoRedirectClient(LiteLLMClient):
+    """Sends each call through its own HTTP client that refuses redirects."""
+
+    async def acompletion(self, model: Any, messages: Any, tools: Any, **kwargs: Any) -> Any:
+        from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+
+        http: Any = AsyncHTTPHandler(timeout=kwargs.get("timeout"), follow_redirects=False)
+        streaming = False
+        try:
+            reply = await super().acompletion(model, messages, tools, client=http, **kwargs)
+            streaming = bool(kwargs.get("stream"))
+        finally:
+            if not streaming:
+                await http.close()
+        return self._read_then_close(reply, http) if streaming else reply
+
+    @staticmethod
+    async def _read_then_close(chunks: Any, http: Any) -> AsyncGenerator[Any, None]:
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            await http.close()
+
+
+def _prepare_litellm(api_base: str) -> None:
+    """Check and set the LiteLLM state that decides where prompts can go. Runs before each call."""
+    import litellm
+
+    for name in _FORBIDDEN_LITELLM_GLOBALS:
+        if getattr(litellm, name):
+            raise RuntimeError(f"litellm.{name} must stay unset: it could expose prompts")
+
+    # A proxy would see the prompts, so never use one for this machine.
+    litellm.disable_aiohttp_trust_env = True
+    hosts = ["localhost", "127.0.0.1", "::1", urlsplit(api_base).hostname or ""]
+    for variable in ("NO_PROXY", "no_proxy"):
+        current = [host for host in os.environ.get(variable, "").split(",") if host]
+        os.environ[variable] = ",".join(dict.fromkeys([*current, *filter(None, hosts)]))
+
+    # Both libraries log whole prompts at DEBUG. Set per call, since either may reset its level.
+    for name in ("google_adk", "google_adk.google.adk.models.lite_llm"):
+        _raise_level(name, logging.INFO)
+    _raise_level("LiteLLM", logging.WARNING)
+
+
+def _raise_level(name: str, minimum: int) -> None:
+    target = logging.getLogger(name)
+    if target.level < minimum:
+        target.setLevel(minimum)
+
+
+def _check_request(llm_request: LlmRequest, model: str) -> None:
+    require_local_model(model)
+    options = llm_request.config.http_options
+    if options and (options.extra_body or options.headers):
+        # LiteLLM merges extra_body over the final request, so it could replace the checked model.
+        raise ValueError("http_options.extra_body and headers are not allowed")
+
+
+class LocalLlm(LiteLlm):
+    """`LiteLlm` limited to Ollama on this machine and serialized through the GPU lock.
+
+    Partial chunks are yielded while the lock is held, so do not start another model call while
+    reading them, and wrap a stream in `contextlib.aclosing` if you may stop early. Complete
+    responses are yielded after the lock is released, because ADK runs tools (which may call a model
+    themselves) before it asks this generator for the next item.
+    """
+
+    _api_base: str = PrivateAttr()
+    _recorder: ModelCallRecorder = PrivateAttr()
+
+    def __init__(
+        self,
+        settings: LlmSettings,
+        recorder: ModelCallRecorder | None = None,
+        *,
+        llm_client: LiteLLMClient | None = None,
+    ) -> None:
+        super().__init__(
+            model=settings.model,
+            api_base=settings.api_base,
+            timeout=settings.timeout_s,
+            num_ctx=settings.num_ctx,
+            llm_client=llm_client or _NoRedirectClient(),
+        )
+        self._api_base = settings.api_base
+        self._recorder = recorder or LogRecorder()
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse, None]:
+        model = llm_request.model or self.model  # same precedence as LiteLlm
+        complete: list[LlmResponse] = []
+        prompt_tokens: int | None = None
+        output_tokens: int | None = None
+        status = ModelCallStatus.ERROR
+        error_type: str | None = None
+        queued_at = time.perf_counter()
+        started_at: float | None = None
+        try:
+            _check_request(llm_request, model)
+            _prepare_litellm(self._api_base)
+            queued_at = time.perf_counter()  # the first import takes seconds; it is not queueing
+            failure: ModelCallError | None = None
+            async with GPU_LOCK:
+                started_at = time.perf_counter()
+                try:
+                    async with aclosing(
+                        super().generate_content_async(llm_request, stream)
+                    ) as replies:
+                        async for reply in replies:
+                            if usage := reply.usage_metadata:
+                                prompt_tokens = usage.prompt_token_count
+                                output_tokens = usage.candidates_token_count
+                            if reply.error_code:
+                                code = reply.error_code
+                                error_type = str(getattr(code, "value", code))
+                            if reply.partial:
+                                yield reply
+                            else:
+                                complete.append(reply)
+                except Exception as error:
+                    failure = ModelCallError(error)
+            if failure:  # raised out here so the original is not attached as its context
+                raise failure
+            status = ModelCallStatus.ERROR if error_type else ModelCallStatus.OK
+        except GeneratorExit:
+            status = ModelCallStatus.ABANDONED
+            raise
+        except asyncio.CancelledError:
+            status = ModelCallStatus.CANCELLED
+            raise
+        except ModelCallError as error:
+            error_type = error.error_type
+            raise
+        except BaseException as error:
+            error_type = type(error).__name__
+            raise
+        finally:
+            ended_at = time.perf_counter()
+            self._record(
+                ModelCallRecord(
+                    run_id=_run_id.get(),
+                    model=model,
+                    status=status,
+                    queue_wait_s=(started_at or ended_at) - queued_at,
+                    duration_s=ended_at - (started_at or ended_at),
+                    prompt_tokens=prompt_tokens,
+                    output_tokens=output_tokens,
+                    error_type=error_type,
+                )
+            )
+        for reply in complete:
+            yield reply
+
+    def _record(self, call: ModelCallRecord) -> None:
+        """A broken recorder must not lose a good answer or hide the real error."""
+        try:
+            self._recorder.record(call)
+        except Exception as error:
+            logger.error("model_call record failed: %s", type(error).__name__)
