@@ -13,3 +13,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Claude Code setup: CLAUDE.md, path-scoped rules, `/start-task`, `/finish-task`, `/plan-feature`,
   `/new-adr`, `/new-agent` skills, code-reviewer, test-runner and security-auditor subagents,
   hooks that protect personal data and format Python (task 001).
+
+### Fixed
+- The first model call on a fresh Windows install no longer downloads a tokenizer file, so it works
+  offline (task 002).

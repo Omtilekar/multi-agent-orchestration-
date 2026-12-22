@@ -19,6 +19,7 @@ from pydantic import PrivateAttr
 
 from harness.llm.gpu_lock import GPU_LOCK
 from harness.llm.settings import LlmSettings, require_local_model
+from harness.llm.tokenizer import use_bundled_tokenizers
 from harness.schemas import ModelCallRecord, ModelCallStatus
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 os.environ["LITELLM_MODE"] = "PRODUCTION"  # DEV mode loads .env on import
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"  # else it downloads a price list
 os.environ["ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS"] = "false"  # keep prompts out of traces
+use_bundled_tokenizers()  # else the first call may download a tokenizer file
 
 # LiteLLM globals that can redirect a call or hand its content to other code.
 _FORBIDDEN_LITELLM_GLOBALS = (
