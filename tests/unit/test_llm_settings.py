@@ -23,6 +23,11 @@ def test_from_env_reads_every_variable() -> None:
     )
 
 
+def test_default_url_is_the_ipv4_loopback_address() -> None:
+    # On Windows, "localhost" tries IPv6 first, which costs about 0.25 s per call.
+    assert LlmSettings.from_env({"HARNESS_MODEL": MODEL}).api_base == "http://127.0.0.1:11434"
+
+
 @pytest.mark.parametrize("env", [{}, {"HARNESS_MODEL": ""}])
 def test_missing_model_is_a_clear_error(env: dict[str, str]) -> None:
     with pytest.raises(ValueError, match="HARNESS_MODEL is not set"):
@@ -55,7 +60,13 @@ def test_rejects_other_models(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["http://localhost:11434", "http://127.0.0.2:1", "http://[::1]:11434"]
+    "url",
+    [
+        "http://localhost:11434",
+        "http://127.0.0.1:11434",
+        "http://127.0.0.2:1",
+        "http://[::1]:11434",
+    ],
 )
 def test_accepts_loopback_urls(url: str) -> None:
     assert LlmSettings(model=MODEL, api_base=url).api_base == url
