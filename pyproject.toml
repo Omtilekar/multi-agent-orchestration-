@@ -13,6 +13,9 @@ dependencies = [
     "pydantic>=2.10",
 ]
 
+[project.scripts]
+harness = "harness.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

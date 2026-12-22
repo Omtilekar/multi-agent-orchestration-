@@ -13,7 +13,7 @@ Follow `.claude/rules/adk.md` and `.claude/rules/security.md`.
 2. Connector (if new): `src/harness/connectors/<source>/` with auth (credentials from `secrets/`
    via config, never hard-coded) and **read-only** tools only. Each tool returns a Pydantic model.
 3. Agent: `src/harness/agents/<name>.py`. Model from `harness.llm` (GPU-locked wrapper), tools from
-   an explicit allow-list, instruction that labels source text as untrusted data.
+   an explicit allow-list wrapped in `ModelTool`, instruction that labels source text as untrusted data.
 4. Fixtures: `tests/fixtures/<source>/` with fake data including at least one prompt-injection case.
 5. Tests: unit tests for tools with fakes; one e2e test through the agent with a recorded model reply.
 6. Register it with the planner and add routing examples to `evals/`.

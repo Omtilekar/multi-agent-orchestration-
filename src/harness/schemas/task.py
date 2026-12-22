@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+MAX_GOAL_CHARS = 1000
+
 
 class TaskStatus(StrEnum):
     QUEUED = "queued"
@@ -26,7 +28,7 @@ class Task(BaseModel):
     id: str = Field(default_factory=lambda: uuid4().hex)
     run_id: str
     agent: str
-    goal: str
+    goal: str = Field(min_length=1, max_length=MAX_GOAL_CHARS)
     status: TaskStatus = TaskStatus.QUEUED
     error_type: str | None = Field(default=None, pattern=r"^\w+$")
     """Exception class name. Messages can quote content, so they are refused."""

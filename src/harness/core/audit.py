@@ -12,6 +12,7 @@ from weakref import WeakKeyDictionary
 
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
+from google.adk.tools.function_tool import FunctionTool
 from google.adk.tools.tool_context import ToolContext
 from pydantic_core import to_jsonable_python
 
@@ -24,6 +25,10 @@ logger = logging.getLogger(__name__)
 # The model writes both, so without a limit it could copy a long email into the log.
 MAX_ARGS_CHARS = 500
 MAX_TOOL_NAME_CHARS = 100
+
+# Stored instead of the arguments of anything but our own tools. ADK's `set_model_response` carries the
+# agent's answer, and a tool the model made up can carry anything: both may quote emails.
+_OMITTED = {"omitted": "not one of our tools"}
 
 
 class AuditPlugin(BasePlugin):
@@ -89,6 +94,7 @@ class AuditPlugin(BasePlugin):
         started_at = self._started.pop(tool_context, None)
         if started_at is None:  # already recorded as an error that another callback then handled
             return
+        args = tool_args if isinstance(tool, FunctionTool) else _OMITTED
         try:
             self._audit.record_tool_call(
                 ToolCallRecord(
@@ -97,7 +103,7 @@ class AuditPlugin(BasePlugin):
                     tool=tool.name[:MAX_TOOL_NAME_CHARS],
                     status=status,
                     duration_s=time.perf_counter() - started_at,
-                    args=_to_json(tool_args)[:MAX_ARGS_CHARS],
+                    args=_to_json(args)[:MAX_ARGS_CHARS],
                     result_sha256=result_sha256,
                     error_type=error_type,
                 )

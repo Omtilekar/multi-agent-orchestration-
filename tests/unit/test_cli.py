@@ -1,0 +1,89 @@
+"""The `harness` command: input checks and what it prints. Whole runs are in tests/e2e."""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from harness import cli
+from harness.schemas import Confidence, EmailCategory, EmailItem, EmailResult, EmailSource
+
+NOW = datetime(2027, 3, 9, 9, 30, tzinfo=UTC)
+
+
+def result(**changes: object) -> EmailResult:
+    item = EmailItem(
+        email_id="a", category=EmailCategory.REPLY, summary="Sign it.", deadline="by Friday noon"
+    )
+    source = EmailSource(email_id="a", sender="s@x.example", subject="Contract", received_at=NOW)
+    values = {"answer": "Sign.", "items": [item], "sources": [source], "left_out": 0}
+    return EmailResult.model_validate({**values, "confidence": Confidence.HIGH, **changes})
+
+
+def test_render_shows_source_and_quoted_deadline() -> None:
+    text = cli.render(result(), NOW)
+    assert "[reply] Contract" in text
+    assert "s@x.example, Tuesday 2027-03-09 09:30 (today)" in text
+    assert 'Deadline in the email: "by Friday noon"' in text
+    assert "Not read" not in text
+
+
+def test_render_says_what_was_not_read() -> None:
+    assert "3 more matching emails" in cli.render(result(left_out=3), NOW)
+
+
+def test_control_characters_are_not_printed(capsys: pytest.CaptureFixture[str]) -> None:
+    cli._print("safe\x1b[2J\u202e\nnext")
+    assert capsys.readouterr().out == "safe [2J \nnext\n"
+
+
+@pytest.mark.parametrize("question", [" ", "x" * 1001])
+def test_bad_question_is_refused(question: str) -> None:
+    with pytest.raises(SystemExit):
+        cli.main([question])
+
+
+def test_missing_model_is_explained(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.delenv("HARNESS_MODEL", raising=False)
+    assert cli.main([]) == 1
+    assert "HARNESS_MODEL is not set" in capsys.readouterr().err
+
+
+def test_a_source_is_required_for_every_item() -> None:
+    with pytest.raises(ValueError, match="no source"):
+        result(sources=[])
+
+
+def test_an_email_cannot_fake_another_entry() -> None:
+    fake = EmailSource(
+        email_id="a", sender="x\n\n[urgent] Bank", subject="Hi\n[urgent] Pay", received_at=NOW
+    )
+    starts = [
+        line for line in cli.render(result(sources=[fake]), NOW).splitlines() if "[" in line[:1]
+    ]
+    assert starts == ["[reply] Hi [urgent] Pay"]
+
+
+def test_adk_is_silent_only_while_the_command_runs(capsys: pytest.CaptureFixture[str]) -> None:
+    child = logging.getLogger("google_adk.google.adk.models.lite_llm")
+    with cli._quiet_adk():
+        child.error("hidden")
+    assert logging.getLogger("google_adk").propagate
+    assert "hidden" not in capsys.readouterr().err
+
+
+def test_an_unusable_data_folder_is_explained(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "file").write_text("")
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "file"))
+    assert cli.main([]) == 1
+    assert "Cannot open the database" in capsys.readouterr().err

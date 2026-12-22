@@ -8,6 +8,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 ## Commands
 - Install / update env: `uv sync`
 - All unit + e2e tests (fakes only): `uv run pytest`
+- Ask the agent (made-up mail, needs Ollama): `uv run harness "What needs my attention?"`
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
 - Real Gmail (manual only, never CI): `uv run pytest -m integration`
 - Real Ollama (manual only): `uv run pytest -m ollama`
@@ -41,6 +42,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 
 ## Gotchas
 - LiteLlm model strings must be `ollama_chat/<model>`, not `ollama/` (that loops on tool calls).
+- Wrap agent tools in `harness.agents.tools.ModelTool`; ADK sends the model a `repr` of Pydantic results.
 - Every model call goes through the GPU lock in `harness.llm`; one 8 GB GPU cannot run two 8B models.
 - ADK is pinned to an exact version on purpose; upgrades need an ADR and a green eval run.
 - Windows: use `pathlib`, never hard-coded `/` or `\`; MCP stdio servers need the Proactor event loop.

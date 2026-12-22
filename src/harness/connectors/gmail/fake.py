@@ -1,0 +1,64 @@
+"""A made-up inbox, read from a JSON file. Used by tests and by the `harness` command until M1."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime, time, timedelta
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, TypeAdapter
+
+from harness.schemas import Email
+
+
+class _FakeEmail(BaseModel):
+    """Dated by age, so the inbox always looks fresh."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    days_ago: NonNegativeInt
+    at: time
+    sender: str
+    subject: str
+    unread: bool = True
+    body: str
+
+
+_FILE = TypeAdapter(list[_FakeEmail])
+
+
+class FakeInbox:
+    def __init__(self, emails: Sequence[Email]) -> None:
+        self._emails = sorted(emails, key=lambda email: email.received_at, reverse=True)
+
+    @classmethod
+    def from_file(cls, path: Path, now: datetime) -> FakeInbox:
+        """Load the file as it would look at `now`."""
+        return cls(
+            [
+                Email(
+                    id=fake.id,
+                    sender=fake.sender,
+                    subject=fake.subject,
+                    received_at=datetime.combine(
+                        now.date() - timedelta(days=fake.days_ago), fake.at, now.tzinfo
+                    ),
+                    unread=fake.unread,
+                    body=fake.body,
+                )
+                for fake in _FILE.validate_json(path.read_bytes())
+            ]
+        )
+
+    def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[Email]:
+        return [
+            email
+            for email in self._emails
+            if email.received_at >= since
+            and (email.unread or not unread_only)
+            and all(
+                word.casefold() in f"{email.sender}\n{email.subject}\n{email.body}".casefold()
+                for word in words
+            )
+        ]
