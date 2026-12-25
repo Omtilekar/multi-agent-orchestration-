@@ -166,6 +166,17 @@ def test_one_agent_gets_the_question_as_the_user_wrote_it(ollama: StubOllama) ->
     assert not ollama.prompts["choice"]
 
 
+def test_a_part_that_points_back_comes_with_the_whole_question(ollama: StubOllama) -> None:
+    question = "Did Quillmind email me, and what did they release?"
+    ollama.replies["planner"] = [
+        plan(("inbox", "Did Quillmind email me?"), ("ai_news", "What did they release?"))
+    ]
+    assert cli.main(["--fake", question]) == 0
+    news = json.loads(ollama.prompts["choice"][0])[-1]["content"]
+    assert news.startswith(f'Question: What did they release? (Asked as part of: "{question}")')
+    assert question not in ollama.prompts["email"][0], "this part names everything itself"
+
+
 def test_a_news_question_needs_no_gmail(
     ollama: StubOllama, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

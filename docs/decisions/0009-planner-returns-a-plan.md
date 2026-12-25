@@ -16,11 +16,18 @@ right, where one short answer is enough.
   Bonsai got 11 of 20 tuning questions right with that: it often picked some agent, or none where one was needed.
 - The agents never see each other's results. Code puts their answers side by side. No model merges them.
 - If only one agent is needed, it gets the question exactly as the user wrote it, not as the model repeated it.
+- A part with a word such as "they" or "it" is passed on together with the whole question, because the model does not fill in the name.
 - If the planner gives no usable plan twice, the email agent gets the question, and the answer says so.
 - `harness` without a question, and `--briefing`, skip the planner: they are always about email.
 - Routing is measured by our own `evals/routing.py`, not `adk eval`: ADK's command loads all of `.env`, and it compares
   tool calls, which this planner does not make. The prompt is tuned on `routing_dev.json` only, so that the score on the 30
   questions of `routing.json` stays honest.
+
+## Result
+Measured on 2026-12-25 with `bonsai-2:9b`, one run: 27 of 30 (90%), which is exactly the target, and 20 of 20 on the
+tuning questions. Median 0.8 s per question. Wrong: two questions about work that do not say they are about email ("Has Raj
+finished the budget sheet?", "Tell Tom that Thursday at two is fine") went to nobody, and one question for both agents
+went to email only. The prompt was not changed after this run.
 
 ## Consequences
 - No email content can reach the news agent or a website, whatever an email says.

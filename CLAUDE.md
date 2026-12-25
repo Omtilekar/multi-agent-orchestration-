@@ -8,7 +8,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 ## Commands
 - Install / update env: `uv sync`
 - All unit + e2e tests (fakes only): `uv run pytest`
-- Ask the agent (needs Ollama): `uv run harness --fake "What needs my attention?"` (made-up mail),
+- Ask the agents (needs Ollama): `uv run harness --fake "What needs my attention?"` (made-up mail and news),
   or `uv run harness --fake --briefing`. Without
   `--fake` it reads Om's real Gmail: never run that yourself, the output is personal data.
 - AI news (public sites, needs Ollama for summaries): `uv run harness --news`, or with `--fake`
@@ -18,6 +18,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Lint + format: `uv run ruff check --fix . ; uv run ruff format .`
 - Types: `uv run mypy`
 - All checks as in CI: `uv run pre-commit run --all-files`
+- Planner routing eval (made-up questions, needs Ollama): `uv run python evals/routing.py`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
 
 ## Workflow

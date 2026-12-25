@@ -72,7 +72,7 @@ emails to each other in memory, not through ADK events. Each agent has its own t
 
 ## Planner
 `harness.agents.planner` reads a typed question and returns a `Plan`: the email agent, the news agent, both or nobody.
-`harness.agents.dispatch` runs the plan, one agent after the other, and gives each agent only its own part of the question. The agents
+`harness.agents.dispatch` runs the plan, one agent after the other, and gives each agent its own part of the question. The agents
 never see each other's results, so no email content reaches the news agent. Code shows their answers side by side. If one
 agent fails, the other answer is still shown (ADR 0009). `uv run python evals/routing.py` measures the routing with the real model.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from pydantic import ValidationError
 
@@ -23,6 +24,10 @@ MAX_ATTEMPTS = 2
 MAX_OUTPUT_TOKENS = 768  # the longest question fits in twice
 MAX_NOT_COVERED_CHARS = 200
 
+# "What did Nvidia email me, and what did they announce?": the second part has lost the name.
+_POINTS_BACK = re.compile(
+    r"\b(?:he|him|his|she|her|they|them|their|it|its|this|that|these|those)\b", re.IGNORECASE
+)
 _AGENTS = {Topic.INBOX: Specialist.EMAIL, Topic.AI_NEWS: Specialist.NEWS}
 
 # The examples must not be in evals/, or the score says nothing about new questions.
@@ -87,13 +92,24 @@ def _checked(report: PlanReport, question: str) -> Plan:
     parts: dict[Topic, list[str]] = {}
     for part in report.parts:
         parts.setdefault(part.topic, []).append(part.question)
+    not_covered = " ".join(parts.get(Topic.OTHER, []))
     if len(parts) == 1:
         parts = {topic: [question] for topic in parts}
+    else:
+        parts = {
+            topic: [_with_context(part, question) for part in texts]
+            for topic, texts in parts.items()
+        }
     return Plan(
         steps=[
             PlanStep(agent=_AGENTS[topic], question=" ".join(questions)[:MAX_GOAL_CHARS])
             for topic, questions in parts.items()
             if topic in _AGENTS
         ],
-        not_covered=" ".join(parts.get(Topic.OTHER, []))[:MAX_NOT_COVERED_CHARS] or None,
+        not_covered=not_covered[:MAX_NOT_COVERED_CHARS] or None,
     )
+
+
+def _with_context(part: str, question: str) -> str:
+    """The question is the user's own text, so an agent may see all of it."""
+    return f'{part} (Asked as part of: "{question}")' if _POINTS_BACK.search(part) else part
