@@ -111,7 +111,7 @@ class ChatMemory:
 
 
 def _as_document(turn: ChatTurn) -> str:
-    parts = [turn.question, turn.email, turn.news, turn.chat]
+    parts = [turn.question, turn.email, turn.slack, turn.news, turn.chat]
     return (_AS_DOCUMENT + "\n".join(part for part in parts if part))[:MAX_EMBEDDED_CHARS]
 
 

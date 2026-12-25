@@ -1,6 +1,6 @@
 # local-harness
 
-A local multi-agent assistant for Windows. Each morning it reads your inbox (and later Slack,
+A local multi-agent assistant for Windows. Each morning it reads your inbox (and Slack on request,
 Calendar and GitHub), and a team of local AI agents writes you a one-page briefing. You can also
 chat with it about your own data.
 

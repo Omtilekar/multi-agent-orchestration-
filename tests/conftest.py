@@ -14,6 +14,12 @@ os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def no_real_slack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On the user's PC, a test that asks without `--fake` would else read their real Slack."""
+    monkeypatch.setattr("harness.connectors.slack.auth.read_entry", lambda entry: None)
+
+
 @pytest.fixture
 def fixtures_dir() -> Path:
     return FIXTURES
