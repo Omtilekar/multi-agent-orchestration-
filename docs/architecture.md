@@ -28,7 +28,7 @@ flowchart LR
 
 Only two kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
-quote an email, to Google, which already has that email. No model call leaves it.
+quote an email or an earlier chat, to Google. No model call leaves it.
 
 ## Modules
 | Package | Owns |
@@ -37,7 +37,7 @@ quote an email, to Google, which already has that email. No model call leaves it
 | `harness.connectors` | Auth + read-only tools per data source |
 | `harness.llm` | LiteLlm wrapper, GPU lock, audit hook |
 | `harness.core` | Task board, job queue, audit log, scheduler |
-| `harness.memory` | Embedding memory service |
+| `harness.memory` | Finds earlier chat turns for a new question |
 | `harness.storage` | Repositories over SQLite |
 | `harness.schemas` | Pydantic messages and results |
 | `harness.api` | The dashboard; later the backend of the chat and desktop app |
@@ -127,6 +127,19 @@ briefings are not saved.
   class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
+## Chat and memory
+`harness --chat` answers one question after the other (ADR 0011). Each question is a run of its own: `harness.memory` finds the earlier turns that it
+may refer to, the planner and the agents run as for a single question, and the answers are saved as one `ChatTurn`.
+
+- **Context:** the last turns of this chat, and older ones that resemble the question. `harness.agents.chat` decides
+  what each agent gets of them. The news agent never gets more than its own earlier answer.
+- **Chat agent:** in a chat, it gets the parts that the planner sorts as "other". It has no tools, and code adds that nothing was looked up.
+- **Vectors:** `harness.llm.LocalEmbedder` calls Ollama's `/api/embed` with `HARNESS_EMBED_MODEL`, under the GPU lock and with a
+  `ModelCallRecord`. The vector of a turn is made together with that of the next question.
+- **Made-up chats** (`--fake`) are saved too, but never mixed with real ones.
+
+`uv run python evals/chat.py` measures the routing of follow-ups and the memory with the real models.
+
 ## News agent
 For a question, the agent first picks the headlines that fit, by number. If the user asks what a story is about, at most two articles are
 then summarized as below. The model that reads an article does not get the question.
@@ -161,7 +174,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
   failed or cancelled. `start()` succeeds for only one caller.
 
 - **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
-  run. It deletes model calls, tool calls, critic flags, tasks and briefings older than `HARNESS_RETENTION_DAYS` (default 30, at
+  run. It deletes model calls, tool calls, critic flags, tasks, briefings and chats older than `HARNESS_RETENTION_DAYS` (default 30, at
   least 1), including tasks a crash left `running`. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
   A new table that holds personal data must be added there.
@@ -177,3 +190,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0008 How the critic treats orders to an AI](decisions/0008-critic-and-orders-to-an-ai.md)
 - [0009 The planner returns a plan, and code runs it](decisions/0009-planner-returns-a-plan.md)
 - [0010 The dashboard is plain HTML from the standard library](decisions/0010-dashboard-without-scripts-or-framework.md)
+- [0011 The chat remembers whole answers](decisions/0011-chat-memory-of-whole-answers.md)

@@ -1,0 +1,33 @@
+# 014: Chat with memory
+
+Status: in progress
+Branch: claude/project-thread-hy1mvf
+Milestone: M4
+
+## Goal
+`uv run harness --chat` answers one question after the other. A follow-up such as "And when is it due?" works, also when it
+refers to an earlier chat, and the memory survives a restart.
+
+## Scope
+- In:
+  - A chat in the terminal, with a chat agent for what is about the chat itself.
+  - Saved chat turns, found again by meaning with `nomic-embed-text`, deleted with all other old records.
+  - Rules for what each agent may see of earlier chats.
+  - An eval with made-up chats: routing of follow-ups, and finding the right memory.
+- Out:
+  - A chat page in the browser, answers that appear word by word, memories that are kept longer than other records.
+
+## Files
+- New: `src/harness/memory/chat.py`, `src/harness/agents/chat.py`, `src/harness/llm/embed.py`, `src/harness/storage/chats.py`,
+  `src/harness/schemas/chat.py`, `evals/chat.py` with two JSON files, ADR 0011, tests
+- Changed: `cli.py`, `agents/` (planner, dispatch, flow, email, news), `llm/`, `storage/database.py`, `core/retention.py`, docs
+
+## Acceptance
+- [ ] A follow-up is answered with what was said before, tried with the real model on made-up mail
+- [ ] A new start of the command still knows earlier chats, tried with the real models
+- [x] No email content from a chat reaches the planner, the news agent or a log
+- [x] Old chats are deleted with all other old records, and `/forget` deletes them at once
+- [x] Without the embedding model the chat still works and says what is missing
+- [ ] ruff, mypy, pytest green
+
+## Completion report

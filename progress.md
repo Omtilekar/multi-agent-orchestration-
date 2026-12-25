@@ -3,8 +3,8 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 012 planner routing (M2), 013 dashboard (M5)
-**Next task:** 014, M4 chat and memory
+**Last task:** 013 dashboard (M5), 014 chat and memory (M4)
+**Next task:** 015, not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
@@ -25,10 +25,13 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   eight real sites, not yet with the real model.
 - `uv run harness --dashboard` shows past runs in the browser (`harness.api.dashboard`, ADR 0010). Tried with made-up data
   on Linux, not yet on Om's PC.
+- `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.
+- The chat runs in the terminal. A chat page in the browser needs FastAPI, which Om has not approved yet.
 - The routing only just meets its target. Questions about work that do not mention email can go to nobody (ADR 0009).
 - Starting the command takes about 6 s of imports on Om's PC, before any model call.
 - A crash leaves its tasks `running` until they are old enough to be deleted. The dashboard shows them as `unfinished`.

@@ -1,6 +1,6 @@
 # 012: Planner routes questions to agents
 
-Status: in progress
+Status: done
 Branch: claude/project-thread-6n8523
 Milestone: M2
 
