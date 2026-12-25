@@ -13,7 +13,7 @@ from pathlib import Path
 from harness.storage.database import PROJECT_ROOT
 
 TASK_NAME = "local-harness GitHub update"
-_ARGUMENTS = "-m harness.cli --github-page"
+_ARGUMENTS = "-I -m harness.cli --github-page"
 
 # The values come in through environment variables, so none of them can act as a command. StartBoundary is
 # set by hand, because PowerShell adds the UTC offset of today, and the time would move with summer time.

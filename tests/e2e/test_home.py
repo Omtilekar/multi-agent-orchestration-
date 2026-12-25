@@ -291,6 +291,32 @@ def test_home_shows_every_app_with_the_important_mail_first(page: Page) -> None:
     assert 'content="300"' in text, "it reloads by itself"
 
 
+def test_a_mail_is_ticked_as_read_and_stays_so(page: Page, open_page: Open) -> None:
+    def row(text: str, subject: str) -> str:
+        return next(
+            r for r in unescape(text).split('<div id="mail-')[1:] if f"<b>{subject}</b>" in r
+        )
+
+    text = page.settled("/mails")
+    for subject in ("Re: Vendor contract", "It's time to re-apply"):
+        assert 'aria-checked="false"' in row(text, subject)
+    assert 'aria-label="Important"' in row(text, "Re: Vendor contract")
+    assert 'aria-label="Important"' not in row(text, "It's time to re-apply")
+
+    address = page.mail("Re: Vendor contract").partition("?")[0]
+    text = page.post(f"{address}/read?from=mails", read="yes")
+    ticked = row(text, "Re: Vendor contract")
+    assert 'aria-checked="true"' in ticked and 'class="mail-row read"' in text
+    assert 'aria-label="Important"' in ticked, "the star is there all the time"
+    page.post("/refresh")
+    page.settled("/mails")
+    later = open_page()
+    assert 'aria-checked="true"' in row(later.settled("/mails"), "Re: Vendor contract")
+
+    address = later.mail("Re: Vendor contract").partition("?")[0]
+    assert 'aria-checked="true"' not in later.post(f"{address}/read", read="no")
+
+
 def test_adverts_are_apart_on_the_mail_page(page: Page) -> None:
     text = page.settled("/mails")
     assert text.index("Adverts</h2>") < text.index("balance transfer")

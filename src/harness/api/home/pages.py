@@ -59,6 +59,8 @@ _ICONS = {
     "slack": "M9.5 3.500l-2 17M16.5 3.500l-2 17M4 9h17M3 15h17",
     "plus": "M12 4.500v15M4.5 12h15",
     "copy": "M10.5 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.5 8.500v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3",
+    "star": "M12 3l2.8 5.800 6.200.8-4.600 4.400 1.200 6.300L12 17.200l-5.600 3.100 1.200-6.300L3 9.600l6.200-.8z",
+    "check": "M5.5 12.500l4.500 4.500 8.500-10",
     "close": "M5.5 5.500l13 13M18.5 5.500l-13 13",
 }
 
@@ -72,6 +74,8 @@ class Frame:
     current: str | None
     """The address of the page in the menu."""
     made_up: bool = False
+    notice: Markup | None = None
+    """Something that the user should do, above the page."""
 
     def page(
         self,
@@ -110,7 +114,9 @@ class Frame:
             refresh_button("Refresh all", here),
         )
         # While something lies on top, the page below cannot be clicked or read out.
-        page = element("div", menu, element("main", *content), inert="" if over else None)
+        page = element(
+            "div", menu, element("main", self.notice, *content), inert="" if over else None
+        )
         shade = element("a", href=close, class_="shade", tabindex=-1, aria_hidden="true")
         head = element(
             "head",
@@ -507,16 +513,40 @@ def _mail_row(frame: Frame, email: Email, query: str) -> Markup:
         end = element("span", "Suspicious", class_="tag")
     else:
         end = element("small", moment(email.received_at, frame.now))
-    return element(
+    key, is_read = desk.key(email.id), desk.is_read(email)
+    subject = email.subject or "No subject"
+    box = element(
+        "button",
+        _icon("check") if is_read else None,
+        type="submit",
+        name="read",
+        value="no"
+        if is_read
+        else "yes",  # what a click makes of it, so that a second one does no harm
+        role="checkbox",
+        aria_checked="true" if is_read else "false",
+        aria_label=f"Read: {subject}",
+        title="Mark as unread" if is_read else "Mark as read",
+    )
+    link = element(
         "a",
-        element("i", class_="dot" if important else "dot off", aria_hidden="true"),
-        element(
-            "span", element("b", email.subject or "No subject"), element("small", sender(email))
-        ),
+        _star() if important else element("i", class_="star"),
+        element("span", element("b", subject), element("small", sender(email))),
         end,
-        href=f"/mail/{desk.key(email.id)}{query}",
+        href=f"/mail/{key}{query}",
         class_="row important" if important else "row",
     )
+    return element(
+        "div",
+        element("form", box, method="post", action=f"/mail/{key}/read{query}"),
+        link,
+        id=f"mail-{key}",
+        class_="mail-row read" if is_read else "mail-row",
+    )
+
+
+def _star() -> Markup:
+    return element("i", _icon("star"), class_="star", role="img", aria_label="Important")
 
 
 def tag(item: EmailItem, email: Email, now: datetime) -> str:
@@ -568,7 +598,7 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
             "div",
             element(
                 "p",
-                element("i", class_="dot"),
+                _star(),
                 f"Important: {why}",
                 class_="why",
             )

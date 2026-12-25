@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -11,12 +12,16 @@ from urllib.parse import parse_qsl, urlsplit
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import pages, profile, technical
+from harness.api.home import engine, pages, profile, technical
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
+from harness.core.hardware import Pc
+from harness.core.windows_start import StartupError
 from harness.llm import LlmSettings
+from harness.llm.choices import CHOICES
+from harness.llm.setup import ModelSetup
 from harness.schemas import MAX_GOAL_CHARS, Card, Email
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
@@ -38,8 +43,16 @@ class Home:
         made_up: bool = False,
         test_notice: Callable[[], str] | None = None,
         llm: LlmSettings | None = None,
+        ai: ModelSetup | None = None,
+        pc: Pc | None = None,
+        save_model: Callable[[str], None] = lambda model: None,
+        startup: profile.Startup | None = None,
+        close: Callable[[], None] | None = None,
     ) -> None:
-        """`llm` are the settings of the installation, for the technical options. `test_notice` shows a pop-up and returns what to say about it. None if that does not work here. `copy` puts text on the clipboard of this PC. None if that does not work here."""
+        """`copy` puts text on the clipboard of this PC. None if that does not work here. `test_notice` shows a
+        pop-up and returns what to say about it, also None if there are none. `startup` is the
+        choice to open with Windows, also None if there is none. `close` ends the app soon after the call.
+        `llm` are the settings of the installation, for the technical options."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
@@ -47,6 +60,11 @@ class Home:
         self._llm = llm
         self._note = ""
         self._agents = AgentPages(desk.database, lambda: self._frame(pages.AGENTS_PATH))
+        self._ai = ai
+        self._pc = pc or Pc()
+        self._save_model = save_model
+        self._startup = startup
+        self._close = close
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
         self._files = {"home.css": ("text/css; charset=utf-8", _CSS.read_bytes()), **fonts}
         self._files["agents.css"] = ("text/css; charset=utf-8", _AGENTS_CSS.read_bytes())
@@ -62,10 +80,12 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", "try-notice" | "delete-records" | "mode" | "options"]
+                | ["profile", "try-notice" | "delete-records" | "startup" | "mode" | "options"]
+                | ["ai"]
+                | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
-                | ["mail", _, "again" | "reply" | "copy" | "important"]
+                | ["mail", _, "again" | "reply" | "copy" | "important" | "read"]
             ):
                 return True
             case ["agents", *_]:
@@ -93,6 +113,11 @@ class Home:
         now = datetime.now().astimezone()
         return pages.Frame(self._desk, now, current, made_up=self._made_up)
 
+    def _with_notice(self, current: str) -> pages.Frame:
+        """For the pages that need the AI, or lead to it."""
+        note = engine.engine_note(self._ai.look()) if self._ai else None
+        return replace(self._frame(current), notice=note)
+
     def _get(self, target: str) -> Response:
         parts = urlsplit(target)
         path = parts.path.split("/")[1:]
@@ -103,7 +128,7 @@ class Home:
         match path:
             case [name] if name == "" or name in desk.settings.cards:
                 desk.update_if_due()  # right away after the PC was asleep
-                return Response(200, pages.LISTS[name](self._frame(f"/{name}")))
+                return Response(200, pages.LISTS[name](self._with_notice(f"/{name}")))
             case [name] if name in pages.LISTS:
                 text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
                 return Response(200, self.message("Switched off", text))
@@ -119,7 +144,15 @@ class Home:
                     saved=parts.query == "saved",
                     note=note,
                     can_notify=self._test_notice is not None,
-                    llm=self._llm,
+                    llm=self._llm_now(),
+                    startup=self._startup,
+                    can_close=self._close is not None,
+                    model=self._ai.model if self._ai else None,
+                )
+                return Response(200, page)
+            case ["ai"] if self._ai:
+                page = engine.engine_page(
+                    self._frame(None), self._ai.look(), self._ai.model, self._pc
                 )
                 return Response(200, page)
             case ["profile", address] if account := self._account(address):
@@ -179,6 +212,23 @@ class Home:
             case ["profile", "delete-records"]:
                 self._note = desk.delete_records()
                 return Response(303, location="/profile")
+            case ["profile", "startup"] if self._startup:
+                try:
+                    self._startup.set("on" in form)
+                except StartupError as error:
+                    return Response(500, self.message("Not saved", f"{error}."))
+                return Response(303, location="/profile")
+            case ["ai"] if self._ai:
+                model = form.get("model")
+                offered = {self._ai.model, *(choice.name for choice in CHOICES)}
+                if model is not None and model not in offered:
+                    return Response(400, self.message("Not known", "Choose one of the models."))
+                if self._ai.begin(model) and model:
+                    self._save_model(model)
+                return Response(303, location="/ai")
+            case ["quit"] if self._close:
+                self._close()
+                return Response(200, engine.closed_page())
             case ["profile", address, action] if account := self._account(address):
                 if action == "connect":
                     desk.connect(account.card, form)
@@ -190,12 +240,21 @@ class Home:
             case ["news", key, "again"] if headline := desk.find_headline(key):
                 desk.article(headline, again=True)
                 return Response(303, location=f"/news/{key}")
+            case ["mail", key, "read"] if email := desk.find_mail(key):
+                desk.mark_read(email, form.get("read") == "yes")
+                return Response(303, location=f"{_behind(parts.query)}#mail-{key}")
             case ["mail", key, action] if email := desk.find_mail(key):
                 self._mail_action(email, action, form)
                 back = "?from=mails" if _behind(parts.query) == "/mails" else ""
                 return Response(303, location=f"/mail/{key}{back}")
         text = "This is no longer here. Go back to the start."
         return Response(404, self.message("Not found", text))
+
+    def _llm_now(self) -> LlmSettings | None:
+        """With the model that the user chose."""
+        if self._llm is None or self._ai is None:
+            return self._llm
+        return self._llm.model_copy(update={"model": f"ollama_chat/{self._ai.model}"})
 
     def _account(self, address: str) -> Account | None:
         accounts = self._desk.accounts.values()

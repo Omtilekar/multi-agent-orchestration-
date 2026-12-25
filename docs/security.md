@@ -56,6 +56,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Somebody posing as an important person | Anyone can send mail under any name, so the Profile page advises an address. An address can be faked too, though Gmail sorts out most of that. Being important only marks a mail: adverts and mail with a known order to an AI are never marked, and the critic reads it like any other |
 | What a pop-up leaves behind | Windows keeps it in its notification centre for up to an hour, and can show it on the lock screen. It says only how many are new and who they are from. Its link has no key |
 | A name in a pop-up that acts as a command | The text reaches PowerShell only through environment variables, and is set as plain text |
+| A changed setup file | It is not signed, so nobody can check who made it: only use one that comes straight from this project. It holds the exact packages of `uv.lock`, compared with their hashes. winget checks the download of Ollama |
+| The app running without a window | It opens only for the icon or, if the user chose so, for the start of Windows. The page and the uninstaller close it. The signals between two starts hold no data, and any program of the same Windows user could send them: they can only show the page to the user, or close the app |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -70,6 +72,8 @@ Commands with `--fake` keep everything in `demo.db` instead. It holds no real ma
 `--fake` delete its old rows, and `harness --dashboard --fake` empties it.
 
 The settings of the home page are kept until they are changed: a name for the greeting, how often to update, how many days to show, the cards, the important people (names and addresses), the mode and its options for the AI, and the Client ID of the Slack app, which is not a secret.
+
+So are the IDs of the mails that you ticked as read, without anything else about them, until you disconnect Gmail.
 
 "Delete what is saved" on the Profile page deletes all past questions, briefings, chats and records, but not these settings and the sign-ins.
 
@@ -87,3 +91,5 @@ Keep `HARNESS_DATA_DIR` at `data/`. The Claude Code deny rules and hook do not c
 synced one (such as OneDrive) would copy the database off this machine.
 
 Before making the repo public: run `gitleaks detect` over the full history.
+
+Uninstalling the app asks whether to delete the sign-ins and the folder `data/` too. If the answer is no, both stay on the PC.

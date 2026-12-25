@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 
@@ -59,6 +60,14 @@ def ordered_cards(settings: HomeSettings) -> list[Card]:
     return [*settings.cards, *(card for card in Card if card not in settings.cards)]
 
 
+@dataclass(frozen=True)
+class Startup:
+    """The choice to open the app when Windows starts. Windows keeps it, not our settings."""
+
+    is_on: Callable[[], bool]
+    set: Callable[[bool], None]
+
+
 def profile_page(
     frame: Frame,
     *,
@@ -66,8 +75,22 @@ def profile_page(
     note: str = "",
     can_notify: bool = False,
     llm: LlmSettings | None = None,
+    startup: Startup | None = None,
+    can_close: bool = False,
+    model: str | None = None,
 ) -> str:
     technical = frame.desk.technical
+    accounts = element(
+        "section",
+        element("h2", "Your accounts"),
+        *(_account_row(frame, account) for account in frame.desk.accounts.values()),
+        element(
+            "p",
+            "This app only reads. Your mail and messages stay on this PC, and so do your sign-ins.",
+            class_="quiet",
+        ),
+        class_="card",
+    )
     return frame.page(
         "Profile",
         title("Profile"),
@@ -76,23 +99,13 @@ def profile_page(
             "div",
             element(
                 "div",
-                element(
-                    "section",
-                    element("h2", "Your accounts"),
-                    *(_account_row(frame, account) for account in frame.desk.accounts.values()),
-                    element(
-                        "p",
-                        "This app only reads. Your mail and messages stay on this PC, and so do your sign-ins.",
-                        class_="quiet",
-                    ),
-                    class_="card",
-                )
-                if frame.desk.accounts
-                else None,
+                accounts if frame.desk.accounts else None,
                 mode_card(technical),
                 options_card(llm, technical) if llm and technical.on else None,
+                _app_card(startup, can_close, model) if startup or can_close or model else None,
                 _notice_card() if can_notify else None,
                 _data_card(),
+                class_="column",
             ),
             element("section", _settings_form(frame, saved), class_="card", id="settings"),
             class_="profile",
@@ -144,6 +157,43 @@ def _data_card() -> Markup:
         ),
         class_="card",
     )
+
+
+def _app_card(startup: Startup | None, can_close: bool, model: str | None) -> Markup:
+    content: list[Child] = []
+    if model:
+        content.append(
+            element(
+                "div",
+                element("p", f"AI on this PC: {model}"),
+                element("a", "Manage the AI", href="/ai", class_="button"),
+                class_="part",
+            )
+        )
+    if startup:
+        on = startup.is_on()
+        button = "Don't open with Windows" if on else "Open with Windows"
+        content.append(
+            element(
+                "form",
+                element("p", f"My day {'opens' if on else 'does not open'} when Windows starts."),
+                None if on else element("input", type="hidden", name="on", value="on"),
+                element("button", button, type="submit"),
+                method="post",
+                action="/profile/startup",
+            )
+        )
+    if can_close:
+        content.append(
+            element(
+                "form",
+                element("p", "It keeps running when you close this tab. The icon opens it again."),
+                element("button", "Quit My day", type="submit"),
+                method="post",
+                action="/quit",
+            )
+        )
+    return element("section", element("h2", "This app"), *content, class_="card this-app")
 
 
 def _account_row(frame: Frame, account: Account) -> Markup:
