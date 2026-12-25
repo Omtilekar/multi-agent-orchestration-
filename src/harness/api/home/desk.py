@@ -10,20 +10,24 @@ import hashlib
 import hmac
 import logging
 import secrets
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock, Thread
+from typing import Any
 
 from anyio.from_thread import BlockingPortal
+from pydantic import ValidationError
 
 from harness.agents.flow import sort_mail
 from harness.agents.news import summarize_article
 from harness.agents.reply import ReplyWriter
 from harness.agents.run import Run
 from harness.agents.summary import summarize_email
+from harness.api.home.accounts import Account
 from harness.connectors.github import GitHub
 from harness.connectors.news import NewsClient, open_news
 from harness.connectors.slack.api import SlackSignInNeededError
@@ -32,6 +36,7 @@ from harness.core.github_update import collect_updates
 from harness.llm import run_context
 from harness.schemas import (
     Article,
+    Card,
     Email,
     EmailResult,
     EmailSummary,
@@ -40,16 +45,24 @@ from harness.schemas import (
     GitHubUpdate,
     Headline,
     HeadlineList,
+    HomeSettings,
     NewsSummary,
     ReplyDraft,
 )
-from harness.storage import Database
+from harness.storage import Database, SettingsRepository
 
 logger = logging.getLogger(__name__)
 
-DAYS = 3
-"""Of mail and Slack: today and the two days before."""
-STALE_AFTER = timedelta(minutes=30)
+TICK_S = 20
+RETRY_AFTER = timedelta(minutes=5)
+"""For a part that failed, because a PC that just woke up may need a moment to get online."""
+MAX_RETRIES = 3
+SETTINGS = "home"
+_NOT_CONNECTED = {
+    "GmailSignInNeededError",
+    "SlackSignInNeededError",
+    "GitHubSignInNeededError",
+}
 MAX_CHANGE_BYTES = 4000
 """Of a draft that the model changes. A longer one would push its instructions out of the context."""
 
@@ -64,10 +77,29 @@ class Slot[T]:
     """The last one that worked. It stays while a new one is on its way, or if that fails."""
     problem: str | None = None
     busy: bool = False
+    updated_at: datetime | None = None
+    """When the value came."""
+    needs_sign_in: bool = False
+    """The problem is that the account is not connected, or no longer."""
 
     @property
     def is_new(self) -> bool:
         return self.value is None and self.problem is None and not self.busy
+
+
+class NotConnectedError(HomeError):
+    pass
+
+
+@dataclass
+class Connection:
+    """The last try to connect an account."""
+
+    slot: Slot[str] = field(default_factory=Slot)
+    """The name of the account."""
+    link: str = field(default="", repr=False)
+    """Where the user signs in. Only while the harness waits for that."""
+    note: str = ""
 
 
 @dataclass
@@ -100,6 +132,10 @@ class Sources:
     fake_news: Path | None = None
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
+    accounts: Mapping[Card, Account] = field(default_factory=dict)
+    open_browser: Callable[[str], object] = lambda url: None
+    first_settings: HomeSettings = HomeSettings()  # noqa: RUF009  (it cannot be changed)
+    """Until the user saves their own."""
 
 
 class _Snapshot:
@@ -115,6 +151,12 @@ class _Snapshot:
 class Desk:
     def __init__(self, sources: Sources) -> None:
         self._sources = sources
+        self._saved = SettingsRepository(sources.database)
+        self.settings = self._load_settings()
+        self.accounts = sources.accounts
+        self.connections = {card: Connection() for card in sources.accounts}
+        self._retries = 0
+        self._tried_at: datetime | None = None
         self._news_room = _NewsRoom(sources)
         self._secret = secrets.token_bytes(16)
         self._lock = Lock()
@@ -131,25 +173,172 @@ class Desk:
         """Stay here even when they are too old for the list, so that no draft is lost."""
         self._articles: dict[str, Slot[NewsSummary]] = {}
 
-    def refresh(self, *, only_if_old: bool = False) -> None:
-        """Get everything again. Parts that are still on their way are left alone."""
+    def refresh(self, card: Card | None = None) -> None:
+        """Get everything again, or one part. Parts that are still on their way are left alone."""
+        if card:
+            self._get(card)
+            return
         now = datetime.now().astimezone()
         with self._lock:
             before = self.updated_at
-            if only_if_old and before and now - before < STALE_AFTER:
-                return
-            self.updated_at = now
+            self.updated_at = self._tried_at = now
+            self._retries = MAX_RETRIES
         if before and before.date() != now.date():
             # First, because it rebuilds the database file, and the others write to it.
             self._start(Slot(), self._sources.clean, then=self._get_all)
         else:
             self._get_all()
 
+    def keep_updated(self) -> None:
+        """Update as often as the user chose, also while no page is open. Looks at the clock often instead of
+        waiting for an hour, because a PC that sleeps would add its sleep to that."""
+
+        def watch() -> None:
+            while True:
+                time.sleep(TICK_S)
+                self.update_if_due()
+
+        Thread(target=watch, daemon=True).start()
+
+    def update_if_due(self) -> None:
+        now, every = datetime.now().astimezone(), self.settings.update_every_minutes
+        failed: list[Card] = []
+        with self._lock:
+            if not every or self.updated_at is None or self._tried_at is None:
+                return
+            due = now - self.updated_at >= timedelta(minutes=every)
+            if not due and self._retries and now - self._tried_at >= RETRY_AFTER:
+                slots = {card: self.slot(card) for card in self.settings.cards}
+                failed = [c for c, slot in slots.items() if slot.problem and not slot.needs_sign_in]
+                if failed:
+                    self._retries -= 1
+                    self._tried_at = now
+        if due:
+            self.refresh()
+        for card in failed:
+            self._get(card)
+
+    def slot(self, card: Card) -> Slot[Any]:
+        slots: dict[Card, Slot[Any]] = {
+            Card.MAILS: self.mails,
+            Card.NEWS: self.headlines,
+            Card.GITHUB: self.github,
+            Card.SLACK: self.slack,
+        }
+        return slots[card]
+
     def _get_all(self) -> None:
-        self._start(self.mails, self._read_mail, then=self._sort_if_new)
-        self._start(self.headlines, self._news_room.list_headlines)
-        self._start(self.github, self._read_github)
-        self._start(self.slack, self._read_slack)
+        for card in self.settings.cards:
+            self._get(card)
+
+    def _get(self, card: Card) -> None:
+        if card not in self.settings.cards:
+            return
+        if card is Card.MAILS:
+            self._start(self.mails, self._if_connected(card, self._read_mail), self._sort_if_new)
+        elif card is Card.NEWS:
+            self._start(self.headlines, self._news_room.list_headlines)
+        elif card is Card.GITHUB:
+            self._start(self.github, self._if_connected(card, self._read_github))
+        else:
+            self._start(self.slack, self._if_connected(card, self._read_slack))
+
+    def _if_connected[T](self, card: Card, work: Callable[[], T]) -> Callable[[], T]:
+        def checked() -> T:
+            account = self.accounts.get(card)
+            if account and not account.is_connected():
+                raise NotConnectedError(f"{account.name} is not connected.")
+            return work()
+
+        return checked
+
+    # ------------------------------------------------------------ settings and accounts
+
+    def _load_settings(self) -> HomeSettings:
+        saved = self._saved.get(SETTINGS)
+        try:
+            return (
+                HomeSettings.model_validate_json(saved) if saved else self._sources.first_settings
+            )
+        except ValidationError:  # written by another version
+            logger.warning("the saved settings of the home page could not be read")
+            return self._sources.first_settings
+
+    def change_settings(self, new: HomeSettings) -> None:
+        self._saved.set(SETTINGS, new.model_dump_json())
+        old, self.settings = self.settings, new
+        stale = {card for card in Card if (card in old.cards) != (card in new.cards)}
+        if old.days != new.days:
+            stale |= {Card.MAILS, Card.SLACK}
+        for card in stale:
+            self._empty(card)
+            self._get(card)
+
+    def connect(self, card: Card, form: Mapping[str, str]) -> None:
+        """Waits in the background until the user has signed in, in another tab."""
+        account, connection = self.accounts[card], self.connections[card]
+
+        def open_browser(url: str) -> None:
+            connection.link = url
+            self._sources.open_browser(url)
+
+        def sign_in() -> str:
+            connection.note = connection.link = ""
+            try:
+                return account.connect(form, open_browser)
+            except Exception as error:
+                if getattr(error, "reason", "") != "accessNotConfigured":
+                    raise
+                raise HomeError(
+                    "You are signed in, but the Gmail API is not switched on yet. Switch it on (step 3), wait a"
+                    " few minutes, and press Refresh."
+                ) from None
+            finally:
+                connection.link = ""
+
+        def show() -> None:
+            self._forget(card)
+            self._get(card)
+
+        connection.slot.value = None
+        self._start(connection.slot, sign_in, then=show)
+
+    def disconnect(self, card: Card) -> None:
+        account, connection = self.accounts[card], self.connections[card]
+        if connection.slot.busy:
+            return
+        connection.slot, connection.note = Slot(), ""
+        try:
+            told = account.disconnect()
+        except Exception as error:
+            connection.slot.problem = self.explain(error)
+        else:
+            connection.note = (
+                f"{account.name} is disconnected, and its sign-in is deleted from this PC."
+            )
+            if not told:
+                connection.note += f" Also end the access at {account.name} itself."
+        self._forget(card)
+        self._get(card)
+
+    def _empty(self, card: Card) -> None:
+        """What is still on its way ends in the old slot, which nobody looks at any more."""
+        with self._lock:
+            if card is Card.MAILS:
+                self.mails, self.sorting, self._sorted = Slot(), Slot(), ()
+            elif card is Card.NEWS:
+                self.headlines = Slot()
+            elif card is Card.GITHUB:
+                self.github = Slot()
+            else:
+                self.slack = Slot()
+
+    def _forget(self, card: Card) -> None:
+        """Also what was made from it: it belongs to the account from before."""
+        self._empty(card)
+        if card is Card.MAILS:
+            with self._lock:
+                self._summaries, self._replies, self._drafted = {}, {}, {}
 
     def key(self, own_id: str) -> str:
         """Stands for an email or a headline in an address, which browsers save. Other after each start."""
@@ -229,16 +418,19 @@ class Desk:
         with self._lock:
             if slot.busy:
                 return
-            slot.busy, slot.problem = True, None
+            slot.busy, slot.problem, slot.needs_sign_in = True, None, False
 
         def run() -> None:
             try:
                 slot.value = work()
+                slot.updated_at = datetime.now().astimezone()
             except asyncio.CancelledError:  # the page is being closed
                 pass
             except Exception as error:  # its message could quote an email
                 logger.warning("home page: a part failed: %s", type(error).__name__)
-                slot.problem = self._explain(error)
+                name = getattr(error, "error_type", type(error).__name__)
+                slot.needs_sign_in = isinstance(error, NotConnectedError) or name in _NOT_CONNECTED
+                slot.problem = self.explain(error)
             else:
                 if then:
                     then()  # before this one ends, so that the page sees one of the two at work
@@ -248,7 +440,7 @@ class Desk:
         # A daemon, so that Ctrl+C does not have to wait for the model.
         Thread(target=run, daemon=True).start()
 
-    def _explain(self, error: Exception) -> str:
+    def explain(self, error: Exception) -> str:
         return str(error) if isinstance(error, HomeError) else self._sources.explain(error)
 
     def _read_mail(self) -> FoundEmails:
@@ -258,7 +450,9 @@ class Desk:
             return await asyncio.to_thread(run.inbox.search, [], _since(run.now, days), False)
 
         with run_context(run.run_id):
-            found = asyncio.run(audited_call(run.audit, "email", search_emails, {"days": DAYS}))
+            found = asyncio.run(
+                audited_call(run.audit, "email", search_emails, {"days": self.settings.days})
+            )
         with self._lock:  # what is no longer on the page is not kept
             kept = {email.id for email in found.emails} | self._drafted.keys()
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
@@ -273,18 +467,24 @@ class Desk:
         if self._state(found) == self._sorted and self.sorting.value:
             return
 
+        slot, days = self.sorting, self.settings.days
+
         def sort() -> EmailResult:
             while True:
                 emails = self.mails.value or found
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
-                result = asyncio.run(sort_mail(run, DAYS))
+                result = asyncio.run(sort_mail(run, days))
                 self._sorted = self._state(emails)
                 # A refresh in the meantime may have brought new mail.
-                if self.mails.value is None or self._state(self.mails.value) == self._sorted:
+                if (
+                    self.sorting is not slot
+                    or self.mails.value is None
+                    or self._state(self.mails.value) == self._sorted
+                ):
                     return result
 
-        self._start(self.sorting, sort)
+        self._start(slot, sort)
 
     @staticmethod
     def _state(found: FoundEmails) -> tuple[object, ...]:
@@ -305,7 +505,9 @@ class Desk:
             return await asyncio.to_thread(workspace.read, _since(run.now, days))
 
         with run_context(run.run_id):
-            return asyncio.run(audited_call(run.audit, "slack", read_slack, {"days": DAYS}))
+            return asyncio.run(
+                audited_call(run.audit, "slack", read_slack, {"days": self.settings.days})
+            )
 
     def _sum_up(self, headline: Headline) -> NewsSummary:
         article = self._news_room.read_article(headline.id)

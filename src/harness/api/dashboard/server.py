@@ -7,6 +7,8 @@ import secrets
 import socket
 import socketserver
 from collections.abc import Callable, Mapping
+from email.parser import BytesParser
+from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Protocol
 from urllib.parse import parse_qsl
@@ -116,8 +118,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif len(length) > 9 or int(length) > app.max_form_bytes:
             self._refuse(413, "That text is too long.")
         else:
-            form = self.rfile.read(int(length)).decode(errors="replace")
-            self._send(app.post(self.path, dict(parse_qsl(form))))
+            kind = self.headers.get("Content-Type", "")
+            self._send(app.post(self.path, _read_form(kind, self.rfile.read(int(length)))))
 
     def _host_is_ours(self) -> bool:
         """A website can point its own name at this PC, and would then count as the same site."""
@@ -162,6 +164,20 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         """No log lines: an address holds the key or a run ID."""
+
+
+def _read_form(content_type: str, body: bytes) -> dict[str, str]:
+    """Browsers send a form with a file in parts. A file counts as the text in it."""
+    if not content_type.startswith("multipart/form-data"):
+        return dict(parse_qsl(body.decode(errors="replace")))
+    head = f"Content-Type: {content_type}\r\n\r\n".encode(errors="replace")
+    form = dict[str, str]()
+    for part in BytesParser(policy=HTTP).parsebytes(head + body).iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        content = part.get_payload(decode=True)
+        if isinstance(name, str) and isinstance(content, bytes):
+            form[name] = content.decode(errors="replace")
+    return form
 
 
 def serve(database: Database, opened: Callable[[str], None], *, demo: bool = False) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import secrets
 from collections.abc import Callable, Mapping
@@ -39,6 +40,29 @@ SCOPES = (
 PORT = 21823
 REDIRECT_URL = f"http://localhost:{PORT}"
 """Slack only comes back to the exact address in the app's settings: docs/slack-setup.md has it too."""
+
+MANIFEST = {
+    "display_information": {
+        "name": "local-harness",
+        "description": "Reads my messages on my own PC. Cannot post.",
+    },
+    "oauth_config": {
+        "redirect_urls": [REDIRECT_URL],
+        "scopes": {"user": list(SCOPES)},
+        "pkce_enabled": True,
+    },
+    "settings": {
+        "org_deploy_enabled": False,
+        "socket_mode_enabled": False,
+        "token_rotation_enabled": False,
+    },
+}
+"""The settings of the user's own Slack app. docs/slack-setup.md has them too."""
+
+NEW_APP_URL = "https://api.slack.com/apps?" + urlencode(
+    {"new_app": 1, "manifest_json": json.dumps(MANIFEST)}
+)
+"""Slack's own form for a new app, with these settings filled in."""
 
 ENTRY = "local-harness/slack"
 CLIENT_ID = "HARNESS_SLACK_CLIENT_ID"

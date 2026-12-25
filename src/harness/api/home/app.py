@@ -11,10 +11,11 @@ from urllib.parse import parse_qsl, urlsplit
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import pages
+from harness.api.home import pages, profile
+from harness.api.home.accounts import Account
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
-from harness.schemas import MAX_GOAL_CHARS, Email
+from harness.schemas import MAX_GOAL_CHARS, Card, Email
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,13 @@ class Home:
 
     def takes(self, target: str) -> bool:
         match urlsplit(target).path.split("/")[1:]:
-            case ["refresh"] | ["news", _, "again"] | ["mail", _, "again" | "reply" | "copy"]:
+            case (
+                ["refresh"]
+                | ["profile"]
+                | ["profile", _, "connect" | "disconnect"]
+                | ["news", _, "again"]
+                | ["mail", _, "again" | "reply" | "copy"]
+            ):
                 return True
         return False
 
@@ -78,9 +85,17 @@ class Home:
             return Response(200, content, content_type)
         desk = self._desk
         match path:
-            case [("" | "mails" | "news" | "github" | "slack") as name]:
-                desk.refresh(only_if_old=True)
+            case [name] if name == "" or name in desk.settings.cards:
+                desk.update_if_due()  # right away after the PC was asleep
                 return Response(200, pages.LISTS[name](self._frame(f"/{name}")))
+            case [name] if name in pages.LISTS:
+                text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
+                return Response(200, self.message("Switched off", text))
+            case ["profile"]:
+                saved = parts.query == "saved"
+                return Response(200, profile.profile_page(self._frame("/profile"), saved=saved))
+            case ["profile", address] if account := self._account(address):
+                return Response(200, profile.account_page(self._frame("/profile"), account))
             case ["mail", key] if email := desk.find_mail(key):
                 behind = _behind(parts.query)
                 first = not desk.was_opened(email)
@@ -103,8 +118,23 @@ class Home:
         desk = self._desk
         match parts.path.split("/")[1:]:
             case ["refresh"]:
-                desk.refresh()
-                return Response(303, location="/")
+                card = form.get("card", "")
+                desk.refresh(Card(card) if card in desk.settings.cards else None)
+                back = form.get("back", "").removeprefix("/")
+                return Response(303, location=f"/{back}" if back in desk.settings.cards else "/")
+            case ["profile"]:
+                settings = profile.read_settings(form)
+                if settings is None:
+                    text = "These settings do not fit, so nothing was saved. Go back and try again."
+                    return Response(400, self.message("Not saved", text))
+                desk.change_settings(settings)
+                return Response(303, location="/profile?saved")
+            case ["profile", address, action] if account := self._account(address):
+                if action == "connect":
+                    desk.connect(account.card, form)
+                else:
+                    desk.disconnect(account.card)
+                return Response(303, location=f"/profile/{address}")
             case ["news", key, "again"] if headline := desk.find_headline(key):
                 desk.article(headline, again=True)
                 return Response(303, location=f"/news/{key}")
@@ -114,6 +144,10 @@ class Home:
                 return Response(303, location=f"/mail/{key}{back}")
         text = "This is no longer here. Go back to the start."
         return Response(404, self.message("Not found", text))
+
+    def _account(self, address: str) -> Account | None:
+        accounts = self._desk.accounts.values()
+        return next((account for account in accounts if account.address == address), None)
 
     def _mail_action(self, email: Email, action: str, form: Mapping[str, str]) -> None:
         if is_withheld(email):  # no model may read it, and the page offers nothing for it
