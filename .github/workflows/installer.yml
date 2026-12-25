@@ -1,0 +1,50 @@
+name: Windows setup file
+
+on:
+  pull_request:
+    paths:
+      - packaging/**
+      - src/harness/start.py
+      - src/harness/core/one_copy.py
+      - src/harness/core/windows_start.py
+      - uv.lock
+      - .github/workflows/installer.yml
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          version: "0.11.32"
+      - name: Get Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version 6.7.1 --no-progress --yes
+          }
+      - name: Build
+        shell: pwsh
+        run: packaging\windows\build.ps1
+      - name: Install it, open the made-up page, and remove it again
+        shell: pwsh
+        run: packaging\windows\try-setup.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: My-day-setup
+          path: dist/My-day-setup.exe
+          retention-days: 14
+          compression-level: 0

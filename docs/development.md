@@ -23,5 +23,10 @@
 | Types | `uv run mypy` |
 | Everything | `uv run pre-commit run --all-files` |
 
+## The setup file for Windows
+`packaging/windows/build.ps1` makes `dist/My-day-setup.exe` with Inno Setup. CI does the same for each pull request that changes it (workflow **Windows setup file**):
+it installs the file, opens the made-up page, updates and uninstalls it. The file is then at the end of the page of that run, for 14 days.
+Never run `try-setup.ps1` on your own PC. The guide for users is [install.md](install.md).
+
 ## Releases
 Semver tags (`v0.1.0` at the end of M0). Move `[Unreleased]` in CHANGELOG.md under the new version.
