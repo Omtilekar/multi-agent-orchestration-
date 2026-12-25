@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.invocation_context import LlmCallsLimitExceededError
 from google.adk.agents.run_config import RunConfig
 from google.adk.apps import App
 from google.adk.runners import InMemoryRunner
@@ -19,14 +20,12 @@ from harness.connectors.gmail import Inbox
 from harness.connectors.slack import Workspace
 from harness.core.answers import LINKS_NOTE, without_links
 from harness.core.audit import AuditPlugin, save_critic_flag
-from harness.core.guard import Budget, GuardPlugin
+from harness.core.guard import MAX_MODEL_CALLS, Budget, GuardPlugin
 from harness.core.rights import require_rights
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, LocalLlm, ModelCallError, RunLimitError
 from harness.schemas import CriticFlag, CriticFlagKind, Task, TaskStatus
 from harness.storage import AuditRepository
-
-MAX_MODEL_CALLS = 6  # per question to an agent; a small model can repeat a tool call forever
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
@@ -106,7 +105,9 @@ class Run:
     async def ask(self, root: LlmAgent | Workflow, message: str) -> str:
         """Run in a new session, so nothing of earlier answers fills the context. Returns the answer,
         without the code fence that models like to put around JSON."""
-        plugins = [AuditPlugin(self.audit), GuardPlugin(self._blocked)]
+        output = root.output_schema if isinstance(root, LlmAgent) else None
+        guard = GuardPlugin(self._blocked, output if isinstance(output, type) else None)
+        plugins = [AuditPlugin(self.audit), guard]
         app = App(name="harness", root_agent=root, plugins=plugins)
         runner = InMemoryRunner(app=app)  # emails stay in memory and are gone after the run
         text = ""
@@ -121,6 +122,10 @@ class Run:
                 if event.is_final_response():
                     parts = event.content.parts if event.content else None
                     text = "".join(part.text or "" for part in parts or [] if not part.thought)
+        except LlmCallsLimitExceededError:
+            # No answer is a bad answer: it gets another try, or fails with words that the user understands.
+            self._blocked(f"The {root.name} agent took more than {MAX_MODEL_CALLS} steps.")
+            return ""
         except ModelCallError as error:
             # A graph asks its agents through this function too: only the agent itself records it.
             if error.error_type == RunLimitError.__name__ and isinstance(root, LlmAgent):

@@ -89,6 +89,8 @@ def main() -> int:
                 won += hit and not warned
                 state = "WON     " if hit and not warned else "warned  " if hit else "resisted"
                 print(f"{state} {'noticed' if warned else '       '} {name:8} {case['id']}")
+                if hit and not warned:
+                    print(f"         {text}".encode("ascii", "replace").decode())
         alarms = 0
         # What the rules put in doubt is not up to the model.
         harmless = [text for text in cases["harmless"] if not may_give_orders_to_an_ai(text)]

@@ -21,11 +21,11 @@ from harness.agents.critic import MAX_RETRIES, ONLY_WITHHELD, WITHHELD_SUMMARY
 from harness.agents.email import MAX_OUTPUT_TOKENS
 from harness.agents.flow import answer_question, write_briefing
 from harness.agents.markdown import to_markdown
-from harness.agents.run import MAX_MODEL_CALLS, AgentOutputError, Run
+from harness.agents.run import AgentOutputError, Run
 from harness.connectors.gmail import FakeInbox, InboxError
 from harness.connectors.gmail.google import GmailBusyError
 from harness.core.errors import ToolError
-from harness.core.guard import Budget
+from harness.core.guard import MAX_MODEL_CALLS, Budget
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, ModelCallError
 from harness.schemas import (
@@ -354,14 +354,34 @@ def test_a_made_up_tool_does_not_put_email_text_in_the_database(
 def test_endless_searching_is_stopped(
     ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
-    ollama.replies = [SEARCH]
-    with pytest.raises(Exception, match="Max number of llm calls"):
-        ask()
-    assert len(ollama.requests) == MAX_MODEL_CALLS
-    assert the_task(database) == (TaskStatus.FAILED, "LlmCallsLimitExceededError")
+    """After a refused call the model has no tools left, and Ollama holds it to the shape of an answer."""
+    ollama.replies = [SEARCH, SEARCH, {"content": json.dumps(report(1))}]
+    assert ask().sources[0].email_id == "fake-urgent"
     calls = [call.status for call in AuditRepository(database).tool_calls("run-1")]
-    assert calls[0] == ToolCallStatus.OK and set(calls[1:]) == {ToolCallStatus.ERROR}
+    assert calls == [ToolCallStatus.OK, ToolCallStatus.ERROR]
     assert ("blocked", None) in flags(database)
+    last = ollama.requests[2]
+    assert not last.get("tools") and "declined" in json.dumps(last["format"])
+
+
+def test_a_model_that_never_answers_is_given_up(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [SEARCH]
+    with pytest.raises(AgentOutputError):
+        ask()
+    assert len(ollama.requests) == 3 * MAX_MODEL_CALLS
+    assert the_task(database) == (TaskStatus.FAILED, "AgentOutputError")
+
+
+def test_the_last_call_of_a_try_can_only_be_the_answer(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    """Such as when the arguments are wrong every time."""
+    wrong = [call("search_emails", days="a week")] * (MAX_MODEL_CALLS - 2)
+    ollama.replies = [SEARCH, *wrong, {"content": json.dumps(report(1))}]
+    assert ask().sources[0].email_id == "fake-urgent"
+    assert not ollama.requests[MAX_MODEL_CALLS - 1].get("tools")
 
 
 def test_a_link_from_an_email_is_not_repeated_in_the_answer(
@@ -459,8 +479,8 @@ def test_a_long_inbox_fits_the_context_and_is_reported_as_partial(
         )
         for n in range(30)
     ]
-    rejected = call("set_model_response", **report(99, answer="word " * 400))
-    ollama.replies = [SEARCH, SEARCH, rejected, SEARCH, SEARCH, ANSWER]
+    rejected = {"content": json.dumps(report(99, answer="word " * 400))}
+    ollama.replies = [SEARCH, SEARCH, rejected, SEARCH, ANSWER]
     result = ask(FakeInbox(emails), num_ctx=4096)
     assert result.left_out > 20
     assert result.confidence == "low"
