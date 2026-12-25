@@ -39,6 +39,7 @@ _LOOKS = {
     "abandoned": ("quiet", "-"),
     "withheld": ("critical", "!"),
     "doubtful": ("warning", "!"),
+    "blocked": ("critical", "✕"),
     "mistake": ("quiet", "↺"),
     "warning": ("warning", "!"),
 }

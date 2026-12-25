@@ -6,6 +6,7 @@ from harness.llm.client import (
     LocalLlm,
     ModelCallError,
     ModelCallRecorder,
+    RunLimitError,
     current_run_id,
     run_context,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "LocalLlm",
     "ModelCallError",
     "ModelCallRecorder",
+    "RunLimitError",
     "current_run_id",
     "run_context",
 ]

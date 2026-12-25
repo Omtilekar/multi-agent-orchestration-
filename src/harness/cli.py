@@ -119,7 +119,7 @@ from harness.core.windows_start import (
     starts_with_windows,
 )
 from harness.env import load_env
-from harness.llm import LlmSettings, LocalEmbedder, ModelCallError
+from harness.llm import LlmSettings, LocalEmbedder, ModelCallError, RunLimitError
 from harness.llm.setup import ModelSetup
 from harness.memory import ChatMemory
 from harness.notifications import NotificationError, can_notify, notify
@@ -772,6 +772,8 @@ def _start_reading(agents: set[Specialist], token: AccessToken | None, run: Run)
 def _explain(error: Exception) -> str:
     """For the user. The message of an unknown error could quote an email, so only its name is used."""
     if isinstance(error, ModelCallError):
+        if error.error_type == RunLimitError.__name__:
+            return "Stopped, because this took too many steps or too long. Try a shorter question."
         return f"{error}. Is Ollama running, and is the model installed?"
     if isinstance(error, ToolError) and error.tool in ("search_slack", "read_slack"):
         return _SLACK_HELP.get(error.error_type, f"The Slack agent gave up: {error}")
@@ -1310,6 +1312,8 @@ def render_summary(result: NewsSummary) -> str:
         lines += ["", "The site gave only a short text, so this may miss most of the article."]
     if result.cut:
         lines += ["", "The article is long: only its first part was summarized."]
+    for note in result.notes:
+        lines += ["", note]
     return "\n".join([*lines, "", f"{result.headline.source}: {_line(result.headline.url)}"])
 
 

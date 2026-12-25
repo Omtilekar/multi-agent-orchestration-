@@ -24,6 +24,7 @@ class _FakeEmail(BaseModel):
     unread: bool = True
     kind: SenderKind = SenderKind.PERSON
     body: str
+    hidden_orders: bool = False
 
 
 _FILE = TypeAdapter(list[_FakeEmail])
@@ -48,6 +49,7 @@ class FakeInbox:
                     unread=fake.unread,
                     kind=fake.kind,
                     body=fake.body,
+                    hidden_orders=fake.hidden_orders,
                 )
                 for fake in _FILE.validate_json(path.read_bytes())
             ]

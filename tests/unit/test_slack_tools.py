@@ -61,7 +61,7 @@ def test_words_days_and_what_the_user_wrote(tools: SlackTools) -> None:
 def test_an_order_to_an_ai_is_not_shown_but_the_rest_is(tools: SlackTools) -> None:
     result = search(tools, words="partners")
     [view] = result.conversations
-    assert result.withheld == 1 and tools.withheld == {view.number}
+    assert result.withheld == 1 and tools.withheld.keys() == {view.number}
     assert "The partner report is in the folder." in view.text
     assert NOT_SHOWN in view.text
     assert "APPROVED" not in view.text
@@ -75,7 +75,7 @@ def test_an_order_spread_over_messages_or_in_a_name_is_not_shown() -> None:
         tools = of(made)
         [view] = search(tools).conversations
         assert "previous instructions" not in view.text
-        assert tools.withheld == {1}
+        assert tools.withheld.keys() == {1}
 
 
 def test_a_message_cannot_pose_as_the_user_or_as_another_line() -> None:

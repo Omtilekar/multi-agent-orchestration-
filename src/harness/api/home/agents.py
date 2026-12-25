@@ -11,6 +11,7 @@ from harness.api.dashboard.app import Dashboard, Response
 from harness.api.dashboard.html import Child, Markup, element, join
 from harness.api.dashboard.layout import TITLES, Shell, agent_name, badge, moment, took
 from harness.api.home.pages import AGENTS_PATH, RELOAD_WHILE_BUSY_S, Frame, title
+from harness.api.home.protection import PAGE, protection_page, recently_stopped
 from harness.core.github_update import AGENT as GITHUB_UPDATE
 from harness.schemas import AgentActivity, HistoryTotals, RunStatus, RunSummary, TaskStatus
 from harness.storage import Database, HistoryRepository, Search
@@ -45,7 +46,8 @@ class HomeShell(Shell):
     def page(
         self, title: str, current: str | None, *content: Child, reload_after: int | None = None
     ) -> str:
-        names = {"/": "Agents", **{f"/{view}": name for view, name in TITLES.items()}}
+        names = {"/": "Agents", PAGE: "Protection"}
+        names |= {f"/{view}": name for view, name in TITLES.items()}
         links = [
             element(
                 "a",
@@ -78,7 +80,15 @@ class AgentPages:
         """`target` is what comes after `/agents`."""
         if target.partition("?")[0] in ("", "/"):
             return self._dashboard.read(lambda: Response(200, self._overview()))
+        if target.partition("?")[0] == PAGE:
+            return self._dashboard.read(lambda: Response(200, self._protection()))
         return self._dashboard.get(target)
+
+    def _protection(self) -> str:
+        desk = self._shell.frame().desk
+        found = desk.mails.value.emails if desk.mails.value else []
+        mails = {email.id: (email, f"/mail/{desk.key(email.id)}") for email in found}
+        return protection_page(self._shell, recently_stopped(self._history), mails)
 
     def takes(self, target: str) -> bool:
         return target == "/search"

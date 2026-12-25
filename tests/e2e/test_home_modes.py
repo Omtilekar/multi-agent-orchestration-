@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import time
 
 import pytest
@@ -166,3 +167,27 @@ def test_the_simple_mode_says_what_to_do_without_the_model(
     ollama.down = True
     text = open_page().settled("/")
     assert "The AI on this PC does not answer" in text and "model call failed" not in text
+
+
+def test_the_protection_page_says_what_was_stopped_and_why(page: Page) -> None:
+    page.settled("/")
+    simple = page.get("/profile")
+    assert "1 message with a hidden or open order to an AI was kept from the AI." in simple
+    assert "/agents/protection" not in simple
+    page.post("/profile/mode", on="on")
+    text = page.get("/agents/protection")
+    assert "It has marks that make text look like it comes from the app itself." in text
+    assert text.count("Contains text that gives orders to an AI") == 1
+    assert re.search(r'<a href="/mail/[0-9a-f]{16}">', text), "leads to the mail"
+    assert "search_emails" in text and "At most 4 tool calls" in text
+    assert "/agents/protection" in page.get("/profile")
+
+
+def test_the_profile_page_works_without_the_records(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def busy(*_: object) -> None:
+        raise sqlite3.OperationalError
+
+    monkeypatch.setattr("harness.api.home.protection.recently_stopped", busy)
+    assert "cannot be read at the moment" in page.get("/profile")

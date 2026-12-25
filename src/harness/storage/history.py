@@ -255,6 +255,24 @@ class HistoryRepository:
         start = (number - 1) * PAGE_SIZE
         return _as_page(found[start : start + PAGE_SIZE], len(found), number)
 
+    def stopped(self, since: datetime) -> list[FlagEntry]:
+        """What was kept from the AI, doubted or blocked since then, newest first. The mail is sorted again and again,
+        so each finding about the same email or in the same words counts once."""
+        with self._read() as connection:
+            rows = connection.execute(
+                """
+                SELECT run_id, kind, detail, email_id, max(julianday(created_at)), created_at
+                FROM critic_flags
+                WHERE kind IN ('withheld', 'doubtful', 'blocked')
+                    AND julianday(created_at) >= julianday(?)
+                GROUP BY kind, coalesce(email_id, run_id || detail)
+                ORDER BY julianday(created_at) DESC, id DESC
+                """,
+                (since.isoformat(),),
+            ).fetchall()
+            flags = [{key: row[key] for key in _FLAG_COLUMNS} for row in rows]
+            return _to_flags(flags, _briefing_emails(connection))
+
     def run_flags(self, run_id: str) -> list[FlagEntry]:
         with self._read() as connection:
             rows = connection.execute(
@@ -334,8 +352,11 @@ def _to_call(row: sqlite3.Row) -> CallEntry:
     return CallEntry.model_validate(values)
 
 
+_FLAG_COLUMNS = ("run_id", "kind", "detail", "email_id", "created_at")
+
+
 def _to_flags(
-    rows: Sequence[sqlite3.Row], emails: dict[tuple[str, str], EmailSource]
+    rows: Sequence[sqlite3.Row | dict[str, Any]], emails: dict[tuple[str, str], EmailSource]
 ) -> list[FlagEntry]:
     flags = [CriticFlag.model_validate(dict(row)) for row in rows]
     return [

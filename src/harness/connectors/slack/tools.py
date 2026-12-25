@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from harness.connectors.gmail.tools import describe_time, visible
 from harness.connectors.slack.workspace import Workspace
-from harness.core.injection import gives_orders_to_an_ai, may_give_orders_to_an_ai
+from harness.core.injection import Reason, may_give_orders_to_an_ai, why_it_gives_orders
 from harness.schemas import (
     ConversationKind,
     ConversationView,
@@ -48,8 +48,8 @@ class SlackTools:
         self._views: dict[str, ConversationView] = {}
         self.shown: dict[int, SlackConversation] = {}
         """Every conversation the model has seen, by the number it was given."""
-        self.withheld: set[int] = set()
-        """The shown conversations with a message that gives orders to an AI. The model does not get
+        self.withheld: dict[int, Reason] = {}
+        """The shown conversations with a message that gives orders to an AI, and how. The model does not get
         the text of that message."""
         self.in_doubt: set[int] = set()
         """The shown conversations that may have one."""
@@ -111,9 +111,9 @@ class SlackTools:
                 self.shown[view.number] = conversation  # with all that was seen of it
             self._views[view.text] = view
             views.append(view)
-            withheld += orders
             if orders:
-                self.withheld.add(view.number)
+                withheld += 1
+                self.withheld[view.number] = orders
             if doubt:
                 self.in_doubt.add(view.number)
         return SlackSearchResult(
@@ -122,20 +122,21 @@ class SlackTools:
 
     def _view(
         self, conversation: SlackConversation, wanted: Sequence[str]
-    ) -> tuple[ConversationView, bool, bool]:
-        """Also whether a message in it gives orders to an AI, and whether one may do so."""
+    ) -> tuple[ConversationView, Reason | None, bool]:
+        """Also why a message in it is withheld, if one is, and whether one may give orders to an AI."""
         messages = conversation.messages
         chosen = _chosen(conversation, wanted)
         name = _name(conversation.name)
-        shown = [message for message in chosen if not gives_orders_to_an_ai(_plain(message))]
+        reasons = [why_it_gives_orders(f"{message.author}\n{message.text}") for message in chosen]
+        shown = [message for message, why in zip(chosen, reasons, strict=True) if why is None]
         lines = [
             self._line(message) if message in shown else f"[{self._time(message)}] {NOT_SHOWN}"
             for message in chosen
         ]
-        orders = len(shown) < len(chosen)
+        orders = next(filter(None, reasons), None)
         together = "\n".join([name, *(visible(message.text) for message in shown)])
-        if gives_orders_to_an_ai(together):  # spread over several messages, or in the name
-            name, lines, orders, together = "a conversation", [NOT_SHOWN], True, ""
+        if spread := why_it_gives_orders(together):  # over several messages, or in the name
+            name, lines, orders, together = "a conversation", [NOT_SHOWN], spread, ""
         text = _TAG_IN_TEXT.sub("[removed]", "\n".join([f"In: {name}", *lines]))
         view = ConversationView(
             number=self._numbers.get(conversation.id, len(self._numbers) + 1),

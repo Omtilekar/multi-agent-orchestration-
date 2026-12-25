@@ -125,7 +125,7 @@ async def answer_from_chats(run: Run, question: str, context: ChatContext) -> Ch
             message = f"{prompt}\n\n(Your last answer was not valid. Keep it shorter.)"
             continue
         return ChatAnswer(
-            answer=report.answer,
+            answer=run.cleaned(report.answer),
             look_in_email=report.look_in_email,
             new_number=made_up_number(report.answer, [prompt, today]),
         )

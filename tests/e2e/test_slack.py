@@ -184,7 +184,8 @@ def test_no_slack_text_reaches_other_agents_or_a_log(
 def test_a_wrong_draft_goes_back(
     ollama: StubOllama, capsys: pytest.CaptureFixture[str], bad: dict[str, Any], reason: str | None
 ) -> None:
-    ollama.replies["slack"] = [SEARCH, bad, SEARCH, answer(1)]
+    # Where the shape is wrong, the same try goes on, so its second search would be refused.
+    ollama.replies["slack"] = [SEARCH, bad, *([SEARCH] if reason else []), answer(1)]
     assert cli.main(["--fake", QUESTION]) == 0
     assert "[reply] Raj Patel" in capsys.readouterr().out
     if reason:
