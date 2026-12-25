@@ -23,5 +23,7 @@ corrections, a graphics card and a way to run the result. Corrections can help f
 ## Consequences
 - The database holds more private text than before.
 - A mark says nothing about mail of other senders.
-- A small model can call two mails alike that are not. `evals/feedback.py` measures that with mails that must stay as they are.
-- A retrained model is a separate decision, after a practice training on Om's PC with made-up mail.
+- With Bonsai, `evals/feedback.py` got 12 of 12 mails like marked ones right, and 4 to 5 without the marks. Of 36 others, 33 were right instead of 34.
+- A small model can call two mails alike that are not: "Backup finished without problems" got the mark of "Backup finished with 3 warnings". `evals/feedback.py` measures that with mails that must stay as they are.
+- A retrained model is a separate decision, for Om. A practice training on Om's PC with 60 made-up mails took 13 minutes and 4.2 GB of graphics memory, and taught a
+  simple style. Ollama cannot run the result, so that needs llama.cpp, and answers were about a quarter slower.
