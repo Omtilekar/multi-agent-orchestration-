@@ -85,6 +85,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 32px 40px; }
 .mail-row button svg { position: relative; width: 16px; height: 16px; color: var(--card); stroke-width: 3; }
 .star { flex: none; display: grid; width: 18px; height: 18px; color: var(--pink); }
 .star svg { width: 18px; height: 18px; fill: currentColor; stroke-width: 1; }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--pink); }
 .tag { color: var(--pink-text); font: 600 14px/1.3 "Inter", sans-serif; letter-spacing: 0; white-space: nowrap; }
 .more { display: inline-block; padding-top: 10px; color: var(--deep); font-weight: 600; text-decoration: none; }
 .more:hover { text-decoration: underline; text-underline-offset: 3px; }
