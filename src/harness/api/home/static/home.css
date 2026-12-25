@@ -183,7 +183,8 @@ details > :not(summary) { margin: 8px 0 14px; }
 .pair label { margin-top: 10px; }
 .card-row { display: flex; justify-content: space-between; align-items: center; min-height: 42px; }
 .always, .rating { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
-.rating > :not(button) { margin: 0; }
+.panel .rating .quiet { margin: 0; }
+[hidden] { display: none !important; }
 .rating button[aria-pressed="true"] { border-color: var(--deep); background: var(--soft); font-weight: 650; }
 .always button, .rating button { min-height: 34px; padding: 6px 12px; border-color: var(--edge); font-weight: 500; font-size: 14px; white-space: normal; }
 

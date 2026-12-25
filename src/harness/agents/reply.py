@@ -359,7 +359,7 @@ class ReplyWriter:
 
 def draft_notes(draft: ReplyDraft) -> list[str]:
     """What the user must know about a draft, one line each. Shown apart from it, never copied with it."""
-    notes = ["Nothing was sent or saved. Read the draft before you send it."]
+    notes = ["Nothing was sent. Read the draft before you send it."]
     if draft.has_gaps:
         notes.append(
             "Fill in the [gaps] first, or say what to answer and the draft is written again."

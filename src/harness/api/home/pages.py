@@ -56,6 +56,8 @@ MAX_TAG_CHARS = 18
 AGENTS_PATH = "/agents"
 IMPORTANT_PERSON = "Important person"
 MARKED = "You marked it"
+REPLY_FORM = "reply"
+"""The other buttons of an open mail send this form, so that a reload does not lose what is typed in it."""
 LEARNS_NOTE = (
     "When you copy it, the draft and your changes are saved on this PC, so that later drafts sound more like you."
     " You can switch that off in Profile."
@@ -726,6 +728,9 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     ]
     trusted = split_sender(email.sender)[1]
     full = len(desk.settings.important_people) >= MAX_PEOPLE
+    looking = view.meetings is not None and view.meetings.busy
+    has_form = view.summary and not (view.summary.busy or view.reply.slot.busy or looking)
+    form = REPLY_FORM if has_form else None
     choices = []
     if desk.settings.learn and _can_mark(desk, email) and (desk.sorting.value or marked):
         important = item is not None or person
@@ -738,6 +743,8 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
                     type="submit",
                     name="important",
                     value="no" if important else "yes",
+                    form=form,
+                    formaction=f"{address}/mark{query}",
                 ),
                 method="post",
                 action=f"{address}/mark{query}",
@@ -747,11 +754,19 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
         choices.append(
             element(
                 "form",
-                element("button", f"Always mark mail from {trusted} as important", type="submit"),
+                element(
+                    "button",
+                    f"Always mark mail from {trusted} as important",
+                    type="submit",
+                    form=form,
+                    formaction=f"{address}/important{query}",
+                ),
                 method="post",
                 action=f"{address}/important{query}",
             )
         )
+    if form:  # Enter in the reply form presses its first button, which would be one of those below
+        content.append(element("button", "Write", type="submit", form=form, hidden="hidden"))
     if choices:
         content.append(element("div", *choices, class_="always"))
     if view.summary is None:
@@ -773,7 +788,8 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
             text = f"The summary could not be written again. {view.summary.problem}"
             content.append(element("p", text, class_="problem"))
         if desk.settings.learn and not view.summary.busy:
-            content.append(_rating(frame, view, view.summary.value, f"{address}/rate{query}"))
+            action = f"{address}/rate{query}"
+            content.append(_rating(frame, view, view.summary.value, action, form))
     elif view.summary.busy:
         first = " The AI is still sorting your mail, so this waits." if desk.sorting.busy else ""
         content.append(element("p", f"Reading the mail...{first}", class_="working"))
@@ -783,7 +799,6 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
             element("p", view.summary.problem, class_="problem"),
             element("form", again, method="post", action=f"{address}/again{query}"),
         ]
-    looking = view.meetings is not None and view.meetings.busy
     waits = view.summary.busy or reply.slot.busy  # else a reload would lose what is typed
     if view.meetings and view.meetings.value and not waits:
         action = f"{address}/meeting{query}"
@@ -807,7 +822,9 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     return _aside(content, view)
 
 
-def _rating(frame: Frame, view: OpenMail, summary: EmailSummary, action: str) -> Markup:
+def _rating(
+    frame: Frame, view: OpenMail, summary: EmailSummary, action: str, form: str | None
+) -> Markup:
     said = frame.desk.rating(view.email, summary)
     return element(
         "form",
@@ -819,6 +836,8 @@ def _rating(frame: Frame, view: OpenMail, summary: EmailSummary, action: str) ->
                 type="submit",
                 name="verdict",
                 value=verdict,
+                form=form,
+                formaction=action,
                 aria_pressed="true" if verdict is said else "false",
             )
             for verdict, name in _RATINGS.items()
@@ -907,7 +926,7 @@ def _reply_form(view: OpenMail, write: str, copy: str, learn: bool) -> Markup:
                 class_="notes",
             ),
         ]
-    return element("form", *fields, method="post", action=write)
+    return element("form", *fields, method="post", action=write, id=REPLY_FORM)
 
 
 # ---------------------------------------------------------------- news and Slack

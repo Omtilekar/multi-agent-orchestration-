@@ -10,7 +10,8 @@ corrections, a graphics card and a way to run the result. Corrections can help f
 ## Decision
 - **Corrections are used at once, without training.** The email agent sees mails that the user moved as examples. For summaries and replies, code finds the habit
   (`harness.agents.lessons`) and says it in our own words.
-- **No text of one mail reaches the reply to another.** A model that saw earlier replies as examples could copy a fact from them.
+- **No text of one mail reaches the reply to another.** A model that saw earlier replies as examples could copy a fact from them. Only a greeting to
+  the same name and address, and a closing of a few words that went to two people, are used again word for word.
 - **The word of the user beats the model** for the mail that they marked, but not for adverts and suspicious mail.
 - **Few clicks:** important or not, and four words for a summary. A copied draft says enough by itself, so it has no buttons.
 - **The texts are kept for a later training:** the summary or draft of the AI, and what the user made of it. So a copied draft is now stored, which it was not before.

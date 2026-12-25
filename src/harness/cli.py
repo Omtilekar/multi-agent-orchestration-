@@ -148,6 +148,7 @@ from harness.storage import (
     BriefingRepository,
     ChatRepository,
     Database,
+    FeedbackRepository,
     OutsideRepository,
     SettingsRepository,
     TaskRepository,
@@ -507,12 +508,28 @@ def _sign_out() -> int:
     except InboxError as error:
         return _fail(f"{error}.")
     print("Signed out. The Gmail sign-in is deleted from this computer.")
+    if not _forget_feedback():
+        print("Your corrections could not be deleted. Close the home page and sign out again.")
     if not told_google:
         print(
             "Google was not told, or could not be reached. To end the access there, for Google Calendar too, go to"
             " https://myaccount.google.com/connections"
         )
     return 0
+
+
+def _forget_feedback() -> bool:
+    """What was learned from the mail of this account."""
+    try:
+        load_env()
+        path = database_path()
+        if path.exists():
+            database = Database(path)
+            FeedbackRepository(database).delete_all()
+            database.compact()
+    except (OSError, ValueError, RuntimeError, sqlite3.Error):
+        return False
+    return True
 
 
 def _check_gmail() -> int:

@@ -20,11 +20,14 @@ MAX_EXAMPLES = 8
 MAX_SUBJECT_CHARS = 100
 MAX_PHRASE_CHARS = 60
 MIN_VOTES = 2
-"""How many replies must show a new habit. One can be meant for one person only."""
+"""How many replies must show a new habit. Words count only if they went to as many people, because something that is
+meant for one person can be in several replies to them."""
+MAX_CLOSING_WORDS = 3
 RECENT_REPLIES = 5
 
 _ANY_TAG = re.compile(r"untrusted_\w+", re.IGNORECASE)
 _GREETING = re.compile(r"(?P<words>[^\W\d_]+(?: [^\W\d_]+)?) (?P<name>\S+?)(?P<end>[,!.:]?)")
+_SHORT_GREETING = re.compile(r"[^\W\d_]\S*(?: [^\s,!:]+){0,3}[,!:]")
 _FULL_FORMS = re.compile(
     r"\b(?:I am|I will|I have|do not|does not|did not|cannot|will not|is not|it is|that is|we will|we are)\b",
     re.IGNORECASE,
@@ -50,8 +53,10 @@ class ReplyHabits:
     def greeting(self, greeting: str, sender: str) -> str:
         """For the same person, one change counts, with the name. For others, only the word, such as "Hey"."""
         for entry in reversed(self.entries):
-            if sender and entry.sender == sender and entry.verdict is Verdict.EDITED:
-                if (theirs := _first_line(entry.user_text)) and _first_line(entry.ai_text):
+            mine, theirs = _first_line(entry.ai_text), _first_line(entry.user_text)
+            if (sender and entry.sender == sender and mine == greeting.strip()) and mine != theirs:
+                # The draft greets the same name again. Many people can write from one address.
+                if _SHORT_GREETING.fullmatch(theirs):
                     return theirs
                 break
         if not (found := _GREETING.fullmatch(greeting.strip())):
@@ -61,12 +66,14 @@ class ReplyHabits:
             before = _GREETING.fullmatch(_first_line(entry.ai_text))
             after = _GREETING.fullmatch(_first_line(entry.user_text))
             if before and after and before["name"] == after["name"]:
-                changes.append((before["words"], after["words"]))
+                changes.append((before["words"], after["words"], entry.sender))
         return f"{_settle(found['words'], changes)} {found['name']}{found['end']}"
 
     def closing(self, closing: str) -> str:
-        changes = [(_last_lines(e.ai_text), _last_lines(e.user_text)) for e in self.entries]
-        return _settle(closing.strip(), [(a, b) for a, b in changes if a and b])
+        changes = [
+            (_last_lines(e.ai_text), _last_lines(e.user_text), e.sender) for e in self.entries
+        ]
+        return _settle(closing.strip(), [change for change in changes if change[0] and change[1]])
 
     def style(self, tone: Tone) -> str:
         """Rules for the reply agent, or nothing. In our own words."""
@@ -170,7 +177,9 @@ def _count(number: int, one: str, more: str = "") -> str:
 
 def _is_harmless(entry: Feedback) -> bool:
     text = f"{entry.sender}\n{entry.subject}"
-    return not (gives_orders_to_an_ai(text) or may_give_orders_to_an_ai(text))
+    return bool(entry.subject) and not (
+        gives_orders_to_an_ai(text) or may_give_orders_to_an_ai(text)
+    )
 
 
 def _plain(text: str) -> str:
@@ -178,19 +187,21 @@ def _plain(text: str) -> str:
     return _ANY_TAG.sub("[removed]", text)[:MAX_SUBJECT_CHARS]
 
 
-def _settle(phrase: str, changes: Iterable[tuple[str, str]]) -> str:
-    """What the user makes of the phrase in the end. `changes` are (draft, copied), the oldest first."""
-    wanted, votes = "", 0
-    for before, after in changes:
+def _settle(phrase: str, changes: Iterable[tuple[str, str, str]]) -> str:
+    """What the user makes of the phrase in the end. `changes` are (draft, copied, to whom), the oldest first."""
+    wanted, people = "", set[str]()
+    for before, after, sender in changes:
         if before != phrase:
             continue
-        if after == phrase:
-            wanted, votes = "", 0
-            continue
-        votes = votes + 1 if after == wanted else 1
+        if after == phrase or after != wanted:
+            people.clear()
         wanted = after
-        if votes >= MIN_VOTES:
-            phrase, wanted, votes = after, "", 0
+        if after == phrase:
+            continue
+        people.add(sender)
+        if len(people) >= MIN_VOTES:
+            phrase, wanted = after, ""
+            people.clear()
     return phrase
 
 
@@ -212,7 +223,8 @@ def _last_lines(text: str) -> str:
     if len(parts) < 2 or parts[-1].count("\n") > 1 or len(parts[-1]) > MAX_PHRASE_CHARS:
         return ""
     is_sentence = re.search(r"[.?]\s*(?:\n|$)|\d|\[", parts[-1])
-    return "" if is_sentence else parts[-1]
+    is_long = any(len(line.split()) > MAX_CLOSING_WORDS for line in parts[-1].splitlines())
+    return "" if is_sentence or is_long else parts[-1]
 
 
 def _middle(text: str) -> str:

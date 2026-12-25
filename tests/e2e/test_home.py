@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -14,6 +15,7 @@ from functools import partial
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -21,6 +23,7 @@ import pytest
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
 from harness import cli
+from harness.agents.lessons import sorting_examples
 from harness.agents.outside import OutsideNews, pretend_to_ask, pretend_to_connect
 from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
@@ -42,13 +45,15 @@ from harness.connectors.slack import WindowsSlackStore
 from harness.schemas import (
     Agenda,
     Card,
+    Feedback,
     FoundEmails,
     GitHubUpdate,
     HomeSettings,
     NewEvent,
     SlackMessage,
+    Verdict,
 )
-from harness.storage import Database, OutsideRepository, SettingsRepository
+from harness.storage import Database, FeedbackRepository, OutsideRepository, SettingsRepository
 from harness.storage.database import database_path
 
 SUMMARY = (
@@ -374,7 +379,7 @@ def test_a_reply_is_drafted_changed_and_copied(page: Page, ollama: StubOllama) -
     path, query = address.split("?")
     text = page.post(f"{path}/reply?{query}", wish=IDEA)
     assert f">{DRAFT}</textarea>" in text and f"You said: {IDEA}" in text
-    assert "Nothing was sent or saved." in text and "Can you sign by Friday noon?" in text
+    assert "Nothing was sent." in text and "Can you sign by Friday noon?" in text
     assert 'href="/mails" class="close"' in text, "back to where it was opened"
 
     edited = DRAFT.replace("Hi", "Dear")
@@ -1273,3 +1278,58 @@ def test_disconnecting_gmail_forgets_what_was_learned(page: Page) -> None:
     assert page.desk.feedback
     page.post("/profile/gmail/disconnect")
     assert page.desk.feedback == []
+
+
+def test_a_rating_does_not_lose_what_is_typed(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    text = page.settled(address)
+    assert text.count('form="reply"') == 7, "every button of the mail, and the one for Enter"
+    page.post(f"{address}/reply", wish=IDEA)
+    typed = {"text": DRAFT.replace("sign", "read"), "wish": "shorter"}
+    text = page.post(f"{address}/rate", verdict="too_long", **typed)
+    assert "I will read the contract" in text and 'value="shorter"' in text
+
+
+def test_a_mail_that_the_critic_doubts_is_no_example(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    [email] = [e for e in page.desk.mails.value.emails if e.subject == "Re: Vendor contract"]  # type: ignore[union-attr]
+    page.desk.sorting.value.doubtful.append(email.id)  # type: ignore[union-attr]
+    page.post(f"{address}/mark", important="no")
+    assert [entry.subject for entry in page.desk.feedback] == [""]
+    assert sorting_examples(page.desk.feedback, []) == "" and page.desk.marks
+
+
+def test_corrections_are_not_used_when_the_file_cannot_be_rebuilt(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.post(f"{address}/mark", important="no")
+
+    def locked(self: Database) -> None:
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(Database, "compact", locked)
+    assert "could not be deleted" in page.post("/profile/gmail/disconnect")
+    assert page.desk.feedback == []
+    assert "Not everything" in page.post("/profile/forget")
+
+
+def test_signing_out_in_the_terminal_forgets_too(
+    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learned = FeedbackRepository(Database(database_path()))
+    learned.add(
+        Feedback(
+            verdict=Verdict.GOOD,
+            email_id="a",
+            sender="a@x.example",
+            subject="Hi",
+            model="m",
+            created_at=datetime.now().astimezone(),
+        )
+    )
+    monkeypatch.setattr(cli, "log_out", lambda store, shared: True)
+    monkeypatch.setattr(cli, "WindowsSignInStore", object)
+    monkeypatch.setattr(cli, "calendar_store", lambda: SimpleNamespace(load=lambda: None))
+    assert cli.main(["--logout", "gmail"]) == 0
+    assert learned.all() == []

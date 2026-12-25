@@ -230,8 +230,11 @@ class Home:
                 self._note = desk.delete_records()
                 return Response(303, location="/profile")
             case ["profile", "forget"]:
-                self._desk.forget_feedback()
-                self._note = "The AI has forgotten your corrections."
+                self._note = (
+                    "The AI has forgotten your corrections."
+                    if self._desk.forget_feedback()
+                    else "Not everything could be deleted. Try again in a minute."
+                )
                 return Response(303, location="/profile")
             case ["profile", "startup"] if self._startup:
                 try:
@@ -296,6 +299,11 @@ class Home:
     def _mail_action(self, email: Email, action: str, form: Mapping[str, str]) -> None:
         if is_withheld(email):  # no model may read it, and the page offers nothing for it
             return
+        wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
+        # Browsers send line breaks as CR LF.
+        text = form.get("text", "").replace("\r\n", "\n")[:MAX_REPLY_CHARS]
+        if action in ("important", "mark", "rate"):  # they send along what is typed in the reply
+            self._desk.typed(email, wish, text)
         if action == "important":
             settings = self._desk.settings
             address = pages.split_sender(email.sender)[1].casefold()
@@ -317,9 +325,6 @@ class Home:
         if action == "meeting":
             self._add_meeting(email, form)
             return
-        wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
-        # Browsers send line breaks as CR LF.
-        text = form.get("text", "").replace("\r\n", "\n")[:MAX_REPLY_CHARS]
         if action == "reply":
             self._desk.write_reply(email, wish, text)
             return

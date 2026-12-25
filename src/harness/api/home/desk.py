@@ -398,10 +398,11 @@ class Desk:
             )
         try:
             self._sources.delete_records()
-            self._corrections = []
         except Exception as error:
             logger.warning("records were not deleted: %s", type(error).__name__)
             return "Not everything could be deleted. Try again in a minute."
+        finally:
+            self.forget_feedback()  # again, because the records can fail half way
         return "The saved records are deleted."
 
     def connect(self, card: Card, form: Mapping[str, str]) -> None:
@@ -444,6 +445,7 @@ class Desk:
         if connection.slot.busy:
             return
         connection.slot, connection.note = Slot(), ""
+        forgotten = True
         try:
             told = account.disconnect()
         except Exception as error:
@@ -453,10 +455,12 @@ class Desk:
                 with self._lock:
                     self._saved.delete(READ_MAILS)
                     self._read = []
-                self.forget_feedback()
+                forgotten = self.forget_feedback()
             connection.note = (
                 f"{account.name} is disconnected, and its sign-in is deleted from this PC."
             )
+            if not forgotten:
+                connection.note += " Your corrections could not be deleted: use Forget all of it."
             if not told:
                 other = f"Also end the access at {account.name} itself."
                 connection.note += f" {account.not_told or other}"
@@ -549,26 +553,43 @@ class Desk:
             self._corrections = [*self._corrections, entry]
             return True
 
-    def forget_feedback(self) -> None:
-        with self._lock:
-            self._feedback.delete_all()
-            self._corrections = []
-        self._sources.database.compact()  # else the text stays readable in the file
+    def forget_feedback(self) -> bool:
+        """False if it is not all gone, such as when another program uses the database."""
+        try:
+            with self._lock:
+                self._corrections = []
+                self._feedback.delete_all()
+            self._sources.database.compact()  # else the text stays readable in the file
+        except Exception as error:
+            logger.warning("corrections were not deleted: %s", type(error).__name__)
+            return False
+        return True
 
     def mark_important(self, email: Email, important: bool) -> None:
-        """Counts at once for this mail, and the email agent sees it the next time it sorts."""
+        """Counts at once for this mail, and the email agent sees it the next time it sorts. Not if the critic doubts the
+        mail: then it is kept without the subject, so it is no example."""
+        if self.sorting.value and email.id in self.sorting.value.doubtful:
+            email = email.model_copy(update={"subject": ""})
         self._learn(email, Verdict.IMPORTANT if important else Verdict.NOT_IMPORTANT)
 
     def rate_summary(self, email: Email, verdict: Verdict) -> None:
         """Unless it was good, the summary is written again."""
         with self._lock:
             slot = self._summaries.get(email.id)
-        if verdict not in SUMMARY_VERDICTS or slot is None or slot.busy or slot.value is None:
+        if verdict not in SUMMARY_VERDICTS or slot is None or not self._claim_slot(slot):
             return
-        text = slot.value.text
-        if not self._learn(email, verdict, text) or verdict is Verdict.GOOD:
-            return
-        self._start(slot, partial(self._summarize, email, text if verdict is Verdict.WRONG else ""))
+        rewrite = False
+        text = slot.value.text if slot.value else ""
+        try:
+            rewrite = (
+                bool(text) and self._learn(email, verdict, text) and verdict is not Verdict.GOOD
+            )
+        finally:
+            if not rewrite:
+                slot.busy = False
+        if rewrite:
+            work = partial(self._summarize, email, text if verdict is Verdict.WRONG else "")
+            Thread(target=self._fill, args=(slot, work), daemon=True).start()
 
     def rating(self, email: Email, summary: EmailSummary) -> Verdict | None:
         """What the user said about exactly this summary."""
@@ -615,6 +636,16 @@ class Desk:
     def reply(self, email: Email) -> Reply:
         with self._lock:
             return self._replies.setdefault(email.id, Reply())
+
+    def typed(self, email: Email, wish: str, text: str) -> None:
+        """Keeps what is in the reply form when the user clicks on something else. Without a draft, there is no `text`."""
+        with self._lock:
+            reply = self._replies.get(email.id)
+            if reply is None or reply.slot.busy:
+                return
+            reply.wish = wish or reply.wish
+            if reply.slot.value and text.strip():
+                reply.text = text
 
     def write_reply(self, email: Email, wish: str, text: str) -> None:
         """The first wish is the rough idea, which may be empty. Later ones change `text`, the draft as the

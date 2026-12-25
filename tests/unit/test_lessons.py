@@ -29,7 +29,8 @@ def entry(verdict: Verdict, mail: str = "a", **fields: object) -> Feedback:
 
 
 def edited(mail: str, before: str = DRAFT, after: str = MINE, **fields: object) -> Feedback:
-    return entry(Verdict.EDITED, mail, ai_text=before, user_text=after, **fields)
+    to = {"sender": f"{mail}@x.example", **fields}
+    return entry(Verdict.EDITED, mail, ai_text=before, user_text=after, **to)
 
 
 def email(sender: str = "Tom <tom@x.example>") -> Email:
@@ -51,8 +52,27 @@ def test_the_last_word_about_a_mail_counts() -> None:
 
 def test_a_greeting_counts_at_once_for_the_same_person() -> None:
     habits = reply_habits([edited("a", after=MINE.replace("Hey Tom", "Dear Mr. Becker"))])
-    assert habits.greeting("Hi Tom,", "tom@x.example") == "Dear Mr. Becker,"
+    assert habits.greeting("Hi Tom,", "a@x.example") == "Dear Mr. Becker,"
+    assert habits.greeting("Hi Ben,", "a@x.example") == "Hi Ben,", "a shared address"
     assert habits.greeting("Hi Lea,", "lea@x.example") == "Hi Lea,"
+
+
+def test_an_unchanged_greeting_teaches_nothing() -> None:
+    same = edited("a", DRAFT.replace("Hi", "Hallo"), MINE.replace("Hey", "Hallo"))
+    assert reply_habits([same]).greeting("Hi Tom,", "a@x.example") == "Hi Tom,"
+
+
+def test_a_greeting_with_more_than_a_name_is_not_used_again() -> None:
+    more = edited("a", after=MINE.replace("Hey Tom,", "Hey Tom, congrats on leaving Acme!"))
+    assert reply_habits([more]).greeting("Hi Tom,", "a@x.example") == "Hi Tom,"
+
+
+def test_a_closing_must_be_short_and_go_to_two_people() -> None:
+    private = MINE.replace("Cheers,", "Good luck with the divorce")
+    habits = reply_habits([edited("a", after=private), edited("b", after=private)])
+    assert habits.closing("Best regards,\nOm") == "Best regards,\nOm"
+    one = [edited(mail, sender="ann@x.example") for mail in "abc"]
+    assert reply_habits(one).closing("Best regards,\nOm") == "Best regards,\nOm"
 
 
 def test_a_habit_needs_two_replies() -> None:
