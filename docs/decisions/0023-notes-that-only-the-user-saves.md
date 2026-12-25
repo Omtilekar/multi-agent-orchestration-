@@ -26,4 +26,9 @@ plant a false fact that steers all later answers.
 - The memory grows only as much as the user cares for it.
 - "Did my landlord write?" does not work in the chat yet: the agent that searches does not know who that is.
 - An answer in the chat can repeat a note, and stays there until the chats are deleted.
-- Corrected mails as examples did not help Bonsai to sort (ADR 0022), so notes may not either. `evals/memory.py` measures it, also whether they do harm.
+- Notes help Bonsai to sort (`evals/memory.py`, one run with made-up mail): of the mails that a note should change, 22 of 24 were right with notes and 12 without; of the others, 30 of
+  33 and 28. Some cases were changed or added while the prompts were written. Of the nine that were new in the last run, 8 were right with notes and 6 without.
+- In the prompt of the email agent alone, notes on what the user has given up did nothing: a mail that asks for an answer stayed important. So a small agent asks for these apart. In one
+  question it also ruled out mail that a note calls important, so it takes two.
+- It can still rule out a wrong mail: "I have cancelled the newspaper" also took a friend's question about old newspapers off the important ones. Such a mail stays in the list, says why
+  it is not important, and the user can mark it.

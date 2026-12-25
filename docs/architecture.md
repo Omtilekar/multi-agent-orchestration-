@@ -214,6 +214,8 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
   adverts and nothing suspicious.
 - **Memory** (`memory.py`, `harness.memory.notes`, ADR 0023): `NoteBook` holds notes that only the user saves, and decides which agent gets which. The page `/profile/memory`
   shows all of them. In an open mail, `harness.agents.remember` suggests one after a click. No agent that searches or reads news gets any.
+  After sorting, `harness.agents.unconcerned` says which important mails a note such as "I left the chess club" rules out: first which notes rule something out,
+  then which mails are about that, by number. The mail stays in the list. A mark of the user goes first, and the important people too.
 - **Learning from corrections** (`agents/lessons.py`, ADR 0022): the user marks a mail, rates a summary or changes a draft before copying it, and `FeedbackRepository` keeps
   that. The model is not changed. After sorting, `harness.agents.alike` says which new mails are of the same kind as a marked one of the same sender, by number, and
   code gives them its mark. For summaries and replies, code reads a habit out of the corrections, such as a shorter length, and says it in our words.
