@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Planner: a typed question goes to the email agent, the news agent, both, or nobody. The news agent can now answer a
+  question from this week's AI headlines. `evals/routing.py` measures the routing (task 012).
 - Critic: checks each answer with code, sends it back at most twice, and warns about what is left. Emails with known
   orders to an AI are withheld from the model, and a critic agent looks for others (task 010).
 - `harness --briefing` writes the daily briefing as Markdown and saves one per day (task 009).

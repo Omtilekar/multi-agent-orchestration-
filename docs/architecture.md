@@ -26,7 +26,7 @@ flowchart LR
     GM -. OAuth over HTTPS .- G((Google))
 ```
 
-Only two kinds of calls leave the machine: requests for public news (`harness --news`), which hold nothing personal,
+Only two kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email, to Google, which already has that email. No model call leaves it.
 
@@ -66,9 +66,15 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
   text) to the recorder that `LocalLlm` requires. `run_context(run_id)` sets the run ID.
 
 ## The two graphs
-`harness.agents.flow` connects the agents as ADK graph workflows. A question runs `email -> critic`, a briefing runs
+`harness.agents.flow` connects the agents as ADK graph workflows. A question for the email agent runs `email -> critic`, a briefing runs
 `email -> critic -> synthesizer`. The critic can send the work back to the email agent at most twice. The steps hand
 emails to each other in memory, not through ADK events. Each agent has its own task on the board.
+
+## Planner
+`harness.agents.planner` reads a typed question and returns a `Plan`: the email agent, the news agent, both or nobody.
+`harness.agents.dispatch` runs the plan, one agent after the other, and gives each agent its own part of the question. The agents
+never see each other's results, so no email content reaches the news agent. Code shows their answers side by side. If one
+agent fails, the other answer is still shown (ADR 0009). `uv run python evals/routing.py` measures the routing with the real model.
 
 ## Email agent
 `harness.agents.email` reads the mail and drafts an `EmailReport` (`items`, `answer`, `confidence`). For a question it
@@ -122,6 +128,9 @@ briefings are not saved.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
 ## News agent
+For a question, the agent first picks the headlines that fit, by number. If the user asks what a story is about, at most two articles are
+then summarized as below. The model that reads an article does not get the question.
+
 `harness --news` lists headlines without a model call. When the user picks one, `harness.agents.news.summarize_article`
 makes a `NewsSummary` from that one article, as one task. Code calls the tools of the news MCP server
 ([connectors.md](connectors.md)); the agent itself has none, because the article is untrusted. An article that is longer
@@ -155,3 +164,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0006 Gmail without a client library](decisions/0006-gmail-without-client-library.md)
 - [0007 AI news through a local MCP server](decisions/0007-ai-news-through-local-mcp-server.md)
 - [0008 How the critic treats orders to an AI](decisions/0008-critic-and-orders-to-an-ai.md)
+- [0009 The planner returns a plan, and code runs it](decisions/0009-planner-returns-a-plan.md)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
 
 
 class _NewsModel(BaseModel):
@@ -51,3 +51,29 @@ class NewsSummary(_NewsModel):
     maybe_partial: bool
     cut: bool
     """The article was longer than what the model saw."""
+
+
+class NewsChoice(_NewsModel):
+    """What the model must return when it looks for headlines that fit a question."""
+
+    headlines: list[PositiveInt] = Field(
+        description="Numbers of the headlines that fit the question, the best first. All of them if the "
+        "user asks for the news in general. Empty if none fits."
+    )
+    summarize: list[PositiveInt] = Field(
+        description="Numbers of one or two headlines whose article must be read to answer the question, "
+        "such as when the user asks what a story is about. Empty if a list of headlines is enough."
+    )
+
+
+class NewsAnswer(_NewsModel):
+    """What the news agent found for a question."""
+
+    headlines: list[Headline]
+    """The fitting ones that are not summarized."""
+    summaries: list[NewsSummary]
+    listed: NonNegativeInt
+    """How many headlines there were to choose from."""
+    failed_sources: list[str]
+    warnings: list[str] = []
+    """For the user, in our own words."""
