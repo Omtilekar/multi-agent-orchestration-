@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,8 +23,11 @@ from harness.api.home.calendar_page import (
 from harness.api.home.desk import CALENDAR_DAYS, Desk, Reply, Slot
 from harness.api.home.parts import clock, day_name, moment
 from harness.connectors.gmail.tools import why_withheld
+from harness.memory.notes import about
+from harness.memory.people import is_one_of, split_sender
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    MAX_NOTE_CHARS,
     Card,
     ConversationKind,
     Email,
@@ -202,6 +204,7 @@ def mail_page(frame: Frame, view: OpenMail) -> str:
     from_mails = frame.current == "/mails"
     below = _mails(frame) if from_mails else _home(frame)
     slots: list[AnySlot] = [view.reply.slot, view.summary] if view.summary else []
+    slots.append(frame.desk.memo(view.email).slot)
     if view.meetings:
         times = view.meetings.value.times if view.meetings.value else []
         adding = [frame.desk.adding(meeting_key(view.email, time)).slot for time in times]
@@ -508,6 +511,7 @@ def important_mails(desk: Desk) -> dict[str, EmailItem]:
     there = {email.id for email in found.emails}
     marked = {**desk.alike, **desk.marks}
     there -= {i for i, said in marked.items() if said is Verdict.NOT_IMPORTANT}
+    there -= desk.unconcerned - marked.keys()
     return {
         item.email_id: item
         for item in result.items
@@ -530,8 +534,8 @@ def _is_from_important(desk: Desk, email: Email, people: Sequence[str] | None = 
         return True
     return (
         email.kind is not SenderKind.ADVERTISING
-        and is_important(email.sender, desk.settings.important_people if people is None else people)
-        and not _is_suspicious(desk, email)
+        and is_one_of(email.sender, desk.settings.important_people if people is None else people)
+        and not desk.is_suspicious(email)
         and not is_withheld(email)  # last, because it reads the whole mail
     )
 
@@ -547,34 +551,8 @@ def _can_mark(desk: Desk, email: Email) -> bool:
     return (
         email.kind is not SenderKind.ADVERTISING
         and not is_withheld(email)
-        and not _is_suspicious(desk, email)
+        and not desk.is_suspicious(email)
     )
-
-
-def is_important(sender: str, people: Sequence[str]) -> bool:
-    """Whether the name or the address is one of `people`. All words of a name must be there, so that "Ada" fits
-    "Ada Lovelace" but not "Adam"."""
-    name, address = split_sender(sender)
-    address = address.casefold()
-    words = set(re.findall(r"\w+", name.casefold()))
-    for person in people:
-        wanted = person.casefold()
-        if "@" in wanted:
-            if address == wanted or (wanted.startswith("@") and address.endswith(wanted)):
-                return True
-        elif (parts := set(re.findall(r"\w+", wanted))) and parts <= words:
-            return True
-    return False
-
-
-def split_sender(header: str) -> tuple[str, str]:
-    """Name and address, either of them maybe empty. Not `parseaddr`: it gives up on a name with a comma, which has
-    lost its quotes by now, and an address inside the name must not count as one."""
-    if found := re.fullmatch(r"(.*)<([^<>\s]+@[^<>\s]+)>\s*", header, re.DOTALL):
-        return re.sub(r"\S*@\S*", "", found[1]).strip(' "'), found[2]
-    if re.fullmatch(r"\s*[^<>\s]+@[^<>\s]+\s*", header):
-        return "", header.strip()
-    return header.strip(), ""
 
 
 def _mails_in_order(desk: Desk) -> tuple[list[Email], list[Email]]:
@@ -635,7 +613,7 @@ def _mail_row(frame: Frame, email: Email, query: str) -> Markup:
     elif important:
         text = _by_user(desk, email) or IMPORTANT_PERSON
         end = element("span", text, class_="tag")
-    elif _is_suspicious(desk, email):
+    elif desk.is_suspicious(email):
         end = element("span", "Suspicious", class_="tag")
     else:
         end = element("small", moment(email.received_at, frame.now))
@@ -689,14 +667,6 @@ def tag(item: EmailItem, email: Email, now: datetime) -> str:
     return {0: "Due today", 1: "Due tomorrow"}.get(days, f"Due {due:%A}")
 
 
-def _is_suspicious(desk: Desk, email: Email) -> bool:
-    result = desk.sorting.value
-    return result is not None and any(
-        item.email_id == email.id and item.category is EmailCategory.SUSPICIOUS
-        for item in result.items
-    )
-
-
 def _sorting_note(desk: Desk) -> Markup | None:
     slot = desk.sorting
     if not desk.mails.value or not desk.mails.value.emails:
@@ -721,7 +691,11 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     marked = email.id in desk.marks
     by_user = _by_user(desk, email) or "From a person you chose"
     why = _lower(tag(item, email, frame.now) if item else by_user)
-    below = "Not important, like one you marked" if desk.alike.get(email.id) else None
+    below = None
+    if desk.alike.get(email.id):
+        below = "Not important, like one you marked"
+    elif email.id in desk.unconcerned and not marked:
+        below = "Not important, because of what the AI remembers about you"
     content: list[Child] = [
         element(
             "div",
@@ -742,7 +716,8 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     trusted = split_sender(email.sender)[1]
     full = len(desk.settings.important_people) >= MAX_PEOPLE
     looking = view.meetings is not None and view.meetings.busy
-    has_form = view.summary and not (view.summary.busy or view.reply.slot.busy or looking)
+    noting = desk.memo(email).slot.busy
+    has_form = view.summary and not (view.summary.busy or view.reply.slot.busy or looking or noting)
     form = REPLY_FORM if has_form else None
     choices = []
     if desk.settings.learn and _can_mark(desk, email) and (desk.sorting.value or marked):
@@ -763,7 +738,7 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
                 action=f"{address}/mark{query}",
             )
         )
-    if view.summary and trusted and not (person or full or _is_suspicious(desk, email)):
+    if view.summary and trusted and not (person or full or desk.is_suspicious(email)):
         choices.append(
             element(
                 "form",
@@ -813,7 +788,7 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
             element("p", view.summary.problem, class_="problem"),
             element("form", again, method="post", action=f"{address}/again{query}"),
         ]
-    waits = view.summary.busy or reply.slot.busy  # else a reload would lose what is typed
+    waits = view.summary.busy or reply.slot.busy or noting  # else a reload would lose what is typed
     if view.meetings and view.meetings.value and not waits:
         action = f"{address}/meeting{query}"
         content += meeting_part(desk, email, view.meetings.value, action, frame.now)
@@ -827,13 +802,69 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
             element("h2", "Your reply"),
             element("p", "Writing...", class_="working"),
         ]
-    elif not view.summary.busy and not looking:
+    elif not view.summary.busy and not looking and not noting:
         content.append(
             _reply_form(
                 view, f"{address}/reply{query}", f"{address}/copy{query}", desk.settings.learn
             )
         )
+    if desk.takes_notes(email):
+        content.append(_notes_part(desk, email, address, query, form))
     return _aside(content, view)
+
+
+def _notes_part(desk: Desk, email: Email, address: str, query: str, form: str | None) -> Markup:
+    """What the AI remembers about the sender, and a field for more. The field is part of the reply form, so that no
+    button loses what is typed. It is no input, because Enter in one would press the first button of that form."""
+    memo = desk.memo(email)
+    name, own_address = split_sender(email.sender)
+    known = [element("li", note.text) for note in about(desk.notes.all(), email.sender)]
+    content: list[Child] = [
+        element("h2", element("label", f"Remember about {name or own_address}", for_="note")),
+        element("ul", *known, class_="known") if known else None,
+    ]
+    if memo.slot.busy:
+        content.append(element("p", "Reading the mail for a note...", class_="working"))
+    elif form:
+        field = element(
+            "textarea",
+            multiline(memo.text),
+            id="note",
+            name="note",
+            form=form,
+            rows=2,
+            maxlength=MAX_NOTE_CHARS,
+            placeholder="Such as: my landlord, likes short replies",
+            autocomplete="off",
+            spellcheck="false",
+        )
+        content += [
+            element("p", memo.slot.problem, class_="problem") if memo.slot.problem else None,
+            field,
+            element(
+                "div",
+                element(
+                    "button",
+                    "Save note",
+                    type="submit",
+                    form=form,
+                    formaction=f"{address}/note{query}",
+                ),
+                element(
+                    "button",
+                    "Suggest one",
+                    type="submit",
+                    form=form,
+                    formaction=f"{address}/suggest{query}",
+                )
+                if desk.may_suggest(email)
+                else None,
+                element("a", "All notes", href="/profile/memory"),
+                class_="always",
+            ),
+            element("p", memo.told, class_="note", role="status") if memo.told else None,
+        ]
+    return element("section", *content, class_="memo")
 
 
 def _rating(
@@ -1008,7 +1039,7 @@ def newest_for_user(
     for message in reversed(conversation.messages):
         if message.from_user:
             return None
-        if conversation.direct or message.mentions_user or is_important(message.author, people):
+        if conversation.direct or message.mentions_user or is_one_of(message.author, people):
             return message
     return None
 

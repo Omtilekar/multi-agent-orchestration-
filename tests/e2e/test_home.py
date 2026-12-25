@@ -1306,7 +1306,9 @@ def test_disconnecting_gmail_forgets_what_was_learned(page: Page) -> None:
 def test_a_rating_does_not_lose_what_is_typed(page: Page) -> None:
     address = page.mail("Re: Vendor contract").split("?")[0]
     text = page.settled(address)
-    assert text.count('form="reply"') == 7, "every button of the mail, and the one for Enter"
+    assert text.count('form="reply"') == 10, (
+        "every button of the mail, the note, and the one for Enter"
+    )
     page.post(f"{address}/reply", wish=IDEA)
     typed = {"text": DRAFT.replace("sign", "read"), "wish": "shorter"}
     text = page.post(f"{address}/rate", verdict="too_long", **typed)

@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 028 guardrails
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -47,6 +47,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The home page learns from corrections: marked mails, rated summaries and copied replies (task 026, ADR 0022, `harness.agents.lessons`). The model itself is
   not changed. `evals/feedback.py` with Bonsai: 12 of 12 mails like marked ones right (4 to 5 without marks),
   33 of 36 others (34 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
+- The agents remember notes that the user saves (task 027, `harness.memory.notes`, ADR 0023): Memory page, a field in each open mail, and "Remember that ..." in the chat.
+  `evals/memory.py` with Bonsai: 22 of 24 mails that a note should change right (12 without notes), 30 of 33 others (28 without). Not yet tried with real mail.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
@@ -59,6 +61,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- A note on something that the user has given up can take a mail on a similar topic off the important ones. It stays in the list.
+- Notes do not reach the search of the chat ("did my landlord write?"), the briefing or `--reply`.
 - The setup file is not signed, so Windows warns about it, and there is no public place to download it.
 - An installed app does not update itself.
 - The home page suggests smaller models for weaker PCs, but only `bonsai-2:9b` was measured with our prompts.

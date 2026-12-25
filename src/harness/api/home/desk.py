@@ -6,6 +6,7 @@ Each part has a `Slot` of its own, so one that is slow, broken or not connected 
 from __future__ import annotations
 
 import asyncio
+import difflib
 import hashlib
 import hmac
 import logging
@@ -29,9 +30,11 @@ from harness.agents.flow import sort_mail
 from harness.agents.meetings import find_meetings, meeting_key, meeting_title, times_in
 from harness.agents.news import summarize_article
 from harness.agents.outside import OutsideNews
+from harness.agents.remember import suggest_note
 from harness.agents.reply import ReplyWriter, is_withheld
 from harness.agents.run import Run
-from harness.agents.summary import summarize_email
+from harness.agents.summary import CUT_NOTE, NUMBER_NOTE, summarize_email
+from harness.agents.unconcerned import find_unconcerned
 from harness.api.home.accounts import Account, SavedButFailedError
 from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
@@ -43,11 +46,15 @@ from harness.core.audit import audited_call
 from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
 from harness.llm import run_context
+from harness.memory import NoteBook, NoteError
+from harness.memory.notes import for_reply, for_sorting, for_summary
+from harness.memory.people import split_sender
 from harness.schemas import (
     Agenda,
     Article,
     Card,
     Email,
+    EmailCategory,
     EmailResult,
     EmailSummary,
     Feedback,
@@ -60,8 +67,10 @@ from harness.schemas import (
     HomeSettings,
     NewEvent,
     NewsSummary,
+    NoteKind,
     ProposedTime,
     ReplyDraft,
+    SenderKind,
     TechnicalSettings,
     Verdict,
 )
@@ -88,6 +97,7 @@ _NOT_CONNECTED = {
     "CalendarSignInNeededError",
 }
 MAX_CHANGE_BYTES = 4000
+IMPORTANT = frozenset({EmailCategory.URGENT, EmailCategory.REPLY})
 """Of a draft that the model changes. A longer one would push its instructions out of the context."""
 
 
@@ -140,6 +150,18 @@ class Reply:
     note: str = ""
     """What came of the last click."""
     writer: ReplyWriter | None = None
+
+
+@dataclass
+class Memo:
+    """A note about the sender of one email, until the user saves it."""
+
+    slot: Slot[str] = field(default_factory=Slot, repr=False)
+    """What the memory agent suggested. Empty if it found nothing."""
+    text: str = field(default="", repr=False)
+    """What is in the field, as the user left it."""
+    told: str = ""
+    """What came of the last click."""
 
 
 @dataclass
@@ -202,7 +224,11 @@ class Desk:
         self._read = (self._saved.get(READ_MAILS) or "").split()
         self._feedback = FeedbackRepository(sources.database)
         self._corrections = self._feedback.all()
+        self.notes = NoteBook(sources.database)
+        self._notes_version = 0
         self._alike: dict[str, Verdict] = {}
+        self.unconcerned: frozenset[str] = frozenset()
+        """The IDs of mails that would be important, but a note says that the user does not care."""
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
@@ -227,6 +253,7 @@ class Desk:
         self._adding: dict[str, Adding] = {}
         self._summaries: dict[str, Slot[EmailSummary]] = {}
         self._replies: dict[str, Reply] = {}
+        self._memos: dict[str, Memo] = {}
         self._drafted: dict[str, Email] = {}
         self._added_count = 0
         """Stay here even when they are too old for the list, so that no draft is lost."""
@@ -390,6 +417,7 @@ class Desk:
         with self._lock:
             slots: list[Slot[Any]] = [self.sorting, *(self.slot(card) for card in Card)]
             slots += [reply.slot for reply in self._replies.values()]
+            slots += [memo.slot for memo in self._memos.values()]
             slots += self._summaries.values()
             slots += self._articles.values()
             slots += [self.looking, *self._meetings.values()]
@@ -405,6 +433,7 @@ class Desk:
             return "Not everything could be deleted. Try again in a minute."
         finally:
             self.forget_feedback()  # again, because the records can fail half way
+            self.forget_notes()
         return "The saved records are deleted."
 
     def connect(self, card: Card, form: Mapping[str, str]) -> None:
@@ -463,6 +492,8 @@ class Desk:
             )
             if not forgotten:
                 connection.note += " Your corrections could not be deleted: use Forget all of it."
+            if card is Card.MAILS and self.notes.all():
+                connection.note += " Your notes in Memory are kept."
             if not told:
                 other = f"Also end the access at {account.name} itself."
                 connection.note += f" {account.not_told or other}"
@@ -489,6 +520,7 @@ class Desk:
         if card is Card.MAILS:
             with self._lock:
                 self._summaries, self._replies, self._drafted = {}, {}, {}
+                self._memos = {}
                 self._meetings, self._adding = {}, {}
 
     def key(self, own_id: str) -> str:
@@ -546,6 +578,18 @@ class Desk:
         except Exception as error:
             logger.warning("new mail was not compared: %s", type(error).__name__)
             return {}
+
+    def _leave_out(self, result: EmailResult, emails: FoundEmails) -> frozenset[str]:
+        """Without it, a mail that a note rules out can still be shown as important."""
+        ids = {item.email_id for item in result.items if item.category in IMPORTANT}
+        mails = [email for email in emails.emails if email.id in ids]
+        try:
+            run = self._sources.new_run()
+            found = find_unconcerned(run, self.notes.in_use(), mails, result.doubtful)
+            return frozenset(asyncio.run(found))
+        except Exception as error:
+            logger.warning("mail was not compared with the notes: %s", type(error).__name__)
+            return frozenset()
 
     def _learn(
         self, email: Email, verdict: Verdict, ai_text: str = "", user_text: str = ""
@@ -631,7 +675,92 @@ class Desk:
 
     def _summarize(self, email: Email, wrong: str = "") -> EmailSummary:
         level = lessons.summary_level(self.feedback)
-        return asyncio.run(summarize_email(self._sources.new_run(), email, level, wrong))
+        notes = for_summary(self.notes.in_use(), email)
+        return asyncio.run(summarize_email(self._sources.new_run(), email, level, wrong, notes))
+
+    # ------------------------------------------------------------ notes
+
+    def memo(self, email: Email) -> Memo:
+        with self._lock:
+            return self._memos.setdefault(email.id, Memo())
+
+    def is_suspicious(self, email: Email) -> bool:
+        items = self.sorting.value.items if self.sorting.value else []
+        return any(
+            item.email_id == email.id and item.category is EmailCategory.SUSPICIOUS
+            for item in items
+        )
+
+    def takes_notes(self, email: Email) -> bool:
+        """Whether the user can note something about the sender. Not for a mail that may be a trap."""
+        return (
+            self.notes.on
+            and bool(split_sender(email.sender)[1])
+            and email.kind is not SenderKind.ADVERTISING
+            and not is_withheld(email)
+            and not self.is_suspicious(email)
+        )
+
+    def may_suggest(self, email: Email) -> bool:
+        """Only once the critic has read the mail and found nothing in it."""
+        with self._lock:
+            slot = self._summaries.get(email.id)
+        doubtful = self.sorting.value.doubtful if self.sorting.value else []
+        return (
+            self.takes_notes(email)
+            and slot is not None
+            and slot.value is not None
+            and set(slot.value.warnings) <= {CUT_NOTE, NUMBER_NOTE}
+            and email.id not in doubtful
+        )
+
+    def suggest_note(self, email: Email) -> None:
+        """Into the text field. Nothing is saved."""
+        memo = self.memo(email)
+        if memo.slot.busy or not self.may_suggest(email):
+            return
+        memo.told = ""
+
+        def suggest() -> str:
+            note = asyncio.run(suggest_note(self._sources.new_run(), email))
+            if note:
+                memo.text = note
+                memo.told = "Not saved yet. Check it, change it, and press Save note."
+            else:
+                memo.told = "The AI found nothing in this mail that is worth a note."
+            return note
+
+        self._start(memo.slot, suggest)
+
+    def save_note(self, email: Email, text: str) -> None:
+        """About the sender, by their address, because many people can have one name."""
+        memo = self.memo(email)
+        if memo.slot.busy or not self.takes_notes(email):
+            return
+        memo.text = text
+        address = split_sender(email.sender)[1].casefold()
+        try:
+            self.notes.save(
+                text,
+                NoteKind.PERSON,
+                address,
+                from_mail=_is_from(text, memo.slot.value or ""),
+            )
+        except NoteError as error:
+            memo.told = f"{error}."
+            return
+        memo.slot, memo.text, memo.told = Slot(), "", "Saved. The AI remembers it from now on."
+        self.notes_changed()
+
+    def notes_changed(self) -> None:
+        self._notes_version += 1  # the next refresh sorts again, with the notes as they are now
+
+    def forget_notes(self) -> bool:
+        with self._lock:
+            self._memos = {i: memo for i, memo in self._memos.items() if memo.slot.busy}
+        self.unconcerned = frozenset()
+        self.notes_changed()
+        return self.notes.forget_all()
 
     def was_opened(self, email: Email) -> bool:
         with self._lock:
@@ -656,8 +785,11 @@ class Desk:
         with self._lock:
             return self._replies.setdefault(email.id, Reply())
 
-    def typed(self, email: Email, wish: str, text: str) -> None:
-        """Keeps what is in the reply form when the user clicks on something else. Without a draft, there is no `text`."""
+    def typed(self, email: Email, wish: str, text: str, note: str | None = None) -> None:
+        """Keeps what is in the reply form when the user clicks on something else. Without a draft, there is no `text`,
+        and without the field for a note, no `note`."""
+        if note is not None and not (memo := self.memo(email)).slot.busy:
+            memo.text = note
         with self._lock:
             reply = self._replies.get(email.id)
             if reply is None or reply.slot.busy:
@@ -690,6 +822,7 @@ class Desk:
                 habits = lessons.reply_habits(self.feedback)
                 run = self._sources.new_run()
                 reply.writer = ReplyWriter(run, email, self.settings.tone, habits)
+            reply.writer.use_notes(for_reply(self.notes.in_use(), email))
             reply.writer.edited(text)
             draft = asyncio.run(reply.writer.write(wish))
             if first:
@@ -761,6 +894,7 @@ class Desk:
             kept = {email.id for email in found.emails} | self._drafted.keys()
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
+            self._memos = {i: memo for i, memo in self._memos.items() if i in kept}
             self._meetings = {i: slot for i, slot in self._meetings.items() if i in kept}
             keys = {
                 meeting_key(email, time)
@@ -793,21 +927,23 @@ class Desk:
                 emails = self.mails.value or found
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
-                result = asyncio.run(sort_mail(run, days))
+                state = self._state(emails)
+                notes = for_sorting(self.notes.in_use(), emails.emails)
+                result = asyncio.run(sort_mail(run, days, notes))
                 alike = self._compare(result, emails)
+                unconcerned = self._leave_out(result, emails)
                 if self.sorting is not slot:
                     return result
-                self._alike = alike
-                self._sorted = self._state(emails)
-                # A refresh in the meantime may have brought new mail.
+                self._alike, self.unconcerned = alike, unconcerned
+                self._sorted = state
+                # A refresh in the meantime may have brought new mail, or the user may have changed a note.
                 if self.mails.value is None or self._state(self.mails.value) == self._sorted:
                     return result
 
         self._start(slot, sort)
 
-    @staticmethod
-    def _state(found: FoundEmails) -> tuple[object, ...]:
-        return (datetime.now().date(), *(email.id for email in found.emails))
+    def _state(self, found: FoundEmails) -> tuple[object, ...]:
+        return (datetime.now().date(), self._notes_version, *(email.id for email in found.emails))
 
     def _read_github(self) -> GitHubUpdate:
         now = datetime.now().astimezone()
@@ -1008,6 +1144,11 @@ class Desk:
             )
         )
         return summary.model_copy(update={"outside_problem": problem})
+
+
+def _is_from(note: str, suggested: str) -> bool:
+    """Whether the user saved the suggestion, perhaps with changes, and not something of their own."""
+    return bool(suggested) and difflib.SequenceMatcher(None, note, suggested).ratio() > 0.5
 
 
 _AGAIN = SUMMARY_VERDICTS - {Verdict.GOOD}

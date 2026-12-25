@@ -59,6 +59,10 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. The link to GitHub does not tell that site where the visitor came from. A browser extension can still read the pages |
 | The home page shows mail and messages | It uses the server of the dashboard: only this PC, a new key at every start, no scripts, all text escaped. Addresses hold only a code that is new at every start, so the browser history holds no subjects. Links to articles and GitHub open without telling the site where the visitor came from |
 | An email that steers its own summary | The summary agent has no tools and sees only that email. One with a known order to an AI is not summed up, and the critic agent looks for others and adds a note |
+| An email that plants a false memory | Only the user saves a note. The memory agent has no tools, works only after a click, and fills a text field. It gets no mail that the critic doubts, and a suggested note counts only for that sender. Notes with a known order to an AI are refused. The user can still save a wrong suggestion |
+| A private note reaching the sender | A summary and a reply get notes only by address. The reply agent is told to keep them to itself, and code points out telling words of a note in a draft, but not a note in other words. An address can be faked, but the draft goes only to the user, who reads it first |
+| An email that uses a note to stay unseen | Nothing is hidden. A mail that a note rules out only loses its mark as important, stays in the list and says why. The relevance agent has no tools, sees only notes and mails that were important, and answers with numbers |
+| A note reaching Google or a news site | Agents that search, the planner, the news agents and the outside AI get none. A test notices other code that reads them |
 | An email that teaches the AI something wrong | Only a click of the user makes a correction. The matching agent has no tools, sees only subjects of marked mails and new mail of the same sender, in labelled blocks, and answers with numbers. It sees no mail with a known order to an AI, and none that the critic doubted. The worst case is a wrongly marked mail, and only of a sender that the user has marked before |
 | Text of one email in the reply to another one | No model sees an earlier reply. Code takes the greeting, a closing of at most three words and a name, and whether the user writes short forms such as "I'll". A whole greeting is used again only for the same address and the same name, and a closing only after two people got it |
 | A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change mail, messages or repositories: the ones on the Profile page only start a sign-in or end one, and one in an open mail adds one of the times that were found in that mail to the calendar |
@@ -78,6 +82,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
+What the AI should remember is kept in the table `notes`, only on this PC, until the user deletes it or its time is over (ADR 0023): the text, whom it is about, and whether the AI suggested it. "Delete what is saved"
+deletes the notes, disconnecting Gmail keeps them. An answer in the chat can have repeated one, which `/forget` deletes.
+
 What the user corrects on the home page is kept in the table `feedback`, only on this PC, for 180 days and at most 1000 entries (ADR 0022): a mail marked as important or not, a rated summary with its text, and a
 reply that was copied, as the AI wrote it and as the user copied it. Each has the address of the sender, the subject and the ID of the mail, but never the mail itself. "Learn from my corrections" on the Profile page
 switches this off, and "Forget all of it", "Delete what is saved", disconnecting Gmail and `harness --logout gmail` delete it. Connecting another Gmail account without disconnecting the first one does not. No outside AI gets any of it.
@@ -94,7 +101,7 @@ The settings of the home page are kept until they are changed: a name for the gr
 
 So are the IDs of the mails that you ticked as read, without anything else about them, until you disconnect Gmail.
 
-"Delete what is saved" on the Profile page deletes all past questions, briefings, chats, corrections and records, but not these settings and the sign-ins.
+"Delete what is saved" on the Profile page deletes all past questions, briefings, chats, corrections, notes and records, but not these settings and the sign-ins.
 
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not

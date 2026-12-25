@@ -14,6 +14,7 @@ from harness.storage import (
     ChatRepository,
     Database,
     FeedbackRepository,
+    NoteRepository,
     OutsideRepository,
     TaskRepository,
 )
@@ -36,7 +37,8 @@ def retention_days(env: Mapping[str, str] | None = None) -> int:
 
 
 def delete_old_records(database: Database, days: int) -> int:
-    """Delete all records older than `days`, and feedback older than half a year. Below 0, everything goes.
+    """Delete all records older than `days`, and feedback older than half a year. Notes stay until the day that the user
+    chose. Below 0, everything goes, also the notes.
     Returns how many rows went."""
     cutoff = datetime.now(UTC) - timedelta(days=days)
     deleted = AuditRepository(database).delete_before(cutoff)
@@ -46,6 +48,8 @@ def delete_old_records(database: Database, days: int) -> int:
     deleted += OutsideRepository(database).delete_before(cutoff)
     feedback = cutoff if days < 0 else datetime.now(UTC) - timedelta(days=FEEDBACK_DAYS)
     deleted += FeedbackRepository(database).delete_before(feedback)
+    notes = NoteRepository(database)
+    deleted += notes.delete_all() if days < 0 else notes.delete_expired(datetime.now(UTC))
     database.compact()  # always, in case an earlier start stopped before it got here
     logger.info("deleted %d records older than %d days", deleted, days)
     return deleted

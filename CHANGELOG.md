@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- A memory for the agents: write down who somebody is, what matters to you or how replies should sound, in an open mail, on the new Memory page or in the chat with
+  "Remember that ...". The AI can suggest a note, and only you save it. Notes can be changed, deleted, limited in time and switched off (task 027).
 - Stronger guardrails: disguised and hidden orders to an AI are found in mail, Slack and news, each agent has fixed rights and limits, and links are left out of what
   the AI writes. Profile has a Protection card, and the technical mode a page that says what was stopped and why (task 028).
 - The home page learns from you: mark a mail as important or not, rate its summary, or change a reply draft before you copy it. The next mails are sorted, summed

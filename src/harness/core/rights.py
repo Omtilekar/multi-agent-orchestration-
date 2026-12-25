@@ -18,16 +18,23 @@ class Rights:
 
 NO_RIGHTS = Rights()
 RIGHTS = {
-    "email": Rights(frozenset({"search_emails"}), "Mail"),
+    "email": Rights(
+        frozenset({"search_emails"}),
+        "Mail. When it sorts, also your notes about you and the senders",
+    ),
     "slack": Rights(frozenset({"search_slack"}), "Slack messages"),
     "critic": Rights(reads="The mail and messages that another agent has read"),
     "alike": Rights(reads="Subjects of mails that you marked, and new mails of the same senders"),
-    "summary": Rights(reads="The one mail that you open"),
-    "reply": Rights(reads="The one mail that you answer, and what you type"),
+    "relevance": Rights(reads="Your notes for the memory, and new mails that seem important"),
+    "summary": Rights(reads="The one mail that you open, and your notes about its sender"),
+    "reply": Rights(
+        reads="The one mail that you answer, what you type, and your notes about replies and the sender"
+    ),
+    "memory": Rights(reads="The one mail that you want a note from"),
     "meetings": Rights(reads="One mail at a time"),
     "news": Rights(reads="Public news, and your question about it"),
     "planner": Rights(reads="Only your question"),
-    "chat": Rights(reads="Your question and earlier chats"),
+    "chat": Rights(reads="Your question, earlier chats and your notes"),
     "synthesizer": Rights(reads="The summaries of important mail"),
 }
 

@@ -207,6 +207,14 @@ textarea:hover { border-color: var(--edge); }
 .when { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
 .when input { padding: 0 10px; }
 .note { font-weight: 600; }
+.memo { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--line); }
+.memo .known { margin-bottom: 10px; padding-left: 20px; overflow-wrap: anywhere; }
+.memo .always a { font-size: 14px; }
+.panel .memo .note { margin-top: 10px; }
+.card > .quiet:has(+ .remembered) { margin-bottom: 12px; }
+#memory .button { margin-top: 12px; }
+.remembered { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.remembered summary { color: var(--deep); font-size: 14px; }
 .notes { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--quiet); font-size: 14px; }
 .notes p { padding: 2px 0; }
 

@@ -41,7 +41,7 @@ Ollama. That happens only after a click, and holds nothing personal.
 | `harness.connectors` | Auth + read-only tools per data source |
 | `harness.llm` | LiteLlm wrapper, GPU lock, audit hook |
 | `harness.core` | Task board, job queue, audit log, scheduler |
-| `harness.memory` | Finds earlier chat turns for a new question |
+| `harness.memory` | Finds earlier chat turns for a new question, and holds the notes of the user |
 | `harness.storage` | Repositories over SQLite |
 | `harness.schemas` | Pydantic messages and results |
 | `harness.api` | The home page and the dashboard; later the backend of the chat and desktop app |
@@ -224,6 +224,10 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
   because the harness cannot change anything there. Important mail always has a star.
 - **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
   adverts and nothing suspicious.
+- **Memory** (`memory.py`, `harness.memory.notes`, ADR 0023): `NoteBook` holds notes that only the user saves, and decides which agent gets which. The page `/profile/memory`
+  shows all of them. In an open mail, `harness.agents.remember` suggests one after a click. No agent that searches or reads news gets any.
+  After sorting, `harness.agents.unconcerned` says which important mails a note such as "I left the chess club" rules out: first which notes rule something out,
+  then which mails are about that, by number. The mail stays in the list. A mark of the user goes first, and the important people too.
 - **Learning from corrections** (`agents/lessons.py`, ADR 0022): the user marks a mail, rates a summary or changes a draft before copying it, and `FeedbackRepository` keeps
   that. The model is not changed. After sorting, `harness.agents.alike` says which new mails are of the same kind as a marked one of the same sender, by number, and
   code gives them its mark. For summaries and replies, code reads a habit out of the corrections, such as a shorter length, and says it in our words.
@@ -274,7 +278,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 
 - **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
   run. It deletes model calls, tool calls, critic flags, tasks, briefings and chats older than `HARNESS_RETENTION_DAYS` (default 30, at
-  least 1), including tasks a crash left `running`, and corrections older than 180 days. It then rebuilds the file with `VACUUM`,
+  least 1), including tasks a crash left `running`, corrections older than 180 days, and notes whose time is over. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
   A new table that holds personal data must be added there. The table `settings` is kept until the user changes it.
 
@@ -301,3 +305,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0024 Guardrails that do not depend on the model](decisions/0024-guardrails-in-code.md)
 - [0021 An outside AI for public news only](decisions/0021-outside-ai-for-public-news-only.md)
 - [0022 The AI learns from corrections](decisions/0022-learning-from-corrections.md)
+- [0023 The agents remember notes that only the user saves](decisions/0023-notes-that-only-the-user-saves.md)

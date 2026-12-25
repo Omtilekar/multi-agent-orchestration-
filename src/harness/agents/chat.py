@@ -115,8 +115,13 @@ async def answer_from_chats(run: Run, question: str, context: ChatContext) -> Ch
     today = f"{run.now:%A %Y-%m-%d}"
     agent = run.agent(AGENT_NAME, _INSTRUCTION.format(today=today), ChatReport, MAX_OUTPUT_TOKENS)
     # Half of the context at most, so that instructions and answer always fit.
-    chats = _earlier(context, run.now, min(MAX_CHAT_BYTES, run.settings.num_ctx * 3 // 2))
-    prompt = f"{chats or 'There are no earlier chats about this.'}\n\nThe user says: {question}"
+    chats = _earlier(
+        context,
+        run.now,
+        min(MAX_CHAT_BYTES, run.settings.num_ctx * 3 // 2) - len(context.notes.encode()),
+    )
+    known = "\n\n".join(part for part in (context.notes, chats) if part)
+    prompt = f"{known or 'There are no earlier chats about this.'}\n\nThe user says: {question}"
     message = prompt
     for _ in range(1 + MAX_RETRIES):
         try:

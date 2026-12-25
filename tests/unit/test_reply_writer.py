@@ -18,6 +18,7 @@ from harness.agents.reply import (
     _mixes_up,
     _named,
     _signed,
+    _without_repeats,
     emails_to_answer,
 )
 from harness.agents.run import Run
@@ -189,3 +190,13 @@ def test_the_windows_clipboard() -> None:
     ).stdout.decode("utf-8")
     assert "Grüße,\r\nOm" in shown
     assert all(name in shown for name in clipboard._KEEP_OUT)
+
+
+def test_a_draft_says_nothing_twice() -> None:
+    assert _without_repeats(["Sí, el lunes funciona.", "El lunes funciona."]) == [
+        "Sí, el lunes funciona."
+    ]
+    assert _without_repeats(["I am busy.", "No, I am busy.", "Monday works."]) == [
+        "No, I am busy.",
+        "Monday works.",
+    ]

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from harness.agents.lessons import describe
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.home.accounts import Account
+from harness.api.home.memory import memory_card
 from harness.api.home.outside import outside_card
 from harness.api.home.pages import (
     CARD_NAMES,
@@ -112,6 +113,7 @@ def profile_page(
                 _app_card(startup, can_close, model) if startup or can_close or model else None,
                 _notice_card() if can_notify else None,
                 outside_card(frame.desk.outside) if frame.desk.outside else None,
+                memory_card(frame.desk.notes),
                 protection_card(stopped, technical=technical.on),
                 _learned_card(frame),
                 _data_card(),
@@ -178,14 +180,14 @@ def _data_card() -> Markup:
         element(
             "p",
             "Mail and messages on these pages are forgotten when the app is closed. Past questions, briefings, chats,"
-            " your corrections and records of what the app did are saved on this PC for a while.",
+            " your corrections and records of what the app did are saved on this PC for a while, and your notes in Memory until you delete them.",
         ),
         element(
             "details",
             element("summary", "Delete what is saved"),
             element(
                 "p",
-                "This deletes all past questions, briefings, chats, corrections and records for good. Accounts and"
+                "This deletes all past questions, briefings, chats, corrections, records and the notes in Memory for good. Accounts and"
                 " settings stay.",
             ),
             element(

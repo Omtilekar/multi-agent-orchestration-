@@ -113,7 +113,9 @@ AGENT_NAMES = {
     "slack": "Slack agent",
     "summary": "Summary agent",
     "alike": "Matching agent",
+    "relevance": "Relevance agent",
     "meetings": "Meeting agent",
+    "memory": "Memory agent",
     "calendar": "Google Calendar",
     "github": "GitHub update",
 }
