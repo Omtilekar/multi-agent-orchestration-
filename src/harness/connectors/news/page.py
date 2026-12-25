@@ -99,20 +99,25 @@ _SKIPPED = frozenset(
 _MIN_ARTICLE_CHARS = 400
 
 
+_Piece = tuple[str, bool]
+"""Some text, and whether it is in a link."""
+
+
 @dataclass
 class _Text(HTMLParser):
     """Collects the prose of each outermost <article>, and of the page as a whole."""
 
     everything: bool = False
     """Also take text that is not in a paragraph, heading or list."""
-    page: list[str] = field(default_factory=list)
-    articles: list[list[str]] = field(default_factory=list)
+    page: list[_Piece] = field(default_factory=list)
+    articles: list[list[_Piece]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._skipping = ""
         self._skip_depth = 0
         self._article_depth = 0
+        self._in_link = False
         self._open: list[str] = []
         """The blocks around the current text, innermost last."""
 
@@ -121,6 +126,8 @@ class _Text(HTMLParser):
             self._skip_depth += tag == self._skipping
         elif tag in _SKIPPED:
             self._skipping, self._skip_depth = tag, 1
+        elif tag == "a":
+            self._in_link = True
         elif tag == "article":
             if not self._article_depth:
                 self.articles.append([])
@@ -142,6 +149,8 @@ class _Text(HTMLParser):
             self._skip_depth -= tag == self._skipping
             if not self._skip_depth:
                 self._skipping = ""
+        elif tag == "a":
+            self._in_link = False
         elif tag == "article":
             self._article_depth = max(0, self._article_depth - 1)
         elif tag in _BLOCKS:
@@ -155,9 +164,10 @@ class _Text(HTMLParser):
             self._add(data)
 
     def _add(self, text: str) -> None:
-        self.page.append(text)
+        piece = (text, self._in_link)
+        self.page.append(piece)
         if self._article_depth:
-            self.articles[-1].append(text)
+            self.articles[-1].append(piece)
 
 
 def article_text(raw: bytes) -> str:
@@ -170,10 +180,25 @@ def article_text(raw: bytes) -> str:
     parser.feed(html)
     parser.close()
     # Teasers of other stories are often <article>s too, so take the longest.
-    story = max((_tidy("".join(pieces)) for pieces in parser.articles), key=len, default="")
+    story = max((_prose(pieces) for pieces in parser.articles), key=len, default="")
     if len(story) < _MIN_ARTICLE_CHARS:
-        story = _tidy("".join(parser.page))
+        story = _prose(parser.page)
     return story if len(story) >= _MIN_ARTICLE_CHARS else ""
+
+
+def _prose(pieces: list[_Piece]) -> str:
+    """Without lines that are only links: those are menus, author names and other stories."""
+    lines: list[list[_Piece]] = [[]]
+    for text, in_link in pieces:
+        first, *others = text.split("\n")
+        lines[-1].append((first, in_link))
+        lines += [[(other, in_link)] for other in others]
+    kept = (
+        "".join(text for text, _ in line)
+        for line in lines
+        if any(text.strip() and not in_link for text, in_link in line)
+    )
+    return _tidy("\n".join(kept))
 
 
 def plain_text(html: str) -> str:
@@ -183,7 +208,7 @@ def plain_text(html: str) -> str:
     parser = _Text(everything=True)
     parser.feed(html)
     parser.close()
-    return _tidy("".join(parser.page))
+    return _tidy("".join(text for text, _ in parser.page))
 
 
 def _tidy(text: str) -> str:
