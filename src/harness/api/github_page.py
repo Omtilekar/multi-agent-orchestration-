@@ -35,10 +35,10 @@ a:hover, a:focus-visible { text-decoration: underline; }
 
 def to_text(update: GitHubUpdate) -> str:
     lines = [_headline(update), _period(update)]
-    for name, items in _sections(update):
+    for name, items in sections(update):
         lines += ["", f"{name}:"]
         for item in items:
-            title, details = _describe(item, update.until)
+            title, details = describe(item, update.until)
             lines += [f"- {_line(title)}", f"  {_line(details)}", f"  {_line(item.url)}"]
     if update.problems:
         lines += ["", *(_line(f"{problem}.") for problem in update.problems)]
@@ -50,7 +50,7 @@ def to_page(update: GitHubUpdate, *, made_up: bool = False) -> str:
         element("h1", _headline(update)),
         element("p", _period(update), " Made-up data." if made_up else None, class_="quiet"),
     ]
-    for name, items in _sections(update):
+    for name, items in sections(update):
         content += [element("h2", name), element("ul", *(_entry(i, update.until) for i in items))]
     if update.problems:
         content.append(element("h2", "Not complete"))
@@ -85,9 +85,9 @@ def _page(content: Sequence[Child]) -> str:
     return "<!doctype html>\n" + element("html", head, body, lang="en", translate="no")
 
 
-def _sections(update: GitHubUpdate) -> list[tuple[str, Sequence[Item]]]:
+def sections(update: GitHubUpdate) -> list[tuple[str, Sequence[Item]]]:
     """What the user has to act on comes first. Empty ones are left out."""
-    sections: list[tuple[str, Sequence[Item]]] = [
+    found: list[tuple[str, Sequence[Item]]] = [
         ("Waiting for your review", update.to_review),
         ("Assigned to you", update.assigned),
         ("Failed checks", update.failed_runs),
@@ -96,7 +96,7 @@ def _sections(update: GitHubUpdate) -> list[tuple[str, Sequence[Item]]]:
         ("Other activity", update.active),
         ("Your other open pull requests", update.still_open),
     ]
-    return [(name, items) for name, items in sections if items]
+    return [(name, items) for name, items in found if items]
 
 
 def _headline(update: GitHubUpdate) -> str:
@@ -119,7 +119,7 @@ def _period(update: GitHubUpdate) -> str:
     return f"{update.until:%A %Y-%m-%d %H:%M}, for {update.login}. Covers everything since {since}."
 
 
-def _describe(item: Item, now: datetime) -> tuple[str, str]:
+def describe(item: Item, now: datetime) -> tuple[str, str]:
     if isinstance(item, FailedRun):
         branch = f" on {item.branch}" if item.branch else ""
         return f"{item.workflow}{branch}", f"{item.repo}, {describe_time(item.finished_at, now)}"
@@ -130,7 +130,7 @@ def _describe(item: Item, now: datetime) -> tuple[str, str]:
 
 
 def _entry(item: Item, now: datetime) -> Markup:
-    title, details = _describe(item, now)
+    title, details = describe(item, now)
     link = element("a", title, href=item.url, target="_blank", rel="noopener noreferrer")
     return element("li", link, element("small", details))
 

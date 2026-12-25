@@ -38,6 +38,11 @@ def join(*children: Child) -> Markup:
     )
 
 
+def multiline(text: str) -> Markup:
+    """Keeps the line breaks, for a text field."""
+    return Markup("\n".join(_escape(line) for line in text.split("\n")))
+
+
 def _escape(text: str) -> str:
     """Also without control characters: some turn the direction of the text around, so that it reads as
     something else."""

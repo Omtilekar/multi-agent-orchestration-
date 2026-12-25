@@ -46,6 +46,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Email text acting in the dashboard | All text is escaped, there are no scripts, and the content security policy blocks scripts, pictures and other sites. The connection to the database refuses writes. The overview shows no stored text at all |
 | Real data in a picture or recording of the dashboard | `harness --dashboard --fake` opens only `demo.db`, which it fills with made-up runs, and says "Made-up data" on every page. A question that you type into another `--fake` command while it is open shows up in it. Pictures of the plain `harness --dashboard` show real data |
 | The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. The link to GitHub does not tell that site where the visitor came from. A browser extension can still read the pages |
+| The home page shows mail and messages | It uses the server of the dashboard: only this PC, a new key at every start, no scripts, all text escaped. Addresses hold only a code that is new at every start, so the browser history holds no subjects. Links to articles and GitHub open without telling the site where the visitor came from |
+| An email that steers its own summary | The summary agent has no tools and sees only that email. One with a known order to an AI is not summed up, and doubts of the critic are shown with the summary |
+| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change anything outside this PC |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -53,7 +56,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
-Reply drafts and the ideas for them are never stored.
+Reply drafts and the ideas for them are never stored. The home page keeps emails, messages, summaries and drafts in memory until it is closed,
+and forgets an email once it is older than three days.
 
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
 `--fake` delete its old rows, and `harness --dashboard --fake` empties it.

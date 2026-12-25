@@ -33,13 +33,17 @@ from harness.agents.reply import (
     WITHHELD_NOTE,
     ReplyOutputError,
     ReplyWriter,
+    draft_notes,
     emails_to_answer,
     is_withheld,
 )
 from harness.agents.run import AgentOutputError, Run
 from harness.agents.slack import SlackOutputError
+from harness.agents.summary import SummaryOutputError
 from harness.api.dashboard import serve
 from harness.api.github_page import error_page, to_page, to_text
+from harness.api.home import Desk, Home, serve_home
+from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.github import (
     NEW_TOKEN_URL,
@@ -198,6 +202,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument(
         "--dashboard", action="store_true", help="show past runs in the browser, on this PC only"
     )
+    mode.add_argument(
+        "--home",
+        action="store_true",
+        help="your day in the browser: mail with summaries and reply drafts, AI news, GitHub and Slack",
+    )
     for flag, about in (
         ("--login", "sign in to Gmail, or to Slack"),
         ("--logout", "forget the sign-in"),
@@ -242,6 +251,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.question is not None:
             parser.error("--dashboard takes no question")
         return _dashboard(fake=args.fake)
+    if args.home:
+        if args.question is not None:
+            parser.error("--home takes no question")
+        with _quiet_adk():
+            return _home(fake=args.fake)
     if args.news:
         if args.question is not None:
             parser.error("--news takes no question")
@@ -609,20 +623,26 @@ def _explain(error: Exception) -> str:
     """For the user. The message of an unknown error could quote an email, so only its name is used."""
     if isinstance(error, ModelCallError):
         return f"{error}. Is Ollama running, and is the model installed?"
-    if isinstance(error, ToolError) and error.tool == "search_slack":
+    if isinstance(error, ToolError) and error.tool in ("search_slack", "read_slack"):
         return _SLACK_HELP.get(error.error_type, f"The Slack agent gave up: {error}")
+    if isinstance(error, ToolError) and error.tool == "read_github":
+        return f"The GitHub update failed: {error.error_type}"
     if isinstance(error, SlackOutputError):
         return f"The Slack agent gave up: {error}"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-    if isinstance(error, (InboxError, SlackError)):
+    if isinstance(error, (InboxError, SlackError, GitHubError)):
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
     if isinstance(error, ReplyOutputError):
         return f"The reply agent gave up: {error}"
+    if isinstance(error, SummaryOutputError):
+        return f"No summary: {error}."
     if isinstance(error, AgentOutputError):
         return f"The email agent gave up: {error}"
+    if isinstance(error, NewsOutputError):
+        return f"No summary: {error}."
     if isinstance(error, NewsError):
         return f"The news agent gave up: {error}"
     return f"The run failed: {type(error).__name__}"
@@ -740,20 +760,7 @@ def render_email(email: Email) -> str:
 def render_draft(draft: ReplyDraft) -> str:
     """The notes stand apart from the draft, so that they are not copied with it."""
     rule = "-" * 60
-    notes = ["Nothing was sent or saved. Read the draft before you send it."]
-    if draft.has_gaps:
-        notes.append(
-            "Fill in the [gaps] first, or say what to answer and the draft is written again."
-        )
-    if draft.cut:
-        notes.append("The email is long: only its first part was read.")
-    if draft.missing:
-        parts = "; ".join(_line(part) for part in draft.missing)
-        notes.append(f"This part of your idea may be missing: {parts}")
-    if draft.questions:
-        notes.append("The email asks this. The draft answers only what you said:")
-        notes += [f"  - {_line(question)}" for question in draft.questions]
-    return "\n".join([rule, draft.text, rule, *notes, *draft.warnings])
+    return "\n".join([rule, draft.text, rule, *draft_notes(draft)])
 
 
 def _briefing(run: Run, briefings: BriefingRepository, *, save: bool) -> str:
@@ -965,6 +972,53 @@ def _open_dashboard(url: str, *, fake: bool) -> None:
     print(
         "The dashboard opens in your browser. If it does not, go to:\n"
         f"{url}\n\n{about} Press Ctrl+C to close the dashboard.",
+        flush=True,
+    )
+    webbrowser.open(url)
+
+
+def _home(*, fake: bool) -> int:
+    if (ready := _prepare(fake=fake)) is None:
+        return 1
+    settings, database = ready
+    token = None if fake else AccessToken(WindowsSignInStore())
+    try:
+        with start_blocking_portal() as portal:
+            desk = Desk(
+                Sources(
+                    new_run=partial(_new_run, settings, database, token),
+                    github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(WindowsTokenStore()),
+                    database=database,
+                    portal=portal,
+                    explain=_explain,
+                    fake_news=FAKE_NEWS if fake else None,
+                    clean=lambda: _clean(database),
+                )
+            )
+            desk.refresh()
+            home = Home(desk, copy=copy if can_copy() else None, made_up=fake)
+            serve_home(home, partial(_open_home, fake=fake))
+    # Out here: an exception makes the portal stop the news server instead of waiting for it.
+    except KeyboardInterrupt:
+        print("Home page closed.")
+    except Exception as error:
+        return _fail(f"The home page could not start: {type(error).__name__}")
+    return 0
+
+
+def _clean(database: Database) -> None:
+    delete_old_records(database, retention_days())
+
+
+def _open_home(url: str, *, fake: bool) -> None:
+    about = (
+        "Everything in it is made up, so you can show it to others."
+        if fake
+        else "Keep this link to yourself: it shows your mail and messages."
+    )
+    print(
+        "Your home page opens in your browser. If it does not, go to:\n"
+        f"{url}\n\n{about} Keep this window open, and press Ctrl+C to close the page.",
         flush=True,
     )
     webbrowser.open(url)

@@ -98,6 +98,24 @@ class Confidence(StrEnum):
     LOW = "low"
 
 
+class SummaryReport(_EmailModel):
+    """What the model must return for one email that the user opens."""
+
+    summary: str = Field(
+        min_length=1,
+        description="What the email says and what it asks of the user, in two or three short sentences.",
+        repr=False,
+    )
+
+
+class EmailSummary(_EmailModel):
+    """Shown while the email is open, and never stored."""
+
+    text: str = Field(repr=False)
+    warnings: list[str] = []
+    """For the user, in our own words: no email text."""
+
+
 class ReportItem(_EmailModel):
     email: PositiveInt = Field(description="The number of the email.")
     category: EmailCategory = Field(

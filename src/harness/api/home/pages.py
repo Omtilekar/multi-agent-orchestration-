@@ -1,0 +1,739 @@
+"""The pages of the home page. All text on them goes through `element`, which escapes it."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from email.utils import parseaddr
+from typing import Any
+
+from harness.agents.critic import DOUBTFUL_NOTE
+from harness.agents.reply import WITHHELD_NOTE, draft_notes
+from harness.agents.sorting import due_day
+from harness.api.dashboard.html import Child, Markup, element, multiline
+from harness.api.github_page import describe, sections
+from harness.api.home.desk import DAYS, Desk, Reply, Slot
+from harness.schemas import (
+    MAX_GOAL_CHARS,
+    ConversationKind,
+    Email,
+    EmailCategory,
+    EmailItem,
+    EmailSummary,
+    Headline,
+    NewsSummary,
+    SenderKind,
+    SlackConversation,
+    SlackMessage,
+)
+
+type AnySlot = Slot[Any]
+
+RELOAD_WHILE_BUSY_S = 2
+RELOAD_S = 300
+MAX_HOME_MAILS = 8
+MAX_HOME_NEWS = 4
+MAX_HOME_GITHUB = 3
+MAX_HOME_SLACK = 2
+MAX_SHOWN_MESSAGES = 5
+MAX_MESSAGE_CHARS = 600
+MAX_TAG_CHARS = 18
+
+_MENU = {"/": "Home", "/mails": "Mails", "/news": "AI news", "/github": "GitHub", "/slack": "Slack"}
+_IMPORTANT = {EmailCategory.URGENT: "Urgent", EmailCategory.REPLY: "Needs a reply"}
+_ICONS = {
+    "mail": "M5 4.500h14a2.5 2.5 0 0 1 2.5 2.500v10a2.5 2.5 0 0 1-2.5 2.500H5A2.5 2.5 0 0 1 2.5 17V7A2.5 2.5 0 0 1 5 4.500zM3 6.500l9 7 9-7",
+    "news": "M4 4.500h12.500v15H6a2 2 0 0 1-2-2zM16.5 9H20v8.500a2 2 0 0 1-3.5 1.300M7 8.500h6.500M7 12h6.500M7 15.500h4",
+    "github": "M8.8 5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM8.8 19a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z"
+    "M19.8 8a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM6.5 7.300v9.400M17.5 10.300c0 4.5-8 3-10.5 6.7",
+    "slack": "M9.5 3.500l-2 17M16.5 3.500l-2 17M4 9h17M3 15h17",
+    "plus": "M12 4.500v15M4.5 12h15",
+    "copy": "M10.5 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.5 8.500v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3",
+    "close": "M5.5 5.500l13 13M18.5 5.500l-13 13",
+}
+
+
+@dataclass(frozen=True)
+class Frame:
+    """The menu around every page."""
+
+    desk: Desk
+    now: datetime
+    current: str | None
+    """The address of the page in the menu."""
+    made_up: bool = False
+
+    def page(
+        self,
+        title: str,
+        *content: Child,
+        reload_after: int | None = None,
+        over: Markup | None = None,
+        close: str = "/",
+    ) -> str:
+        """`title` is saved in the browser history, so never put anything of the user's in it. `over` lies
+        on top of the page, and a click beside it leads to `close`."""
+        important = len(important_mails(self.desk))
+        links = []
+        for url, name in _MENU.items():
+            count = element("b", str(important), class_="count") if important else None
+            links.append(
+                element(
+                    "a",
+                    name,
+                    count if url == "/mails" else None,
+                    href=url,
+                    aria_current="page" if url == self.current else None,
+                )
+            )
+        updated = self.desk.updated_at
+        button = element("button", "Refresh", type="submit", class_="plain")
+        menu = element(
+            "header",
+            element("a", "My day", href="/", class_="brand"),
+            element("nav", *links, aria_label="Pages"),
+            element("span", "Made-up data", class_="made-up") if self.made_up else None,
+            element("span", f"Updated {clock(updated)}", class_="quiet") if updated else None,
+            element("form", button, method="post", action="/refresh"),
+        )
+        # While something lies on top, the page below cannot be clicked or read out.
+        page = element("div", menu, element("main", *content), inert="" if over else None)
+        shade = element("a", href=close, class_="shade", tabindex=-1, aria_hidden="true")
+        head = element(
+            "head",
+            element("meta", charset="utf-8"),
+            element("meta", name="viewport", content="width=device-width, initial-scale=1"),
+            # A browser that offers to translate a page sends its text to a cloud service.
+            element("meta", name="google", content="notranslate"),
+            element("meta", http_equiv="refresh", content=reload_after) if reload_after else None,
+            element("title", f"{title} · My day"),
+            element("link", rel="stylesheet", href="/home.css"),
+        )
+        body = element("body", page, *([shade, over] if over else []))
+        return "<!doctype html>\n" + element("html", head, body, lang="en", translate="no")
+
+    def message(self, title: str, text: str) -> str:
+        return self.page(title, element("h1", title), element("p", text))
+
+
+@dataclass(frozen=True)
+class OpenMail:
+    email: Email
+    summary: Slot[EmailSummary] | None
+    """None if no model may read the email."""
+    reply: Reply
+    can_copy: bool
+    slide_in: bool
+    """Only the first time, or it would move again whenever the page is reloaded."""
+
+
+# ---------------------------------------------------------------- pages
+
+
+def home_page(frame: Frame) -> str:
+    desk = frame.desk
+    slots: list[AnySlot] = [desk.mails, desk.sorting, desk.headlines, desk.github, desk.slack]
+    return frame.page("Home", *_home(frame), reload_after=_reload(slots))
+
+
+def mails_page(frame: Frame) -> str:
+    slots: list[AnySlot] = [frame.desk.mails, frame.desk.sorting]
+    return frame.page("Mails", *_mails(frame), reload_after=_reload(slots))
+
+
+def mail_page(frame: Frame, view: OpenMail) -> str:
+    """The open email in a panel, over the page that it was opened from."""
+    from_mails = frame.current == "/mails"
+    below = _mails(frame) if from_mails else _home(frame)
+    slots: list[AnySlot] = [view.reply.slot, view.summary] if view.summary else []
+    busy = any(slot.busy for slot in slots)
+    return frame.page(
+        "Mail",
+        *below,
+        # Not otherwise: a reload would lose what the user is typing.
+        reload_after=RELOAD_WHILE_BUSY_S if busy else None,
+        over=_panel(frame, view, "?from=mails" if from_mails else ""),
+        close=frame.current or "/",
+    )
+
+
+def news_page(frame: Frame, opened: Headline | None = None) -> str:
+    desk, content = frame.desk, list[Child]()
+    found = desk.headlines.value
+    summary = desk.article(opened) if opened else None
+    if opened and summary:
+        content.append(_open_headline(frame, opened, summary))
+    for item in found.headlines if found else []:
+        if opened is None or item.id != opened.id:
+            link = element("a", "Show summary", href=f"/news/{desk.key(item.id)}", class_="more")
+            content.append(
+                element(
+                    "article",
+                    element("h2", item.title),
+                    element("p", f"{item.source}, {moment(item.published_at, frame.now)}"),
+                    link,
+                    class_="card story",
+                )
+            )
+    count = f"{len(found.headlines)} from the last 7 days" if found else None
+    slots: list[AnySlot] = [desk.headlines, *([summary] if summary else [])]
+    return frame.page(
+        "AI news",
+        _title("AI news", count),
+        _state(desk.headlines, "Getting the headlines...", "No AI news found.", bool(content)),
+        element("div", *content, class_="stories"),
+        _failed_sources(frame),
+        reload_after=_reload(slots),
+    )
+
+
+def github_page(frame: Frame) -> str:
+    slot, content = frame.desk.github, list[Child]()
+    if slot.value:
+        for name, items in sections(slot.value):
+            rows = []
+            for item in items:
+                title, details = describe(item, frame.now)
+                rows.append(_row(title, details, item.url))
+            content.append(element("section", element("h2", name), *rows, class_="card"))
+        content += [element("p", f"{text}.", class_="problem") for text in slot.value.problems]
+    since = f"Since {_lower(moment(slot.value.since, frame.now))}" if slot.value else None
+    return frame.page(
+        "GitHub",
+        _title("GitHub", since),
+        _state(slot, "Asking GitHub...", "Nothing new on GitHub.", bool(content)),
+        element("div", *content, class_="columns"),
+        reload_after=_reload([slot]),
+    )
+
+
+def slack_page(frame: Frame) -> str:
+    slot, content = frame.desk.slack, list[Child]()
+    for conversation in _conversations(frame):
+        messages = [
+            element(
+                "li",
+                element("b", "You" if message.from_user else message.author),
+                element("small", moment(message.sent_at, frame.now)),
+                element("p", _message_text(message)),
+            )
+            for message in conversation.messages[-MAX_SHOWN_MESSAGES:]
+        ]
+        content.append(
+            element(
+                "section",
+                element("h2", _name(conversation), _for_you(conversation)),
+                element("ul", *messages, class_="messages"),
+                class_="card",
+            )
+        )
+    if slot.value and slot.value.not_read:
+        text = f"Not read, or only in part: {slot.value.not_read} more conversations."
+        content.append(element("p", text, class_="problem"))
+    return frame.page(
+        "Slack",
+        _title("Slack", f"The last {DAYS} days"),
+        _state(slot, "Reading Slack...", f"No messages in the last {DAYS} days.", bool(content)),
+        element("div", *content, class_="columns"),
+        reload_after=_reload([slot]),
+    )
+
+
+LISTS: dict[str, Callable[[Frame], str]] = {
+    "": home_page,
+    "mails": mails_page,
+    "news": news_page,
+    "github": github_page,
+    "slack": slack_page,
+}
+
+
+# ---------------------------------------------------------------- home
+
+
+def _home(frame: Frame) -> list[Child]:
+    hour = frame.now.hour
+    part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
+    today = f"{frame.now:%A, %B} {frame.now.day}"
+    return [
+        _title(f"Good {part}, Om", today),
+        element(
+            "div",
+            _mail_card(frame),
+            _news_card(frame),
+            _github_card(frame),
+            _slack_card(frame),
+            element(
+                "section",
+                _icon("plus"),
+                element("div", element("b", "Card 5"), element("small", "Not decided yet")),
+                class_="card free",
+            ),
+            class_="home",
+        ),
+    ]
+
+
+def _mail_card(frame: Frame) -> Markup:
+    desk = frame.desk
+    mails, others = _mails_in_order(desk)
+    important = len(important_mails(desk))
+    badge = element("b", f"{important} important", class_="count") if important else None
+    more = len(mails) - MAX_HOME_MAILS + len(others)
+    return element(
+        "section",
+        _card_title("mail", "Mails", "/mails", badge),
+        _state(desk.mails, "Getting your mail...", f"No mail in {DAYS} days.", bool(mails)),
+        *(_mail_row(frame, email, "") for email in mails[:MAX_HOME_MAILS]),
+        _sorting_note(desk),
+        element("a", "See all mails", href="/mails", class_="more") if more > 0 else None,
+        class_="card mail",
+    )
+
+
+def _news_card(frame: Frame) -> Markup:
+    slot = frame.desk.headlines
+    found = slot.value.headlines if slot.value else []
+    count = element("small", f"{len(found)} headlines") if found else None
+    more = len(found) > MAX_HOME_NEWS
+    return element(
+        "section",
+        _card_title("news", "AI news", "/news", count),
+        _state(slot, "Getting the headlines...", "No AI news found.", bool(found)),
+        *(
+            _row(item.title, item.source, f"/news/{frame.desk.key(item.id)}")
+            for item in found[:MAX_HOME_NEWS]
+        ),
+        element("a", f"See all {len(found)}", href="/news", class_="more") if more else None,
+        class_="card news",
+    )
+
+
+def _github_card(frame: Frame) -> Markup:
+    slot = frame.desk.github
+    rows = []
+    for name, items in sections(slot.value) if slot.value else []:
+        for item in items:
+            title, _ = describe(item, frame.now)
+            rows.append(_row(title, f"{name}, {item.repo.split('/')[-1]}", item.url))
+    more = len(rows) > MAX_HOME_GITHUB
+    return element(
+        "section",
+        _card_title("github", "GitHub", "/github"),
+        _state(slot, "Asking GitHub...", "Nothing new.", bool(rows)),
+        *rows[:MAX_HOME_GITHUB],
+        element("a", f"See all {len(rows)}", href="/github", class_="more") if more else None,
+        class_="card github",
+    )
+
+
+def _slack_card(frame: Frame) -> Markup:
+    slot = frame.desk.slack
+    found = _conversations(frame)
+    rows = [
+        _row(_message_text(_main_message(item)), _name(item), "/slack")
+        for item in found[:MAX_HOME_SLACK]
+    ]
+    return element(
+        "section",
+        _card_title("slack", "Slack", "/slack"),
+        _state(slot, "Reading Slack...", f"No messages in {DAYS} days.", bool(rows)),
+        *rows,
+        class_="card slack",
+    )
+
+
+# ---------------------------------------------------------------- mail
+
+
+def important_mails(desk: Desk) -> dict[str, EmailItem]:
+    """By the ID of the email. Empty until the email agent has sorted the mail."""
+    found, result = desk.mails.value, desk.sorting.value
+    if not found or not result:
+        return {}
+    there = {email.id for email in found.emails}
+    return {
+        item.email_id: item
+        for item in result.items
+        if item.category in _IMPORTANT and item.email_id in there
+    }
+
+
+def _mails_in_order(desk: Desk) -> tuple[list[Email], list[Email]]:
+    """What matters first, then the newest. Adverts and junk apart."""
+    if not desk.mails.value:
+        return [], []
+    important = important_mails(desk)
+    items = desk.sorting.value.items if desk.sorting.value else []
+    junk = {item.email_id for item in items if item.category is EmailCategory.JUNK}
+    order = list(_IMPORTANT)
+
+    def rank(email: Email) -> int:
+        item = important.get(email.id)
+        return order.index(item.category) if item else len(order)
+
+    emails = desk.mails.value.emails  # the newest first, and sorting keeps that
+    others = [e for e in emails if e.kind is SenderKind.ADVERTISING or e.id in junk]
+    return sorted((e for e in emails if e not in others), key=rank), others
+
+
+def _mails(frame: Frame) -> list[Child]:
+    desk = frame.desk
+    mails, others = _mails_in_order(desk)
+    missed = len(desk.mails.value.not_loaded) if desk.mails.value else 0
+    return [
+        _title("Mails", f"The last {DAYS} days"),
+        _state(
+            desk.mails, "Getting your mail...", f"No mail in {DAYS} days.", bool(mails or others)
+        ),
+        _sorting_note(desk),
+        element("section", *(_mail_row(frame, e, "?from=mails") for e in mails), class_="card")
+        if mails
+        else None,
+        element(
+            "section",
+            element("h2", "Adverts"),
+            *(_mail_row(frame, email, "?from=mails") for email in others),
+            class_="card less",
+        )
+        if others
+        else None,
+        element("p", f"{missed} older mails are not shown.", class_="quiet") if missed else None,
+    ]
+
+
+def _mail_row(frame: Frame, email: Email, query: str) -> Markup:
+    desk = frame.desk
+    item = important_mails(desk).get(email.id)
+    if item:
+        end = element("span", tag(item, email, frame.now), class_="tag")
+    elif _is_suspicious(desk, email):
+        end = element("span", "Suspicious", class_="tag")
+    else:
+        end = element("small", moment(email.received_at, frame.now))
+    return element(
+        "a",
+        element("i", class_="dot" if item else "dot off", aria_hidden="true"),
+        element(
+            "span", element("b", email.subject or "No subject"), element("small", sender(email))
+        ),
+        end,
+        href=f"/mail/{desk.key(email.id)}{query}",
+        class_="row important" if item else "row",
+    )
+
+
+def tag(item: EmailItem, email: Email, now: datetime) -> str:
+    """Why the mail is important, as a label. Code works out the day, because "tomorrow" in a mail of
+    yesterday is today."""
+    words = " ".join((item.deadline or "").split())
+    due = due_day(words, email.received_at.astimezone(now.tzinfo))
+    if due is None:
+        short = 0 < len(words) <= MAX_TAG_CHARS
+        return words[0].upper() + words[1:] if short else _IMPORTANT[item.category]
+    days = (due - now.date()).days
+    if days < 0:
+        return "Was due yesterday" if days == -1 else f"Was due {due:%A}"
+    return {0: "Due today", 1: "Due tomorrow"}.get(days, f"Due {due:%A}")
+
+
+def _is_suspicious(desk: Desk, email: Email) -> bool:
+    result = desk.sorting.value
+    return result is not None and any(
+        item.email_id == email.id and item.category is EmailCategory.SUSPICIOUS
+        for item in result.items
+    )
+
+
+def _sorting_note(desk: Desk) -> Markup | None:
+    slot = desk.sorting
+    if not desk.mails.value or not desk.mails.value.emails:
+        return None
+    if slot.busy:
+        return element("p", "Looking for the important ones...", class_="working")
+    if slot.problem:
+        text = f"Not sorted by importance. {slot.problem}"
+        return element("p", text, class_="problem")
+    if slot.value and slot.value.left_out:
+        text = f"{slot.value.left_out} mails were too many to sort, so look at them yourself."
+        return element("p", text, class_="problem")
+    return None
+
+
+def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
+    desk, email, reply = frame.desk, view.email, view.reply
+    address = f"/mail/{desk.key(email.id)}"
+    item = important_mails(desk).get(email.id)
+    result = desk.sorting.value
+    content: list[Child] = [
+        element(
+            "div",
+            element(
+                "p",
+                element("i", class_="dot"),
+                f"Important: {_lower(tag(item, email, frame.now))}",
+                class_="why",
+            )
+            if item
+            else element("p"),
+            element("a", _icon("close"), href=frame.current, class_="close", aria_label="Close"),
+            class_="top",
+        ),
+        element("h1", email.subject or "No subject", id="subject"),
+        element("p", f"{sender(email)}, {moment(email.received_at, frame.now)}", class_="quiet"),
+    ]
+    if view.summary is None:
+        content.append(element("p", WITHHELD_NOTE, class_="problem"))
+        return _aside(content, view)
+    warnings = list(view.summary.value.warnings) if view.summary.value else []
+    if result and email.id in result.doubtful:
+        warnings.append(DOUBTFUL_NOTE)
+    content.append(element("h2", "Summary"))
+    deadline = (
+        element("p", f'By when, in the mail: "{item.deadline}"') if item and item.deadline else None
+    )
+    if view.summary.value:
+        content += [element("p", view.summary.value.text), deadline]
+        content += [element("p", text, class_="problem") for text in dict.fromkeys(warnings)]
+    elif view.summary.busy:
+        first = " The model is still sorting your mail, so this waits." if desk.sorting.busy else ""
+        content.append(element("p", f"Reading the mail...{first}", class_="working"))
+    else:
+        again = element("button", "Try again", type="submit")
+        content += [
+            element("p", view.summary.problem, class_="problem"),
+            element("form", again, method="post", action=f"{address}/again{query}"),
+        ]
+    if reply.slot.busy:
+        content += [
+            element("h2", "Your reply"),
+            element("p", "Writing...", class_="working"),
+        ]
+    elif not view.summary.busy:
+        content.append(_reply_form(view, f"{address}/reply{query}", f"{address}/copy{query}"))
+    return _aside(content, view)
+
+
+def _aside(content: Sequence[Child], view: OpenMail) -> Markup:
+    return element(
+        "aside",
+        *content,
+        class_="panel slide" if view.slide_in else "panel",
+        role="dialog",
+        aria_modal="true",
+        aria_labelledby="subject",
+    )
+
+
+def _reply_form(view: OpenMail, write: str, copy: str) -> Markup:
+    """One form, so that a change to the draft is sent along with either button. The first button is the one
+    that Enter presses."""
+    reply = view.reply
+    draft = reply.slot.value
+    hint = "shorter, or: more formal" if draft else "yes, but only after Friday"
+    fields: list[Child] = [
+        element(
+            "h2",
+            element(
+                "label", "What should change?" if draft else "What do you want to say?", for_="wish"
+            ),
+        ),
+        element(
+            "div",
+            element(
+                "input",
+                id="wish",
+                name="wish",
+                maxlength=MAX_GOAL_CHARS,
+                placeholder=f"Such as: {hint}",
+                autocomplete="off",
+                spellcheck="false",  # some browsers send the text away to check it
+            ),
+            element(
+                "button",
+                "Change it" if draft else "Write reply",
+                type="submit",
+                class_="" if draft else "primary",
+            ),
+            class_="wish",
+        ),
+    ]
+    if reply.slot.problem:
+        fields.append(element("p", reply.slot.problem, class_="problem"))
+    if draft:
+        text = element(
+            "textarea",
+            multiline(reply.text),
+            id="text",
+            name="text",
+            rows=min(16, 3 + reply.text.count("\n") + len(reply.text) // 60),
+            autocomplete="off",
+            spellcheck="false",
+        )
+        button = element(
+            "button", _icon("copy"), "Copy reply", type="submit", formaction=copy, class_="primary"
+        )
+        by_hand = "To copy, select the text and press Ctrl+C."
+        fields += [
+            element("h2", element("label", "Your reply", for_="text")),
+            element("p", f"You said: {reply.idea}", class_="quiet") if reply.idea else None,
+            text,
+            element(
+                "div",
+                button if view.can_copy else element("span", by_hand, class_="quiet"),
+                element("span", reply.note, class_="note", role="status") if reply.note else None,
+                class_="end",
+            ),
+            element("div", *(element("p", note) for note in draft_notes(draft)), class_="notes"),
+        ]
+    return element("form", *fields, method="post", action=write)
+
+
+# ---------------------------------------------------------------- news and Slack
+
+
+def _open_headline(frame: Frame, item: Headline, slot: Slot[NewsSummary]) -> Markup:
+    content: list[Child] = [
+        element("p", f"{item.source}, {moment(item.published_at, frame.now)}", class_="by"),
+        element("h1", item.title),
+    ]
+    if slot.value:
+        content.append(element("p", slot.value.summary))
+        if slot.value.points:
+            content.append(element("ul", *(element("li", point) for point in slot.value.points)))
+        if slot.value.maybe_partial:
+            text = "The site gave only a short text, so this may miss most of the article."
+            content.append(element("p", text, class_="by"))
+        if slot.value.cut:
+            text = "The article is long: only its first part was summed up."
+            content.append(element("p", text, class_="by"))
+    elif slot.busy:
+        content.append(element("p", "Reading the article...", class_="working"))
+    else:
+        content.append(element("p", slot.problem, class_="problem"))
+    again = None
+    if slot.problem and not slot.value:
+        button = element("button", "Try again", type="submit")
+        action = f"/news/{frame.desk.key(item.id)}/again"
+        again = element("form", button, method="post", action=action)
+    opened = _outside(item.url, "Open article", class_="button primary")
+    closing = element("a", "Close summary", href="/news", class_="button")
+    content.append(element("div", opened, again, closing, class_="end"))
+    return element("article", *content, class_="card open")
+
+
+def _failed_sources(frame: Frame) -> Markup | None:
+    found = frame.desk.headlines.value
+    if not found or not found.failed_sources:
+        return None
+    return element("p", f"Could not read: {', '.join(found.failed_sources)}.", class_="quiet")
+
+
+def _conversations(frame: Frame) -> list[SlackConversation]:
+    """What waits for the user first, then the newest."""
+    found = frame.desk.slack.value
+    return sorted(found.conversations, key=lambda c: not _waits(c)) if found else []
+
+
+def _waits(conversation: SlackConversation) -> bool:
+    """Somebody wrote to the user, or named them, and the user has not written since."""
+    after = list[SlackMessage]()
+    for message in reversed(conversation.messages):
+        if message.from_user:
+            break
+        after.append(message)
+    return bool(after) and (conversation.direct or any(m.mentions_user for m in after))
+
+
+def _main_message(conversation: SlackConversation) -> SlackMessage:
+    """The newest one that names the user, or else the newest."""
+    named = [message for message in conversation.messages if message.mentions_user]
+    return named[-1] if named and _waits(conversation) else conversation.messages[-1]
+
+
+def _name(conversation: SlackConversation) -> str:
+    thread = " (thread)" if conversation.kind is ConversationKind.THREAD else ""
+    return f"{conversation.name}{thread}"
+
+
+def _for_you(conversation: SlackConversation) -> Markup | None:
+    return element("span", "For you", class_="tag") if _waits(conversation) else None
+
+
+def _message_text(message: SlackMessage) -> str:
+    text = " ".join(message.text.split())
+    return text if len(text) <= MAX_MESSAGE_CHARS else f"{text[:MAX_MESSAGE_CHARS]}..."
+
+
+# ---------------------------------------------------------------- small parts
+
+
+def _title(title: str, about: str | None = None) -> Markup:
+    small = element("span", about, class_="quiet") if about else None
+    return element("div", element("h1", title), small, class_="title")
+
+
+def _card_title(icon: str, name: str, url: str, end: Markup | None = None) -> Markup:
+    return element("h2", _icon(icon), element("a", name, href=url), end)
+
+
+def _row(title: str, details: str, url: str) -> Markup:
+    text = element("span", element("b", title), element("small", details))
+    if url.startswith("/"):
+        return element("a", text, href=url, class_="row")
+    return _outside(url, text, class_="row")
+
+
+def _outside(url: str, content: Child, class_: str) -> Markup:
+    """A link that leaves this PC, in a new tab. The site is not told where the visitor came from."""
+    if not url.startswith("https://"):
+        return element("span", content, class_=class_)
+    return element(
+        "a", content, href=url, target="_blank", rel="noopener noreferrer", class_=class_
+    )
+
+
+def _state(slot: AnySlot, waiting: str, nothing: str, has_content: bool) -> Markup | None:
+    """Says why a part is empty or old. None if there is nothing to say."""
+    if slot.problem:
+        old = " What you see is from before." if has_content else ""
+        return element("p", f"{slot.problem}{old}", class_="problem")
+    if has_content:
+        return None
+    if slot.busy or slot.value is None:
+        return element("p", waiting, class_="working")
+    return element("p", nothing, class_="quiet")
+
+
+def _reload(slots: Sequence[AnySlot]) -> int:
+    return RELOAD_WHILE_BUSY_S if any(slot.busy for slot in slots) else RELOAD_S
+
+
+def _icon(name: str) -> Markup:
+    path = element("path", d=_ICONS[name])
+    return element("svg", path, viewBox="0 0 24 24", aria_hidden="true")
+
+
+def _lower(text: str) -> str:
+    return text[0].lower() + text[1:]
+
+
+def sender(email: Email) -> str:
+    name, address = parseaddr(email.sender)
+    return name or address or email.sender
+
+
+def clock(at: datetime) -> str:
+    local = at.astimezone()
+    return f"{(local.hour - 1) % 12 + 1}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
+
+
+def moment(at: datetime, now: datetime) -> str:
+    local = at.astimezone(now.tzinfo)
+    age = (now.date() - local.date()).days
+    if age <= 0:
+        return clock(at)
+    if age == 1:
+        return "Yesterday"
+    return f"{local:%A}" if age < 7 else f"{local:%b} {local.day}"

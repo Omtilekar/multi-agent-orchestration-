@@ -6,9 +6,9 @@ import logging
 import secrets
 import socket
 import socketserver
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import parse_qsl
 
 from harness.api.dashboard.app import Dashboard, Response
@@ -17,7 +17,6 @@ from harness.storage import Database
 
 logger = logging.getLogger(__name__)
 
-MAX_FORM_BYTES = 4096
 _OPEN = "/open/"
 _HEADERS = {
     # The pages quote emails, so nothing in them may run or load, even if escaping has a mistake.
@@ -37,13 +36,31 @@ def _new_address() -> str:
     return ".".join(["127", *(str(1 + secrets.randbelow(254)) for _ in range(3))])
 
 
-class DashboardServer(ThreadingHTTPServer):
+class App(Protocol):
+    """What the server shows. It gets only requests of a browser that has the key."""
+
+    max_form_bytes: int
+
+    def get(self, target: str) -> Response: ...
+
+    def takes(self, target: str) -> bool:
+        """Whether a form can be sent there."""
+        ...
+
+    def post(self, target: str, form: Mapping[str, str]) -> Response: ...
+
+    def message(self, title: str, text: str) -> str:
+        """A page that says why there is no other one."""
+        ...
+
+
+class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows, reuse would let another program listen on the same port.
     allow_reuse_address = False
 
-    def __init__(self, database: Database, demo: Demo | None = None) -> None:
-        self.dashboard = Dashboard(database, demo)
+    def __init__(self, app: App) -> None:
+        self.app = app
         self.key = secrets.token_urlsafe(32)
         super().__init__((_new_address(), 0), _Handler)  # 0: any free port
 
@@ -72,8 +89,13 @@ class DashboardServer(ThreadingHTTPServer):
         logger.debug("dashboard connection ended early")
 
 
+class DashboardServer(LocalServer):
+    def __init__(self, database: Database, demo: Demo | None = None) -> None:
+        super().__init__(Dashboard(database, demo))
+
+
 class _Handler(BaseHTTPRequestHandler):
-    server: DashboardServer
+    server: LocalServer
     timeout = 10  # seconds, so a silent connection does not keep its thread
 
     def do_GET(self) -> None:
@@ -83,21 +105,19 @@ class _Handler(BaseHTTPRequestHandler):
             cookie = f"{self.server.cookie}={self.server.key}; Path=/; HttpOnly; SameSite=Strict"
             self._send(Response(303, location="/"), cookie)
         elif self._has_key():
-            self._send(self.server.dashboard.get(self.path))
+            self._send(self.server.app.get(self.path))
 
     def do_POST(self) -> None:
         if not self._host_is_ours() or not self._has_key():
             return
-        length = self.headers.get("Content-Length", "")
-        if self.path == "/play":
-            self._send(self.server.dashboard.play())
-        elif self.path != "/search" or not length.isascii() or not length.isdigit():
-            self._refuse(400, "The dashboard does not know this request.")
-        elif len(length) > 9 or int(length) > MAX_FORM_BYTES:
-            self._refuse(413, "The search is too long.")
+        app, length = self.server.app, self.headers.get("Content-Length", "0")
+        if not app.takes(self.path) or not length.isascii() or not length.isdigit():
+            self._refuse(400, "The harness does not know this request.")
+        elif len(length) > 9 or int(length) > app.max_form_bytes:
+            self._refuse(413, "That text is too long.")
         else:
             form = self.rfile.read(int(length)).decode(errors="replace")
-            self._send(self.server.dashboard.search(dict(parse_qsl(form))))
+            self._send(app.post(self.path, dict(parse_qsl(form))))
 
     def _host_is_ours(self) -> bool:
         """A website can point its own name at this PC, and would then count as the same site."""
@@ -119,7 +139,7 @@ class _Handler(BaseHTTPRequestHandler):
         return secrets.compare_digest(text.encode(errors="replace"), self.server.key.encode())
 
     def _refuse(self, status: int, text: str) -> None:
-        self._send(Response(status, self.server.dashboard.shell.message("Not available", text)))
+        self._send(Response(status, self.server.app.message("Not available", text)))
 
     def _send(self, response: Response, cookie: str | None = None) -> None:
         body = response.body
