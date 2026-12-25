@@ -149,7 +149,7 @@ def _learned_card(frame: Frame) -> Markup:
     else:
         text = (
             "Nothing yet. Say in an open mail whether it is important and how good its summary is, and correct reply"
-            " drafts before you copy them. The AI then does better the next time."
+            " drafts before you copy them. What you say counts for later mail too."
         )
     forget = element(
         "form",
