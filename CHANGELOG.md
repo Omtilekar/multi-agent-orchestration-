@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Slack, read-only: `harness --login slack`, a Slack agent that answers questions about direct messages, channels and threads,
+  and the critic checking it. `harness` without a question asks it too once Slack is connected. Setup: docs/slack-setup.md (task 018).
 - `harness --dashboard --fake`: the dashboard with made-up runs only, to show to others. It can play a sample run (task 015).
 - An overview page: architecture, last seven days, safety, results and roadmap (task 015).
 - `harness --chat`: follow-up questions, and a memory of earlier chats that survives a restart. `/forget` deletes it (task 014).

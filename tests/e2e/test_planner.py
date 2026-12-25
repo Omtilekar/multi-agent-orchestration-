@@ -219,7 +219,7 @@ def test_a_part_that_nobody_can_answer_is_named(
 def test_an_unusable_plan_falls_back_to_email(
     ollama: StubOllama, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    ollama.replies["planner"] = ["{", plan(("slack", "x"))]
+    ollama.replies["planner"] = ["{", plan(("sms", "x"))]
     assert cli.main(["--fake", EMAIL_PART]) == 0
     out = capsys.readouterr().out
     assert "Call the school." in out

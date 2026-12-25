@@ -37,7 +37,11 @@ _CONVERSATION = re.compile(
     r"|^(?:say|repeat|hello|hi|great|ok|okay)\b",
     re.IGNORECASE,
 )
-_AGENTS = {Topic.INBOX: Specialist.EMAIL, Topic.AI_NEWS: Specialist.NEWS}
+_AGENTS = {
+    Topic.INBOX: Specialist.EMAIL,
+    Topic.AI_NEWS: Specialist.NEWS,
+    Topic.SLACK: Specialist.SLACK,
+}
 
 # The examples must not be in evals/, or the score says nothing about new questions.
 _INSTRUCTION = """\
@@ -50,8 +54,10 @@ Topics:
   change an email.
 - ai_news: public news about artificial intelligence. AI models, products, companies, research and laws,
   and questions about one such story or article.
+- slack: the user's messages in Slack. Only if the question names Slack, a channel, a thread, a direct
+  message or the team chat. Also requests to post or answer there.
 - other: everything else. Other news, such as politics, general knowledge, calculations, writing or
-  translating a text, the weather, a calendar, files and chat apps.
+  translating a text, the weather, a calendar, files and other chat apps.
 
 Rules:
 - Most questions have one part. Make more parts only if the user asks for different things.
@@ -63,6 +69,8 @@ Examples:
 "What did Samsung send me?" -> inbox
 "What is Samsung planning with AI?" -> ai_news
 "Explain the story about AI that writes music" -> ai_news
+"What is new in the marketing channel?" -> slack
+"Did anybody mention me on Slack?" -> slack
 "Who is the president of France?" -> other
 "Has the plumber answered, and what time is it in Tokyo?" -> two parts: "Has the plumber answered?" is
 inbox, "What time is it in Tokyo?" is other
@@ -101,6 +109,7 @@ def _for_chat(plan: Plan, question: str, context: ChatContext) -> Plan:
         last = context.recent[-1]
         agents += [Specialist.EMAIL] if last.email else []
         agents += [Specialist.NEWS] if last.news else []
+        agents += [Specialist.SLACK] if last.slack else []
     return Plan(
         steps=[PlanStep(agent=agent, question=question) for agent in agents or [Specialist.CHAT]]
     )

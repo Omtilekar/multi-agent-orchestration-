@@ -8,5 +8,6 @@ class ToolError(Exception):
     cause can quote an email. Raise it outside the `except` block, so the cause is not attached."""
 
     def __init__(self, tool: str, cause: Exception) -> None:
+        self.tool = tool
         self.error_type = type(cause).__name__
         super().__init__(f"{tool} failed: {self.error_type}")

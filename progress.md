@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 014 chat and memory (M4), 015 dashboard redesign (M5)
+**Last task:** 015 dashboard redesign (M5), 018 Slack (M8)
 **Next task:** 016, not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -25,6 +25,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   eight real sites, not yet with the real model.
 - `uv run harness --dashboard` shows the project and past runs in the browser (`harness.api.dashboard`, ADR 0010). With `--fake`
   it shows made-up runs only, for Om's resume and LinkedIn. Tried with made-up data on Linux, not yet on Om's PC.
+- `uv run harness --login slack` connects Slack, read-only (`docs/slack-setup.md`, ADR 0014). `harness.agents.slack` answers questions about it,
+  also in a chat. Tried with made-up messages only: not yet on Om's workspace.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
@@ -43,11 +45,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - A busy day can still have more mail than fits. The briefing says how many were not read.
 - The cause of the first failed Gmail question is not confirmed. If it returns, run `harness --check`: it tests the
   connection without showing mail.
+- The daily briefing does not include Slack, and the architecture picture of the dashboard does not show it.
 - White or tiny text in an HTML email still reaches the model.
 - A briefing takes about 16 s, of which about 6 s is the model. The rest is not profiled yet; about 5 s of it
   passes before the first model call.
 - Ollama cloud models are blocked by tag only; a local alias of one would pass.
 - The protect_paths hook does not cover the PowerShell tool.
-
-## Open decisions
-- Slack in V1 (M1b) or after V1 (M8).

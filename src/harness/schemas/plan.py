@@ -18,6 +18,7 @@ class Specialist(StrEnum):
 
     EMAIL = "email"
     NEWS = "news"
+    SLACK = "slack"
     CHAT = "chat"
     """Only in a chat: gets the parts that no other agent can answer."""
 
@@ -27,6 +28,7 @@ class Topic(StrEnum):
 
     INBOX = "inbox"
     AI_NEWS = "ai_news"
+    SLACK = "slack"
     OTHER = "other"
     """No agent can look it up. The model needs a name for this: without one it picks some agent, or
     leaves out a part that an agent could answer."""

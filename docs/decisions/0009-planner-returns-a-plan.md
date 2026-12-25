@@ -34,4 +34,5 @@ went to email only. The prompt was not changed after this run.
 - A question where one agent needs what the other found, such as "is there news about the company Tom wrote about?", does
   not work.
 - Each typed question costs one more short model call.
+- Task 018 added Slack as a third agent and ten questions to the 30.
 - A new specialist needs a name in `Specialist`, a topic in the planner, a branch in `dispatch`, and new eval questions.

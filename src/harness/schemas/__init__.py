@@ -41,6 +41,20 @@ from harness.schemas.news import (
     NewsSummary,
 )
 from harness.schemas.plan import Plan, PlanPart, PlanReport, PlanStep, Specialist, Topic
+from harness.schemas.slack import (
+    ConversationKind,
+    ConversationView,
+    FoundConversations,
+    SlackCategory,
+    SlackConversation,
+    SlackItem,
+    SlackMessage,
+    SlackReport,
+    SlackReportItem,
+    SlackResult,
+    SlackSearchResult,
+    SlackSource,
+)
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
@@ -56,6 +70,8 @@ __all__ = [
     "ChatReport",
     "ChatTurn",
     "Confidence",
+    "ConversationKind",
+    "ConversationView",
     "CriticFlag",
     "CriticFlagKind",
     "CriticReport",
@@ -69,6 +85,7 @@ __all__ = [
     "EmailSource",
     "EmailView",
     "FlagEntry",
+    "FoundConversations",
     "FoundEmails",
     "Headline",
     "HeadlineList",
@@ -88,6 +105,15 @@ __all__ = [
     "RunStatus",
     "RunSummary",
     "SenderKind",
+    "SlackCategory",
+    "SlackConversation",
+    "SlackItem",
+    "SlackMessage",
+    "SlackReport",
+    "SlackReportItem",
+    "SlackResult",
+    "SlackSearchResult",
+    "SlackSource",
     "Specialist",
     "Task",
     "TaskStatus",

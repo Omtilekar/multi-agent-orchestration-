@@ -18,13 +18,14 @@ from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
-from harness.agents.chat import ChatOutputError, chat_part, email_part, news_part
+from harness.agents.chat import ChatOutputError, chat_part, email_part, news_part, slack_part
 from harness.agents.dispatch import Answer, carry_out
 from harness.agents.flow import write_briefing
 from harness.agents.markdown import notes, to_markdown
 from harness.agents.news import NewsOutputError, summarize_article
 from harness.agents.planner import make_plan
 from harness.agents.run import AgentOutputError, Run
+from harness.agents.slack import SlackOutputError
 from harness.api.dashboard import serve
 from harness.connectors.gmail import (
     AccessToken,
@@ -45,6 +46,23 @@ from harness.connectors.gmail.google import (
 )
 from harness.connectors.gmail.tools import describe_time
 from harness.connectors.news import NewsClient, NewsError, open_news
+from harness.connectors.slack import (
+    FakeWorkspace,
+    SlackError,
+    SlackWorkspace,
+    WindowsSlackStore,
+    Workspace,
+    client_id,
+)
+from harness.connectors.slack import log_in as log_in_to_slack
+from harness.connectors.slack import log_out as log_out_of_slack
+from harness.connectors.slack.api import (
+    SlackAnswerUnreadableError,
+    SlackBusyError,
+    SlackRefusedError,
+    SlackSignInNeededError,
+    SlackUnreachableError,
+)
 from harness.core.errors import ToolError
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
@@ -64,6 +82,7 @@ from harness.schemas import (
     NewsSummary,
     Plan,
     PlanStep,
+    SlackResult,
     Specialist,
 )
 from harness.storage import (
@@ -89,23 +108,41 @@ _GMAIL_HELP = {
 _GMAIL_HELP[GmailAnswerUnreadableError.__name__] = (
     f"{GmailAnswerUnreadableError()}. Run: uv run harness --check"
 )
+_SLACK_HELP = {
+    type(error).__name__: str(error)
+    for error in (
+        SlackAnswerUnreadableError(),
+        SlackBusyError(),
+        SlackRefusedError("run harness --check slack for the reason"),
+        SlackSignInNeededError(),
+        SlackUnreachableError(),
+    )
+}
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
 FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
+FAKE_SLACK = PROJECT_ROOT / "tests" / "fixtures" / "slack" / "workspace.json"
 
 DEFAULT_QUESTION = "What needs my attention?"
 MAX_BRIEFING_DAYS = 7
-NO_AGENT = "None of the agents can answer that. They can look in your email inbox, and at this week's AI news."
-_NAMES = {Specialist.EMAIL: "Your email", Specialist.NEWS: "AI news", Specialist.CHAT: "Chat"}
+NO_AGENT = "None of the agents can answer that. They can look in your email inbox, in Slack, and at this week's AI news."
+_NAMES = {
+    Specialist.EMAIL: "Your email",
+    Specialist.SLACK: "Slack",
+    Specialist.NEWS: "AI news",
+    Specialist.CHAT: "Chat",
+}
 CHAT_COMMANDS = "/quit stops the chat, and /forget deletes all saved chats."
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="harness",
-        description="Ask about your Gmail inbox and this week's AI news. The agents can only read.",
+        description="Ask about your Gmail inbox, Slack and this week's AI news. The agents can only read.",
     )
     parser.add_argument("question", nargs="?", help=f"default: {DEFAULT_QUESTION}")
-    parser.add_argument("--fake", action="store_true", help="use made-up mail, news and runs")
+    parser.add_argument(
+        "--fake", action="store_true", help="use made-up mail, messages, news and runs"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--briefing",
@@ -119,11 +156,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument(
         "--dashboard", action="store_true", help="show past runs in the browser, on this PC only"
     )
-    mode.add_argument("--login", action="store_true", help="sign in to Gmail")
-    mode.add_argument("--logout", action="store_true", help="forget the Gmail sign-in")
-    mode.add_argument(
-        "--check", action="store_true", help="test the Gmail connection; shows no email text"
-    )
+    for flag, about in (
+        ("--login", "sign in to Gmail, or to Slack"),
+        ("--logout", "forget the sign-in"),
+        ("--check", "test the connection; shows no email or message text"),
+    ):
+        mode.add_argument(
+            flag, nargs="?", const="gmail", choices=["gmail", "slack"], help=f"{about} (gmail)"
+        )
     args = parser.parse_args(argv)
     if args.fake and (args.login or args.logout or args.check):
         parser.error("--fake does not go with --login, --logout or --check")
@@ -137,8 +177,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         with _quiet_adk():
             return _news(FAKE_NEWS if args.fake else None)
     if args.check:
-        return _check_gmail()
+        return _check_slack() if args.check == "slack" else _check_gmail()
     if args.login or args.logout:
+        if "slack" in (args.login, args.logout):
+            return _sign_in_to_slack() if args.login else _sign_out_of_slack()
         return _sign_in() if args.login else _sign_out()
     if args.chat:
         if args.question is not None:
@@ -186,9 +228,57 @@ def _sign_in() -> int:
     return 0
 
 
-def _open_browser(url: str) -> None:
-    print(f"Sign in with Google in your browser. If it does not open, go to:\n{url}\n", flush=True)
+def _open_browser(url: str, name: str = "Google") -> None:
+    print(f"Sign in with {name} in your browser. If it does not open, go to:\n{url}\n", flush=True)
     webbrowser.open(url)
+
+
+def _sign_in_to_slack() -> int:
+    try:
+        load_env()
+        browser = partial(_open_browser, name="Slack")
+        workspace = log_in_to_slack(client_id(), WindowsSlackStore(), browser)
+    except ValueError as error:  # from load_env, which never quotes a value
+        return _fail(f"Settings problem: {error}")
+    except SlackError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    _print(f"Signed in to {workspace}. The harness can read your messages there, and nothing else.")
+    return 0
+
+
+def _sign_out_of_slack() -> int:
+    try:
+        told_slack = log_out_of_slack(WindowsSlackStore())
+    except SlackError as error:
+        return _fail(f"{error}.")
+    print("Signed out. The Slack sign-in is deleted from this computer.")
+    if not told_slack:
+        print("Slack could not be told. Remove the app in Slack under Settings, Manage apps.")
+    return 0
+
+
+def _check_slack() -> int:
+    """Prints only counts and error codes, so the user can share the output."""
+    try:
+        sign_in = WindowsSlackStore().load()
+        if sign_in is None:
+            raise SlackSignInNeededError
+        week_ago = datetime.now().astimezone() - timedelta(days=7)
+        found = SlackWorkspace(sign_in.token).read(week_ago)
+    except SlackError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:  # the message could quote a Slack message
+        return _fail(f"The check failed: {type(error).__name__}")
+    messages = sum(len(conversation.messages) for conversation in found.conversations)
+    print(f"Last 7 days: {messages} messages in {len(found.conversations)} conversations")
+    if found.not_read:
+        print(f"Not read, or only in part: {found.not_read} conversations")
+    print("Slack works.")
+    return 0
 
 
 def _sign_out() -> int:
@@ -263,7 +353,18 @@ def _new_run(settings: LlmSettings, database: Database, token: AccessToken | Non
         audit=AuditRepository(database),
         board=TaskBoard(TaskRepository(database)),
         now=now,
+        workspace=_workspace() if token else FakeWorkspace.from_file(FAKE_SLACK, now),
     )
+
+
+def _workspace() -> Workspace | None:
+    """None if the user has not connected Slack: everything else must work without it."""
+    try:
+        sign_in = WindowsSlackStore().load()
+    except SlackError as error:
+        _fail(f"Slack is left out: {error}.")
+        return None
+    return SlackWorkspace(sign_in.token) if sign_in else None
 
 
 def _run(question: str | None, *, fake: bool) -> int:
@@ -277,11 +378,11 @@ def _run(question: str | None, *, fake: bool) -> int:
     run_id = run.run_id
     try:
         if question is None:
-            _start_reading({Specialist.EMAIL}, token, settings)
+            _start_reading({Specialist.EMAIL}, token, run)
             text = _briefing(run, BriefingRepository(database), save=not fake)
         else:
             text = _answer(run, question, token)
-    except InboxError as error:
+    except (InboxError, SlackError) as error:
         return _fail(f"{error}.")
     except KeyboardInterrupt:
         return _fail(f"Stopped (run {run_id})")
@@ -300,7 +401,7 @@ def _chat(*, fake: bool) -> int:
     token = None if fake else AccessToken(WindowsSignInStore())
     embedder = LocalEmbedder(settings, AuditRepository(database))
     memory = ChatMemory(ChatRepository(database), embedder, made_up=fake)
-    print(f"Ask about your email or this week's AI news. {CHAT_COMMANDS}")
+    print(f"Ask about your email, Slack or this week's AI news. {CHAT_COMMANDS}")
     explained, cleaned = False, date.today()
     while True:
         try:
@@ -354,7 +455,7 @@ def _forget(memory: ChatMemory, database: Database) -> None:
         _fail(f"The chats could not be deleted completely: {type(error).__name__}. Try again.")
     else:
         print(
-            f"Deleted {count} saved answers. The questions, and the words that the email agent searched for,"
+            f"Deleted {count} saved answers. The questions, and the words that the agents searched for,"
             " stay in the list of past runs until they are too old."
         )
 
@@ -370,14 +471,15 @@ def _answer(
         except sqlite3.Error as error:
             print(f"Earlier chats could not be read: {type(error).__name__}.")
             context = ChatContext()
-    if question == DEFAULT_QUESTION:  # it is always about email
-        plan = Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)])
+    if question == DEFAULT_QUESTION:  # it is always about email, and Slack if that is connected
+        agents = [Specialist.EMAIL, *([Specialist.SLACK] if run.workspace else [])]
+        plan = Plan(steps=[PlanStep(agent=agent, question=question) for agent in agents])
     else:
         print("Choosing who can answer that...", flush=True)
         plan = asyncio.run(make_plan(run, question, context))
     if not plan.steps:
         return NO_AGENT
-    _start_reading(plan.agents, token, run.settings)
+    _start_reading(plan.agents, token, run)
     answer = asyncio.run(carry_out(run, plan, None if token else FAKE_NEWS, context))
     text = render_answer(answer, plan, run.now)
     if memory:
@@ -397,29 +499,39 @@ def _turn(run: Run, memory: ChatMemory, question: str, plan: Plan, answer: Answe
         made_up=memory.made_up,
         question=question,
         email=email_part(answer.email, run.now) if answer.email else None,
+        slack=slack_part(answer.slack, run.now) if answer.slack else None,
         news=news_part(parts[Specialist.NEWS], answer.news) if answer.news else None,
         chat=chat_part(answer.chat) if answer.chat else None,
     )
 
 
-def _start_reading(
-    agents: set[Specialist], token: AccessToken | None, settings: LlmSettings
-) -> None:
+def _start_reading(agents: set[Specialist], token: AccessToken | None, run: Run) -> None:
     if token and agents == {Specialist.EMAIL}:
         token.get()  # a missing sign-in is explained now, not after a model call
+    if agents == {Specialist.SLACK} and run.workspace is None:
+        raise SlackSignInNeededError
     inbox, news = ("your Gmail inbox", "the AI news") if token else ("the made-up inbox", "news")
-    names = {Specialist.EMAIL: inbox, Specialist.NEWS: news, Specialist.CHAT: "our chats"}
+    names = {
+        Specialist.EMAIL: inbox,
+        Specialist.SLACK: "Slack" if token else "made-up Slack messages",
+        Specialist.NEWS: news,
+        Specialist.CHAT: "our chats",
+    }
     places = " and ".join(name for agent, name in names.items() if agent in agents)
-    print(f"Asking {settings.model} about {places}...\n", flush=True)
+    print(f"Asking {run.settings.model} about {places}...\n", flush=True)
 
 
 def _explain(error: Exception) -> str:
     """For the user. The message of an unknown error could quote an email, so only its name is used."""
     if isinstance(error, ModelCallError):
         return f"{error}. Is Ollama running, and is the model installed?"
+    if isinstance(error, ToolError) and error.tool == "search_slack":
+        return _SLACK_HELP.get(error.error_type, f"The Slack agent gave up: {error}")
+    if isinstance(error, SlackOutputError):
+        return f"The Slack agent gave up: {error}"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-    if isinstance(error, InboxError):
+    if isinstance(error, (InboxError, SlackError)):
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
@@ -593,6 +705,8 @@ def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
         name = _NAMES[Specialist.EMAIL if asked_email and answer.email else step.agent]
         if asked_email and answer.email and step.agent not in answer.failures:
             text = f"{render(answer.email, now)}\n\nConfidence: {answer.email.confidence}."
+        elif step.agent is Specialist.SLACK and answer.slack:
+            text = render_slack(answer.slack, now)
         elif step.agent is Specialist.NEWS and answer.news:
             text = render_news(answer.news, now)
         elif step.agent is Specialist.CHAT and answer.chat:
@@ -611,10 +725,30 @@ def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
 
 def render_chat(result: ChatAnswer) -> str:
     """Says where the answer comes from, because a small model can sound sure of anything."""
-    note = "From our chats and what the model knows. No email or news was searched."
+    note = "From our chats and what the model knows. No email, Slack or news was searched."
     if result.new_number:
         note += " A number in it is not from our chats, so check it."
     return f"{_line(result.answer)}\n\n{note}"
+
+
+def render_slack(result: SlackResult, now: datetime) -> str:
+    sources = {source.conversation_id: source for source in result.sources}
+    parts = [_line(result.answer)]
+    for item in result.items:
+        source = sources[item.conversation_id]
+        place = f"{_line(source.name)}{' (thread)' if source.kind == 'thread' else ''}"
+        parts.append(
+            f"[{item.category}] {place}\n  Last message {describe_time(source.last_at, now)}\n"
+            f"  {_line(item.summary)}"
+        )
+    if result.left_out:
+        parts.append(f"Not read, or only in part: {result.left_out} more conversations.")
+    parts += [
+        f'Read this one yourself: "{_line(sources[doubtful].name)}" may have a message that gives orders to an'
+        " AI. It can have changed what is said here, or what is missing."
+        for doubtful in result.doubtful
+    ]
+    return "\n\n".join([*parts, *result.warnings, f"Confidence: {result.confidence}."])
 
 
 def render_news(result: NewsAnswer, now: datetime) -> str:

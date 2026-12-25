@@ -1,10 +1,10 @@
 """Does the planner pick the right agents? Every question here is made up.
 
 Usage (Ollama running, from the repo root):
-    uv run python evals/routing.py          # the 30 questions of the M2 target
+    uv run python evals/routing.py          # the 40 questions of the target
     uv run python evals/routing.py --dev    # the other questions, for work on the planner's prompt
 
-Change the prompt only by what `--dev` shows. Else the score on the 30 questions says nothing about new ones.
+Change the prompt only by what `--dev` shows. Else the score on the 40 questions says nothing about new ones.
 Reads no mail and no news: only the planner runs. Exit code 1 means below the target.
 """
 

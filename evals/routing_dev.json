@@ -18,5 +18,11 @@
   {"question": "How do I cook rice?", "agents": []},
   {"question": "What are the election results?", "agents": []},
   {"question": "Open the file with my tax papers", "agents": []},
-  {"question": "Translate 'good morning' into French", "agents": []}
+  {"question": "Translate 'good morning' into French", "agents": []},
+  {"question": "Anything for me on Slack?", "agents": ["slack"]},
+  {"question": "What is going on in the support channel?", "agents": ["slack"]},
+  {"question": "Did Mia send me a direct message?", "agents": ["slack"]},
+  {"question": "Post in the general channel that lunch is at one", "agents": ["slack"]},
+  {"question": "What did I miss on Slack and in my inbox?", "agents": ["email", "slack"]},
+  {"question": "Did anyone in the research channel talk about the new Meta model?", "agents": ["slack"]}
 ]
