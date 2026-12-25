@@ -247,6 +247,12 @@ def test_a_list_entry_that_is_not_closed_does_not_let_other_text_in() -> None:
     assert text == LONG.strip()
 
 
+def test_lines_that_are_only_links_are_left_out() -> None:
+    page = f'<ul><li><a href="/">Topics</a></li></ul><p>{LONG}</p><p>By <a href="/x">Ann</a></p>'
+    page += '<h3><a href="/other">Another story</a></h3>'
+    assert article_text(page.encode()) == f"{LONG.strip()}\nBy Ann"
+
+
 def test_a_hostile_page_is_read_in_reasonable_time() -> None:
     started = time.perf_counter()
     article_text((b"<p><li>" * 50_000) + (b"</div></pre>" * 50_000))

@@ -32,8 +32,10 @@ Milestone: M6 (first part), asked for early by Om
 
 ## Completion report
 - **Changed:** the files listed above. New packages: `mcp` and `anyio` (ADR 0007).
-- **Tested:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` and `uv run pytest` (355 passed, 1 skipped on Linux), with
+- **Tested:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` and `uv run pytest` (356 passed, 1 skipped on Linux), with
   a real MCP server process on made-up news and a stub Ollama.
 - **Reviewed:** code-reviewer and security-auditor. Fixed from the reviews: a hostile page could freeze the command, titles
   with words like `<think>` lost text, a paywall text passed as the whole article, and odd host names were accepted.
-- **Deferred:** the first run on the real sites. The development container cannot reach them.
+- **Real sites:** TechCrunch, OpenAI and Hugging Face were read from the development container (feeds and 8 articles). The
+  trial showed menus and other stories in the text, so lines that are only links are now left out.
+- **Deferred:** the other five sites, and a summary by the real model on Om's PC.
