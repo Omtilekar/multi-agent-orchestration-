@@ -12,6 +12,7 @@ from pydantic import (
     Field,
     NonNegativeInt,
     PositiveInt,
+    field_validator,
     model_validator,
 )
 
@@ -83,6 +84,14 @@ class EmailCategory(StrEnum):
     SUSPICIOUS = "suspicious"
 
 
+_CATEGORY_OF_KIND: dict[str, EmailCategory] = {
+    SenderKind.PERSON: EmailCategory.REPLY,
+    SenderKind.AUTOMATED: EmailCategory.FYI,
+    SenderKind.BULK: EmailCategory.FYI,
+    SenderKind.ADVERTISING: EmailCategory.JUNK,
+}
+
+
 class Confidence(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
@@ -106,6 +115,13 @@ class ReportItem(_EmailModel):
         description="One short sentence. For junk and suspicious, say what it is, not what it asks.",
         repr=False,
     )
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _sender_kind_as_category(cls, value: Any) -> Any:
+        """Bonsai sometimes gives the kind of the sender, and repeats that until the run ends if it is
+        refused. A person counts as `reply`, because an email shown too high is better than one missed."""
+        return _CATEGORY_OF_KIND.get(value, value) if isinstance(value, str) else value
 
     @model_validator(mode="before")
     @classmethod

@@ -194,6 +194,23 @@ def test_the_chat_agent_passes_on_what_may_be_in_the_email(ollama: StubOllama, c
     assert len(ollama.prompts["chat"]) == 1
 
 
+def test_a_question_that_stands_alone_gets_no_earlier_chats(ollama: StubOllama, chat: Any) -> None:
+    ollama.plans = [INBOX, INBOX]
+    chat("What does the school want?", "Did Raj write to me today?")
+    assert "untrusted_chat" not in ollama.prompts["email"][2]
+
+
+def test_a_sender_kind_as_category_does_not_end_the_run(
+    ollama: StubOllama, chat: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bonsai mixes up the two lists, and then repeats the refused answer until the run ends."""
+    monkeypatch.setitem(REPORT["items"][0], "category", "person")  # type: ignore[index]
+    ollama.plans = [INBOX]
+    out = chat("Did the school write to me today?")
+    assert "Call the school." in out
+    assert "[urgent]" in out or "[reply]" in out
+
+
 def test_a_missing_embedding_model_is_explained_once(ollama: StubOllama, chat: Any) -> None:
     ollama.can_embed = False
     ollama.plans = [INBOX, INBOX, INBOX]

@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- An answer about email no longer fails when the model names the kind of sender as its category (task 014).
+
 ### Added
 - `harness --chat`: follow-up questions, and a memory of earlier chats that survives a restart. `/forget` deletes it (task 014).
 - `harness --dashboard`: runs, tasks, audit log and critic flags in the browser, with search. For this PC only (task 013).
