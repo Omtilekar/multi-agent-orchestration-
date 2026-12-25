@@ -141,7 +141,7 @@ briefings are not saved.
 None of these depends on the model (ADR 0024).
 
 - **Rights** (`core/rights.py`): the tools of each agent. `Run.agent` refuses any other, and `GuardPlugin` checks again before each call.
-- **Limits** (`core/guard.py`): `GuardPlugin` counts the tool calls of one `Run.ask` and refuses repeated ones. `Budget` counts the model calls and seconds until the
+- **Limits** (`core/guard.py`): `GuardPlugin` counts the tool calls of one `Run.ask` and refuses repeated ones. After that, or in the last model call, the agent has no tools and can only answer. `Budget` counts the model calls and seconds until the
   open tasks of a run are done.
 - **Orders to an AI** (`core/injection.py`): undoes disguises and names the reason. `connectors/gmail/message.py` looks for them in hidden HTML.
 - **Answers** (`core/answers.py`): takes links out of what a model wrote. `Run.cleaned` also records it.

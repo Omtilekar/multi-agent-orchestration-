@@ -42,7 +42,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The Profile page can connect the AI of another company with an API key, for the summaries of public news only (task 025, ADR 0021, `docs/outside-ai.md`).
   Tried with made-up data only: no provider has been asked with a real key.
 - Guardrails that do not depend on the model (task 028, ADR 0024): `core/rights.py`, `core/guard.py`, `core/answers.py`, more disguises in `core/injection.py`, and the page
-  Protection. `evals/attacks.py` tries new attacks with the real model: not yet run with Bonsai.
+  Protection. `evals/attacks.py` with Bonsai: 0 of 36 new attacks got
+  through unnoticed in the last run, 2 in the two before. 3 of 33 harmless mails were doubted.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
@@ -76,6 +77,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The cause of the first failed Gmail question is not confirmed. If it returns, run `harness --check`: it tests the
   connection without showing mail.
 - The daily briefing does not include Slack, and the architecture picture of the dashboard does not show it.
+- An order in a new wording can still get into a summary without a warning, such as a false bank account.
 - White text in an HTML email still reaches the model.
 - Answers never repeat a link, also not a useful one such as a video call.
 - A briefing takes about 16 s, of which about 6 s is the model. The rest is not profiled yet; about 5 s of it

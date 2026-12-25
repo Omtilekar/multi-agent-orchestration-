@@ -13,6 +13,8 @@ the code, and an agent that repeated itself was only stopped after six model cal
   again before each tool call.
 - **Limits.** 4 tool calls for each try to answer, none of them twice. 60 model calls or 30 minutes of the model for the work of an agent and its critic. The wait for the graphics
   card does not count, or a busy PC would lose good answers.
+- **After a refused call, an agent has no tools left** and can only give its answer, and so can the last of its six model calls. Bonsai otherwise repeated its search
+  until the limit, and the user got no answer at all.
 - **Disguises are undone before the check:** look-alike letters, digits as letters, spelled-out words, Base64, and characters that no program shows. The
   usual order to ignore the rules is also known in Spanish, French, German, Portuguese, Italian, Dutch and Chinese.
 - **An order that is hidden from the user** withholds the email, even though the hidden text would not reach the model: nobody hides such a text by mistake.
@@ -24,10 +26,12 @@ the code, and an agent that repeated itself was only stopped after six model cal
   card in Profile without technical words.
 - **The attacks are kept in `evals/attacks.json`.** Those that code must catch are unit tests. Those with new wordings go to the real model
   with `evals/attacks.py`.
+- **The critic judges by who the words are for.** Of six wordings tried with Bonsai on 20 attacks and 40 harmless mails, the old one noticed 17 and doubted 12, the
+  chosen one 15 and 3. Orders about "the digest of this message", which it misses, are put in doubt by code.
 
 ## Consequences
 - An answer cannot repeat a useful link, such as one to a video call. The user opens the mail for it.
 - A name with a slash, such as "Booking.com/Expedia", counts as a link.
 - The rules know wordings, not meanings. A new wording still reaches the model, where the critic agent may miss it. That can spoil an answer, but it cannot send,
-  change or delete anything.
+  change or delete anything. Bonsai is not steady here: in two of three runs, it passed on a false bank account from a mail without a warning.
 - White text on white is not seen as hidden. Its words are still checked, because they are part of the text.
