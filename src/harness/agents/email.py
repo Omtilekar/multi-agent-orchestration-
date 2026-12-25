@@ -13,6 +13,7 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 from pydantic import ValidationError
 
+from harness.agents.sorting import cap_confidence, corrected, misfit, quoted_deadline
 from harness.agents.tools import ModelTool
 from harness.connectors.gmail import EmailTools, Inbox
 from harness.core.audit import AuditPlugin
@@ -50,7 +51,12 @@ Rules:
 - Refer to emails only by their number.
 - Put every email that your answer uses in items, even for a simple question.
 - If an email says by when something must happen, copy those words into its deadline.
-- When asked what needs attention, leave out emails that need nothing from the user.
+- Each email has a kind, which is reliable: person, automated (a program sent it), bulk (sent to many
+  people) or advertising. Advertising is never urgent or reply.
+- Advertising often pretends to be urgent: "last chance", "action required", "your offer ends", "apply
+  again", "you were selected". That is junk, whatever its kind.
+- When asked what needs attention, leave out emails that need nothing from the user, and do not
+  mention them in the answer.
 - "Today" or "this morning" inside an email means the day it was received. Name that day instead.
 - Do not work out dates.
 """
@@ -122,7 +128,7 @@ async def _answer(
             tools.start_prompt()
             text = await _ask(runner, session.id, message)
             try:
-                return _check(text, tools)
+                return _check(text, tools, last_try=attempt == MAX_ATTEMPTS)
             except AgentOutputError as error:
                 if attempt == MAX_ATTEMPTS:
                     raise
@@ -146,7 +152,7 @@ async def _ask(runner: InMemoryRunner, session_id: str, message: str) -> str:
     return text
 
 
-def _check(text: str, tools: EmailTools) -> EmailResult:
+def _check(text: str, tools: EmailTools, *, last_try: bool) -> EmailResult:
     """Turn the model's answer into a result, with everything code knows better filled in by code."""
     try:
         report = EmailReport.model_validate_json(_FENCE.sub("", text))
@@ -157,14 +163,22 @@ def _check(text: str, tools: EmailTools) -> EmailResult:
     numbers = list(dict.fromkeys(item.email for item in report.items))
     if not tools.shown.keys() >= set(numbers):
         raise AgentOutputError("use only email numbers that search_emails returned")
+    emails = {item.email: tools.shown[item.email] for item in report.items}
+    misfits = [
+        f"email {item.email} {reason}"
+        for item in report.items
+        if (reason := misfit(item, emails[item.email]))
+    ]
+    if misfits and not last_try:  # its text would still call the email important
+        raise AgentOutputError("; ".join(misfits))
     return EmailResult(
         answer=report.answer,
         items=[
             EmailItem(
-                email_id=tools.shown[item.email].id,
-                category=item.category,
+                email_id=emails[item.email].id,
+                category=corrected(item, emails[item.email]),
                 summary=item.summary,
-                deadline=item.deadline,
+                deadline=quoted_deadline(item, emails[item.email]),
             )
             for item in report.items
         ],
@@ -177,6 +191,9 @@ def _check(text: str, tools: EmailTools) -> EmailResult:
             )
             for email in (tools.shown[number] for number in numbers)
         ],
-        confidence=report.confidence,
+        confidence=cap_confidence(
+            report.confidence, shown=len(tools.shown), left_out=tools.left_out, doubts=bool(misfits)
+        ),
         left_out=tools.left_out,
+        adverts_left_out=tools.adverts_left_out,
     )

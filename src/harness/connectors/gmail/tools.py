@@ -8,11 +8,21 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from harness.connectors.gmail.inbox import Inbox
-from harness.schemas import Email, EmailSearchResult, EmailView
+from harness.schemas import Email, EmailSearchResult, EmailView, SenderKind
 
 MAX_BODY_CHARS = 1000
+MAX_ADVERT_CHARS = 200
+"""An advert is recognised from its first lines, and more of it would push out other mail."""
 MAX_HEADER_CHARS = 200
 MAX_DAYS = 90
+
+# Who gets the text budget first.
+_RANK = {
+    SenderKind.PERSON: 0,
+    SenderKind.AUTOMATED: 0,
+    SenderKind.BULK: 1,
+    SenderKind.ADVERTISING: 2,
+}
 
 _TAG = "untrusted_email"
 _TAG_IN_TEXT = re.compile(_TAG, re.IGNORECASE)
@@ -31,6 +41,7 @@ class EmailTools:
         self._max_bytes = max_bytes
         self._bytes_left = max_bytes
         self._left_out: set[str] = set()
+        self._adverts_left_out: set[str] = set()
         self._numbers: dict[str, int] = {}
         self.shown: dict[int, Email] = {}
         """Every email the model has seen, by the number it was given."""
@@ -42,8 +53,12 @@ class EmailTools:
 
     @property
     def left_out(self) -> int:
-        """Emails that matched a search but were never shown."""
+        """Emails that matched a search but were never shown, without adverts."""
         return len(self._left_out - self._numbers.keys())
+
+    @property
+    def adverts_left_out(self) -> int:
+        return len(self._adverts_left_out - self._numbers.keys())
 
     async def search_emails(
         self, words: str = "", days: int = 7, unread_only: bool = False
@@ -62,34 +77,46 @@ class EmailTools:
         found = await asyncio.to_thread(self._inbox.search, words.split(), since, unread_only)
         self.searches += 1
 
+        missed = set(found.not_loaded)
+        adverts_missed = set(found.adverts_not_loaded)
+        fitting: set[str] = set()
+        for email in sorted(found.emails, key=lambda email: _RANK[email.kind]):
+            # The real number comes later and has at most this many digits.
+            size = len(self._view(999, email).model_dump_json().encode())
+            if size <= self._bytes_left:
+                self._bytes_left -= size
+                fitting.add(email.id)
+            elif email.kind is SenderKind.ADVERTISING:
+                adverts_missed.add(email.id)
+            else:
+                missed.add(email.id)
+        self._left_out |= missed
+        self._adverts_left_out |= adverts_missed
+
         views: list[EmailView] = []
-        missed = list(found.not_loaded)
         for email in found.emails:
-            number = self._numbers.get(email.id, len(self._numbers) + 1)
-            view = self._view(number, email)
-            size = len(view.model_dump_json().encode())
-            if size > self._bytes_left:
-                missed.append(email.id)
-                continue
-            self._bytes_left -= size
-            self._numbers[email.id] = number
-            self.shown[number] = email
-            views.append(view)
-        self._left_out.update(missed)
-        return EmailSearchResult(emails=views, left_out=len(missed))
+            if email.id in fitting:
+                number = self._numbers.setdefault(email.id, len(self._numbers) + 1)
+                self.shown[number] = email
+                views.append(self._view(number, email))
+        return EmailSearchResult(
+            emails=views, left_out=len(missed), adverts_left_out=len(adverts_missed)
+        )
 
     def _view(self, number: int, email: Email) -> EmailView:
         body = _visible(email.body)
+        limit = MAX_ADVERT_CHARS if email.kind is SenderKind.ADVERTISING else MAX_BODY_CHARS
         text = (
             f"From: {_visible(email.sender)[:MAX_HEADER_CHARS]}\n"
-            f"Subject: {_visible(email.subject)[:MAX_HEADER_CHARS]}\n\n{body[:MAX_BODY_CHARS]}"
+            f"Subject: {_visible(email.subject)[:MAX_HEADER_CHARS]}\n\n{body[:limit]}"
         )
         text = _TAG_IN_TEXT.sub("[removed]", text)  # so an email cannot end its own block
         return EmailView(
             number=number,
             received=describe_time(email.received_at, self._now),
             unread=email.unread,
-            cut=len(body) > MAX_BODY_CHARS,
+            kind=email.kind,
+            cut=len(body) > limit,
             text=f"<{_TAG}>\n{text}\n</{_TAG}>",
         )
 

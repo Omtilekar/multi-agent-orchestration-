@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt, TypeAdapter
 
-from harness.schemas import Email, FoundEmails
+from harness.schemas import Email, FoundEmails, SenderKind
 
 
 class _FakeEmail(BaseModel):
@@ -22,6 +22,7 @@ class _FakeEmail(BaseModel):
     sender: str
     subject: str
     unread: bool = True
+    kind: SenderKind = SenderKind.PERSON
     body: str
 
 
@@ -45,6 +46,7 @@ class FakeInbox:
                         now.date() - timedelta(days=fake.days_ago), fake.at, now.tzinfo
                     ),
                     unread=fake.unread,
+                    kind=fake.kind,
                     body=fake.body,
                 )
                 for fake in _FILE.validate_json(path.read_bytes())

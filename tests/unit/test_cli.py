@@ -42,6 +42,8 @@ def test_render_shows_source_and_quoted_deadline() -> None:
 
 def test_render_says_what_was_not_read() -> None:
     assert "Not read: 3 more matching emails." in cli.render(result(left_out=3), NOW)
+    text = cli.render(result(left_out=3, adverts_left_out=70), NOW)
+    assert "Not read: 3 more matching emails and 70 adverts." in text
 
 
 def test_control_characters_are_not_printed(capsys: pytest.CaptureFixture[str]) -> None:

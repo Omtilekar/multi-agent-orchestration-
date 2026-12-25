@@ -14,6 +14,7 @@ from harness.schemas.email import (
     EmailView,
     FoundEmails,
     ReportItem,
+    SenderKind,
 )
 from harness.schemas.model_call import ModelCallRecord, ModelCallStatus
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
@@ -34,6 +35,7 @@ __all__ = [
     "ModelCallRecord",
     "ModelCallStatus",
     "ReportItem",
+    "SenderKind",
     "Task",
     "TaskStatus",
     "ToolCallRecord",

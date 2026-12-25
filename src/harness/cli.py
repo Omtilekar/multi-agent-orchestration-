@@ -228,8 +228,16 @@ def render(result: EmailResult, now: datetime) -> str:
         ]
         if item.deadline:
             lines.append(f'  Deadline in the email: "{_line(item.deadline)}"')
-    if result.left_out:
-        lines += ["", f"Not read: {result.left_out} more matching emails."]
+    unread = [
+        f"{count} {name}"
+        for count, name in (
+            (result.left_out, "more matching emails"),
+            (result.adverts_left_out, "adverts"),
+        )
+        if count
+    ]
+    if unread:
+        lines += ["", f"Not read: {' and '.join(unread)}."]
     return "\n".join(lines)
 
 

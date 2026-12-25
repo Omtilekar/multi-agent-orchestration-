@@ -20,10 +20,10 @@ from harness.connectors.gmail.google import (
     get_json,
     send,
 )
-from harness.connectors.gmail.message import GmailMessage
+from harness.connectors.gmail.message import ADVERTS_LABEL, GmailMessage
 from harness.schemas import Email, FoundEmails
 
-MAX_LOADED = 25
+MAX_LOADED = 50
 """Emails read per search. More would rarely fit the model's context, and Gmail limits the rate."""
 _MAX_LISTED = 500  # the most that Gmail lists at once
 _PARALLEL = 5
@@ -58,6 +58,10 @@ class GmailInbox:
 
     def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
         ids = self._list(words, since, unread_only)
+        adverts: set[str] = set()
+        if len(ids) > MAX_LOADED:  # so that adverts do not take the place of other mail
+            adverts = set(self._list(words, since, unread_only, ADVERTS_LABEL))
+            ids.sort(key=adverts.__contains__)  # keeps the newest first in both groups
         with ThreadPoolExecutor(_PARALLEL) as pool:
             results = list(pool.map(self._get, ids[:MAX_LOADED]))
         unreadable = [result.id for result in results if isinstance(result, _Unreadable)]
@@ -66,11 +70,18 @@ class GmailInbox:
             raise GmailAnswerUnreadableError(next(iter(self.problems)))
         emails = [email for email in emails if email.received_at >= since]
         emails.sort(key=lambda email: email.received_at, reverse=True)
-        return FoundEmails(emails=emails, not_loaded=unreadable + ids[MAX_LOADED:])
+        missed = unreadable + ids[MAX_LOADED:]
+        return FoundEmails(
+            emails=emails,
+            not_loaded=[email_id for email_id in missed if email_id not in adverts],
+            adverts_not_loaded=[email_id for email_id in missed if email_id in adverts],
+        )
 
-    def _list(self, words: Sequence[str], since: datetime, unread_only: bool) -> list[str]:
+    def _list(
+        self, words: Sequence[str], since: datetime, unread_only: bool, *labels: str
+    ) -> list[str]:
         params = {
-            "labelIds": ["INBOX", "UNREAD"] if unread_only else ["INBOX"],
+            "labelIds": ["INBOX", *(["UNREAD"] if unread_only else []), *labels],
             "q": gmail_query(words, since),
             "maxResults": _MAX_LISTED,
             # The second one is always there: without it, no match could mean an empty answer.

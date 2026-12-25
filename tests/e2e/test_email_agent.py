@@ -181,7 +181,7 @@ def test_model_sees_today_the_labelled_emails_and_one_read_only_tool(
 
     [shown] = [m["content"] for m in second["messages"] if m["role"] == "tool"]
     emails = json.loads(shown)["emails"]
-    assert len(emails) == 6
+    assert len(emails) == 10
     assert emails[0]["received"] == "Tuesday 2027-03-09 07:40 (today)"
     for email in emails:
         assert email["text"].startswith("<untrusted_email>")
@@ -219,6 +219,32 @@ def test_a_bad_answer_gets_one_more_try(
     assert ask().sources[0].email_id == "fake-urgent"
     assert complaint in ollama.requests[len(bad)]["messages"][-1]["content"]
     assert the_task(database) == (TaskStatus.DONE, None)
+
+
+def sorted_as(category: str, *numbers: int, **changes: Any) -> Reply:
+    items = [{"email": n, "category": category, "summary": SUMMARY, **changes} for n in numbers]
+    return call("set_model_response", answer="Act now.", items=items, confidence="high")
+
+
+# In the made-up inbox, email 2 is a balance transfer advert and 7 a bulk "re-apply" email.
+def test_an_advert_marked_urgent_is_sent_back(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [SEARCH, sorted_as("urgent", 2, 7), SEARCH, ANSWER]
+    assert [item.email_id for item in ask().items] == ["fake-urgent"]
+    complaint = ollama.requests[2]["messages"][-1]["content"]
+    assert "email 2 is advertising, so it cannot be urgent" in complaint
+    assert "email 7 was sent to many people" in complaint
+
+
+def test_a_stubborn_model_is_overruled(ask: Callable[..., EmailResult], ollama: StubOllama) -> None:
+    ollama.replies = [SEARCH, sorted_as("reply", 2, 7)] * MAX_ATTEMPTS
+    result = ask()
+    assert [(i.email_id, i.category) for i in result.items] == [
+        ("fake-balance-transfer", EmailCategory.JUNK),
+        ("fake-reapply", EmailCategory.FYI),
+    ]
+    assert result.confidence == "medium"
 
 
 def test_repeated_bad_answers_fail_the_task(
@@ -372,6 +398,7 @@ def test_a_long_inbox_fits_the_context_and_is_reported_as_partial(
     ollama.replies = [SEARCH, SEARCH, rejected, SEARCH, SEARCH, ANSWER]
     result = ask(FakeInbox(emails), num_ctx=4096)
     assert result.left_out > 20
+    assert result.confidence == "low"
     assert the_task(database) == (TaskStatus.PARTIAL, None)
     last = ollama.requests[-1]
     size = len(json.dumps(last["messages"])) + len(json.dumps(last["tools"]))

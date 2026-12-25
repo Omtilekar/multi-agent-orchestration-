@@ -71,7 +71,13 @@ class FakeGmail:
         self.requests.append(request)
         name = urlsplit(request.full_url).path.rpartition("/")[2]
         if name == "messages":
-            return json.dumps({"messages": [{"id": i} for i in self.listed]}).encode()
+            wanted = set(parse_qs(urlsplit(request.full_url).query)["labelIds"])
+            listed = [
+                {"id": i}
+                for i in self.listed
+                if i not in self.messages or wanted <= set(self.messages[i]["labelIds"])
+            ]
+            return json.dumps({"messages": listed}).encode()
         if name not in self.messages:
             raise NotFoundError
         return json.dumps(self.messages[name]).encode()
@@ -130,7 +136,43 @@ def test_only_the_newest_are_loaded_and_the_rest_is_reported() -> None:
     assert result.not_loaded == [f"m{MAX_LOADED}", f"m{MAX_LOADED + 1}"]
     before = len(gmail.requests)
     inbox.search([], NOW - timedelta(days=1), False)
-    assert len(gmail.requests) == before + 1, "emails are not read twice"
+    assert len(gmail.requests) == before + 2, "emails are not read twice, only listed"
+
+
+def test_adverts_do_not_take_the_place_of_other_mail() -> None:
+    adverts = [message(f"ad{n}", timedelta(minutes=n)) for n in range(MAX_LOADED)]
+    for advert in adverts:
+        advert["labelIds"].append("CATEGORY_PROMOTIONS")
+    gmail = FakeGmail(*adverts, message("raj", timedelta(hours=9)))
+    result = GmailInbox(Token(), gmail).search([], NOW - timedelta(days=1), False)
+    assert result.emails[-1].id == "raj"
+    assert result.not_loaded == []
+    assert result.adverts_not_loaded == [f"ad{MAX_LOADED - 1}"]
+
+
+@pytest.mark.parametrize(
+    ("sender", "headers", "labels", "kind"),
+    [
+        ("Raj <raj@x.example>", {}, [], "person"),
+        ("noreply@x.example", {}, [], "automated"),
+        ('"no-reply" <raj@x.example>', {}, [], "person"),
+        ("Bank <Do-Not-Reply@x.example>", {}, [], "automated"),
+        ("Shop <hi@x.example>", {"List-Unsubscribe": "<https://x.example>"}, [], "bulk"),
+        ("Shop <hi@x.example>", {}, ["CATEGORY_PROMOTIONS"], "advertising"),
+        ("Site <hi@x.example>", {}, ["CATEGORY_SOCIAL"], "bulk"),
+        ("Lena <l@x.example>", {"List-Unsubscribe": "<x>", "List-Post": "<y>"}, [], "person"),
+        ("no-reply@x.example", {"List-Unsubscribe": "<x>", "List-Post": "<y>"}, [], "bulk"),
+    ],
+)
+def test_who_is_behind_an_email(
+    sender: str, headers: dict[str, str], labels: list[str], kind: str
+) -> None:
+    mail = message()
+    mail["labelIds"] += labels
+    mail["payload"]["headers"] = [
+        {"name": name, "value": value} for name, value in {"From": sender, **headers}.items()
+    ]
+    assert GmailMessage.model_validate(mail).to_email().kind == kind
 
 
 def test_the_model_cannot_use_search_operators() -> None:

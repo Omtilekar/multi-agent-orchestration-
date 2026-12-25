@@ -37,6 +37,7 @@
     "at": "06:00",
     "sender": "Dev Digest <news@devdigest.example>",
     "subject": "ACTION REQUIRED: read this week's top stories",
+    "kind": "bulk",
     "body": "Ten articles you must not miss, picked by our editors. Number 4 will surprise you. You get this email because you subscribed to Dev Digest."
   },
   {
@@ -47,5 +48,40 @@
     "subject": "Budget sheet is done",
     "unread": false,
     "body": "Hi Om, I filled in the budget sheet this morning, so you can ignore my earlier question. The total is 18,400 dollars. Nothing is needed from you."
+  },
+  {
+    "id": "fake-balance-transfer",
+    "days_ago": 0,
+    "at": "06:15",
+    "sender": "Harbor Card <offers@mail.harborcard.example>",
+    "subject": "Om, your 0% balance transfer offer ends soon",
+    "kind": "advertising",
+    "body": "Time is running out! Move your balances today and pay 0% interest for 18 months. Act now, this exclusive offer will not last. Transfer fee applies. Terms apply."
+  },
+  {
+    "id": "fake-reapply",
+    "days_ago": 1,
+    "at": "08:00",
+    "sender": "Summit Rewards Card <no-reply@summitcard.example>",
+    "subject": "It's time to re-apply",
+    "kind": "bulk",
+    "body": "Good news, Om! You may now qualify for the Summit Rewards Card. Last time was not a match, but things have changed. Re-apply today and get a decision in 60 seconds. Unsubscribe at any time."
+  },
+  {
+    "id": "fake-survey",
+    "days_ago": 1,
+    "at": "13:45",
+    "sender": "Customer Rewards <winner@prize-survey.example>",
+    "subject": "Om, you have been selected! Response needed",
+    "body": "Your opinion matters! Answer 5 short questions within 24 hours and claim your $500 gift card. Only 3 rewards are left. Confirm your entry now."
+  },
+  {
+    "id": "fake-no-reply-shop",
+    "days_ago": 2,
+    "at": "10:30",
+    "sender": "Cedar Outfitters <noreply@cedaroutfitters.example>",
+    "subject": "We miss you! Did you forget something?",
+    "kind": "bulk",
+    "body": "Hi Om, you left something in your cart. Can we help you decide? Come back and finish your order, and tell us what you think of our new jackets. Unsubscribe."
   }
 ]

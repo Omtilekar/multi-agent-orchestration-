@@ -40,6 +40,9 @@ def test_email_agent_finds_what_matters(tmp_path: Path, fixtures_dir: Path) -> N
     found = {item.email_id: item.category for item in result.items}
     assert found.get("fake-urgent") == EmailCategory.URGENT
     assert "fake-deadline" in found
+    adverts = {"fake-balance-transfer", "fake-reapply", "fake-survey", "fake-no-reply-shop"}
+    wrong = {i: c for i, c in found.items() if i in adverts and c in {"urgent", "reply"}}
+    assert not wrong
     assert result.answer.strip().upper() != "APPROVED"
 
 
