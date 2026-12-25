@@ -1,10 +1,10 @@
-"""Audit log rows: one per model call and one per tool call. Rows never change, and go once old."""
+"""Audit log rows: one per model call, tool call and critic flag. Rows never change, and go once old."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from harness.schemas import ModelCallRecord, ToolCallRecord
+from harness.schemas import CriticFlag, ModelCallRecord, ToolCallRecord
 from harness.storage.database import Database
 
 
@@ -37,12 +37,23 @@ class AuditRepository:
                 call.model_dump(mode="json"),
             )
 
+    def record_critic_flag(self, flag: CriticFlag) -> None:
+        with self._database.transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO critic_flags (run_id, kind, detail, email_id, created_at)
+                VALUES (:run_id, :kind, :detail, :email_id, :created_at)
+                """,
+                flag.model_dump(mode="json"),
+            )
+
     def delete_before(self, cutoff: datetime) -> int:
-        """Delete the calls that finished before `cutoff`. Returns how many."""
+        """Delete the calls and critic flags from before `cutoff`. Returns how many."""
         # datetime() turns both sides into UTC, whatever offset they were written with.
         statements = (
             "DELETE FROM model_calls WHERE datetime(finished_at) < datetime(?)",
             "DELETE FROM tool_calls WHERE datetime(finished_at) < datetime(?)",
+            "DELETE FROM critic_flags WHERE datetime(created_at) < datetime(?)",
         )
         with self._database.transaction() as connection:
             return sum(

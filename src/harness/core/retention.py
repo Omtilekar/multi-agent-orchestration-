@@ -26,7 +26,7 @@ def retention_days(env: Mapping[str, str] | None = None) -> int:
 
 
 def delete_old_records(database: Database, days: int) -> int:
-    """Delete model calls, tool calls, tasks and briefings older than `days`. Returns how many rows went."""
+    """Delete all records older than `days`. Returns how many rows went."""
     cutoff = datetime.now(UTC) - timedelta(days=days)
     deleted = AuditRepository(database).delete_before(cutoff)
     deleted += TaskRepository(database).delete_before(cutoff)

@@ -20,7 +20,7 @@ from pydantic_core import to_jsonable_python
 
 from harness.core.errors import ToolError
 from harness.llm import current_run_id
-from harness.schemas import ToolCallRecord, ToolCallStatus
+from harness.schemas import CriticFlag, ToolCallRecord, ToolCallStatus
 from harness.storage import AuditRepository
 
 logger = logging.getLogger(__name__)
@@ -168,6 +168,14 @@ def _save(
         logger.error(
             "tool_call record failed: %s (run %s)", type(failure).__name__, current_run_id()
         )
+
+
+def save_critic_flag(audit: AuditRepository, flag: CriticFlag) -> None:
+    """Like `_save`: the answer matters more than the record of it."""
+    try:
+        audit.record_critic_flag(flag)
+    except Exception as failure:
+        logger.error("critic flag record failed: %s (run %s)", type(failure).__name__, flag.run_id)
 
 
 def _to_json(value: Any) -> str:

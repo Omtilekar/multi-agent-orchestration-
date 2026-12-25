@@ -19,7 +19,7 @@ from harness.agents import email as email_agent
 from harness.agents.critic import MAX_RETRIES
 from harness.agents.run import Run
 from harness.llm import run_context
-from harness.schemas import Briefing, EmailResult, TaskStatus
+from harness.schemas import Briefing, CriticFlagKind, EmailResult, TaskStatus
 
 _RETRY, _DONE = "retry", "done"
 
@@ -73,6 +73,7 @@ class _Steps:
         self._text = ""
         self._problems: list[str] = []
         self._retries = 0
+        self._withheld: set[int] = set()
         self.result: EmailResult | None = None
         self.overview: str | None = None
         self.warnings: list[str] = []
@@ -86,12 +87,21 @@ class _Steps:
         run.begin(critic.AGENT_NAME, "Check the email agent's answer")
         checked = critic.review(self._text, tools)
         self._problems = checked.problems
+        for number in sorted(tools.withheld - self._withheld):  # now, as a retry can fail the run
+            run.flag(CriticFlagKind.WITHHELD, critic.WITHHELD_SUMMARY, tools.shown[number].id)
+        self._withheld |= tools.withheld
+        for problem in checked.problems:
+            run.flag(CriticFlagKind.MISTAKE, f"Draft {self._retries + 1}: {problem}")
         if checked.problems and self._retries < MAX_RETRIES:
             self._retries += 1
             return Event(route=_RETRY)
         if checked.report is None:
             critic.to_result(checked, tools, [], [])  # raises
         doubtful, warnings = await critic.find_orders(run, tools)
+        for number in doubtful:
+            run.flag(CriticFlagKind.DOUBTFUL, critic.DOUBTFUL_NOTE, tools.shown[number].id)
+        for warning in warnings:
+            run.flag(CriticFlagKind.WARNING, warning)
         self.result = critic.to_result(checked, tools, doubtful, warnings)
         run.end(critic.AGENT_NAME, TaskStatus.PARTIAL if warnings else TaskStatus.DONE)
         run.end(
@@ -107,6 +117,8 @@ class _Steps:
         assert self.result is not None  # noqa: S101  (the graph runs the critic first)
         self._run.begin(synthesizer.AGENT_NAME, "Write the briefing")
         self.overview, self.warnings = await synthesizer.write_overview(self._run, self.result)
+        for warning in self.warnings:
+            self._run.flag(CriticFlagKind.WARNING, warning)
         self._run.end(
             synthesizer.AGENT_NAME, TaskStatus.PARTIAL if self.warnings else TaskStatus.DONE
         )

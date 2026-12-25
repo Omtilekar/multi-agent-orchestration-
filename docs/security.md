@@ -29,6 +29,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | OAuth token theft | Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
 | Text hidden in an HTML email | Parts hidden with common inline styles are left out. Other tricks still reach the model, such as white text, or a plain-text version that says something else than the HTML the user sees |
+| Another device, user or website opening the dashboard | It listens on a random `127.x.x.x` address, which only this PC can reach, asks for a key that is new at every start, and refuses other host names. The address is random because browsers send cookies to every port of an address, so another local program could get the key on `127.0.0.1`. Programs that run as the same Windows user can still find the key |
+| Email text acting in the dashboard | All text is escaped, there are no scripts, and the content security policy blocks scripts, pictures and other sites. The connection to the database refuses writes |
+| The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. A browser extension can still read the pages |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -38,7 +41,7 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 ## What the database holds
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not
-the text of an email. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than
+the text of an email. Critic flags hold only email IDs and our own words. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than
 `HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
 nothing is deleted. Backups and the drive itself can still hold older copies.
 A result hash is not anonymous: a short result can be guessed from it.

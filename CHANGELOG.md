@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `harness --dashboard`: runs, tasks, audit log and critic flags in the browser, with search. For this PC only (task 013).
+- What the critic flags is kept in the database, without email text (task 013).
 - Planner: a typed question goes to the email agent, the news agent, both, or nobody. The news agent can now answer a
   question from this week's AI headlines. `evals/routing.py` measures the routing (task 012).
 - Critic: checks each answer with code, sends it back at most twice, and warns about what is left. Emails with known

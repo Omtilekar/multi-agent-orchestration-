@@ -13,6 +13,8 @@ from freezegun import freeze_time
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.schemas import (
+    CriticFlag,
+    CriticFlagKind,
     ModelCallRecord,
     ModelCallStatus,
     Task,
@@ -73,6 +75,9 @@ def add_one_of_each(
         )
     )
     tasks.add(Task(run_id=run_id, agent="email", goal=text, created_at=moment))
+    audit.record_critic_flag(
+        CriticFlag(run_id=run_id, kind=CriticFlagKind.MISTAKE, detail=text, created_at=moment)
+    )
 
 
 def rows(audit: AuditRepository, tasks: TaskRepository, run_id: str) -> int:
@@ -85,7 +90,7 @@ def test_only_rows_older_than_the_limit_are_deleted(
 ) -> None:
     add_one_of_each(audit, tasks, "old", CUTOFF - SECOND)
     add_one_of_each(audit, tasks, "kept", CUTOFF + SECOND)
-    assert delete_old_records(database, days=30) == 3
+    assert delete_old_records(database, days=30) == 4
     assert rows(audit, tasks, "old") == 0
     assert rows(audit, tasks, "kept") == 3
     assert delete_old_records(database, days=30) == 0
@@ -149,7 +154,7 @@ def test_deleted_text_is_gone_from_the_file(
             board.finish(task.id, TaskStatus.DONE)
     assert SECRET.encode() in path.read_bytes()
     with freeze_time(NOW):
-        assert delete_old_records(database, days=30) == 160
+        assert delete_old_records(database, days=30) == 200
     assert rows(audit, tasks, "r") == 80
     for file in path.parent.iterdir():
         assert SECRET.encode() not in file.read_bytes()

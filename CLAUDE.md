@@ -12,6 +12,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   or `uv run harness --fake --briefing`. Without
   `--fake` it reads Om's real Gmail: never run that yourself, the output is personal data.
 - AI news (public sites, needs Ollama for summaries): `uv run harness --news`, or with `--fake`
+- Dashboard of past runs: `uv run harness --dashboard`. It shows Om's real data: never run or open it yourself
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
 - Real Gmail (manual only, never CI): `uv run pytest -m integration`
 - Real Ollama (manual only): `uv run pytest -m ollama`
@@ -40,7 +41,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 ## Conventions
 - `src/harness/`: `agents/` ADK agents, `connectors/` auth + read-only tools, `llm/` model client + GPU
   lock, `core/` task board / job queue / audit / scheduler, `memory/`, `storage/` (all SQLite access),
-  `schemas/` Pydantic messages, `api/` FastAPI (later).
+  `schemas/` Pydantic messages, `api/` dashboard.
 - Every tool returns a Pydantic model. Every model output is validated against a schema.
 - Core never imports UI or API code. Scheduler only enqueues jobs; no business logic in it.
 

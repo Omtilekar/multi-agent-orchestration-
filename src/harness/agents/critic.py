@@ -31,6 +31,7 @@ MAX_RETRIES = 2
 MAX_OUTPUT_TOKENS = 128
 MAX_SUMMARY_CHARS = 300  # summaries are saved, so they must not hold a whole email
 WITHHELD_SUMMARY = "Contains text that gives orders to an AI, so its text was not read."
+DOUBTFUL_NOTE = "May contain text that gives orders to an AI. Read this email yourself."
 ONLY_WITHHELD = (
     "The matching email gives orders to an AI, so its text was not read. It is listed below."
 )
