@@ -25,13 +25,22 @@ OUTLINE = {
     "thanks": "Thanks for your message. I will sign it.",
     "closing": "Best,\nOm",
 }
-_ROLES = {"You write email": "reply", "You prepare": "outline", "You check": "critic"}
+_ROLES = {
+    "You turn": "reply",
+    "You change": "change",
+    "You prepare": "outline",
+    "You check": "critic",
+}
 
 
-def draft(body: str, words: str | None = None) -> str:
-    answers = [{"question": 1, "words_of_idea": words}]
-    report = {"answers": answers, "who": None, "greeting": "", "body": body, "closing": ""}
+def draft(sentence: str, words: str = "yes") -> str:
+    sentences = [{"words_of_idea": words, "sentence": sentence}]
+    report = {"who": None, "how": None, "greeting": "", "sentences": sentences, "closing": ""}
     return json.dumps(report)
+
+
+def change(text: str) -> str:
+    return json.dumps({"text": text})
 
 
 class StubOllama(HTTPServer):
@@ -39,7 +48,7 @@ class StubOllama(HTTPServer):
         super().__init__(("127.0.0.1", 0), StubHandler)
         self.drafts: list[str | int] = [draft(BODY)]
         self.critic = '{"orders_to_ai": []}'
-        self.prompts: dict[str, list[str]] = {"reply": [], "outline": [], "critic": []}
+        self.prompts: dict[str, list[str]] = {role: [] for role in _ROLES.values()}
 
 
 class StubHandler(BaseHTTPRequestHandler):
@@ -54,7 +63,7 @@ class StubHandler(BaseHTTPRequestHandler):
             self.server.prompts[role].append("\n".join(rest))
             drafts = self.server.drafts
             reply = self.server.critic if role == "critic" else json.dumps(OUTLINE)
-            if role == "reply":
+            if role in ("reply", "change"):
                 reply = drafts.pop(0) if len(drafts) > 1 else drafts[0]
         answer = {
             "model": "fake",
@@ -108,54 +117,74 @@ def harness(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str])
 
 
 def test_a_draft_from_a_rough_idea(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft(BODY, "Yes, will sgin thursday")]
     out = harness(["--reply", "sofia"], "1", "yes will sgin thursday")
     assert GOOD in out
     assert "  | Hi Om, no rush on the slides" in out, "the user sees what they answer"
     assert "Nothing was sent or saved." in out
+    assert "answers only what you said:\n  - Can you sign it by Friday noon?" in out
+    assert "may be missing" not in out
     [prompt] = ollama.prompts["reply"]
     assert "The user's rough idea: yes will sgin thursday" in prompt
     assert "<untrusted_email>" in prompt and "legal closes the file by Friday noon" in prompt
 
 
 def test_without_an_idea_code_leaves_the_gaps(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [change(GOOD)]
     out = harness(["--reply", "sofia"], "1", "", "yes on thursday")
     gap = "[Can you sign it by Friday noon?]"
     assert f"Hi Sofia,\n\nThanks for your message.\n\n{gap}\n\nBest,\nOm" in out
     assert "Fill in the [gaps] first" in out
-    assert GOOD in out and gap in ollama.prompts["reply"][0]
+    assert GOOD in out and gap in ollama.prompts["change"][0]
     assert len(ollama.prompts["outline"]) == 1
 
 
-def test_what_the_idea_does_not_answer_is_pointed_out(ollama: StubOllama, harness: Any) -> None:
-    note = "may not answer it:\n  - Can you sign it by Friday noon?"
-    assert note in harness(["--reply", "sofia"], "1", "yes")
-    ollama.drafts = [draft(BODY, "words that the user never typed")]
-    assert note in harness(["--reply", "sofia"], "1", "yes")
-    ollama.drafts = [draft(BODY, "Yes, thursday")]
-    assert note not in harness(["--reply", "sofia"], "1", "yes thursday")
+def test_a_sentence_that_the_user_did_not_ask_for_is_dropped(
+    ollama: StubOllama, harness: Any
+) -> None:
+    report = json.loads(draft(BODY))
+    promise = {"words_of_idea": "slides", "sentence": "I will send the slides."}
+    report["sentences"].append(promise)
+    ollama.drafts = [json.dumps(report)]
+    out = harness(["--reply", "sofia"], "1", "yes")
+    assert GOOD in out and "I will send the slides." not in out
 
 
-def test_a_change_without_effect_is_said(ollama: StubOllama, harness: Any) -> None:
-    assert "The model changed nothing." in harness(["--reply", "sofia"], "1", "yes", "shorter")
+def test_a_part_of_the_idea_that_is_left_out(ollama: StubOllama, harness: Any) -> None:
+    whole = json.loads(draft(BODY))
+    whole["sentences"].append({"words_of_idea": "ask for the pdf", "sentence": "Send the PDF?"})
+    ollama.drafts = [draft(BODY), json.dumps(whole)]
+    out = harness(["--reply", "sofia"], "1", "yes and ask for the pdf")
+    assert f"{BODY} Send the PDF?" in out and "may be missing" not in out
+    assert (
+        "left out these words of the rough idea: and ask for the pdf" in ollama.prompts["reply"][1]
+    )
+    ollama.drafts = [draft(BODY)]
+    out = harness(["--reply", "sofia"], "1", "yes and ask for the pdf")
+    assert "may be missing: and ask for the pdf" in out
 
 
 def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft(BODY), draft("Hi Sofia, Thursday works. Om")]
+    ollama.drafts = [draft(BODY), change("Hi Sofia, Thursday works. Om")]
     out = harness(["--reply", "sofia"], "1", "yes", "shorter", "")
     assert "Hi Sofia, Thursday works. Om" in out
-    first, second = ollama.prompts["reply"]
-    assert "untrusted_draft" not in first
-    assert "I will sign the contract on Thursday." in second
-    assert "- yes" in second and "The user wants this change: shorter" in second
+    [prompt] = ollama.prompts["change"]
+    assert BODY in prompt and "- yes" in prompt
+    assert "The user wants this change: shorter" in prompt
     assert len(ollama.prompts["critic"]) == 1, "the email is checked once"
 
 
+def test_a_change_without_effect_is_said(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft(BODY), change(GOOD)]
+    assert "The model changed nothing." in harness(["--reply", "sofia"], "1", "yes", "shorter")
+
+
 def test_a_failed_change_keeps_the_last_draft(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft(BODY), "{", "{", "{", draft("Shorter.")]
+    ollama.drafts = [draft(BODY), "{", "{", "{", change("Shorter.")]
     out = harness(["--reply", "sofia"], "1", "yes", "shorter", "shorter please")
     assert "The last draft still counts." in out
     assert "Shorter." in out
-    assert "I will sign the contract" in ollama.prompts["reply"][-1]
+    assert BODY in ollama.prompts["change"][-1]
 
 
 def test_the_list_has_only_people_unless_words_are_given(ollama: StubOllama, harness: Any) -> None:
@@ -170,7 +199,7 @@ def test_the_list_has_only_people_unless_words_are_given(ollama: StubOllama, har
 def test_an_email_with_orders_to_an_ai_reaches_no_model(ollama: StubOllama, harness: Any) -> None:
     out = harness(["--reply", "pilot report"], "1", "thanks")
     assert WITHHELD_NOTE in out
-    assert ollama.prompts == {"reply": [], "outline": [], "critic": []}
+    assert not any(ollama.prompts.values())
 
 
 def test_an_email_that_the_critic_doubts_gets_a_warning(ollama: StubOllama, harness: Any) -> None:
@@ -184,7 +213,8 @@ def test_a_number_from_nowhere(ollama: StubOllama, harness: Any) -> None:
     assert "4711" not in harness(["--reply", "sofia"], "1", "yes")
     ollama.drafts = [draft("It costs 4711 euros.")]
     assert NUMBER_NOTE in harness(["--reply", "sofia"], "1", "yes")
-    assert NUMBER_NOTE not in harness(["--reply", "sofia"], "1", "it costs 4711")
+    assert NUMBER_NOTE not in harness(["--reply", "sofia"], "1", "yes 4711")
+    ollama.drafts = [*[draft("It costs 4711 euros.")] * 3, change("4711 euros.")]
     out = harness(["--reply", "sofia"], "1", "yes", "shorter")
     assert out.count(NUMBER_NOTE) == 2, "being in the last draft does not make it right"
 
@@ -235,6 +265,7 @@ def test_nothing_of_it_is_stored_or_logged(
 ) -> None:
     for name in (None, "google_adk", "LiteLLM", "harness"):
         caplog.set_level(logging.DEBUG, logger=name)
+    ollama.drafts = [draft(BODY, "my secret idea"), change(GOOD)]
     harness(["--reply", "sofia"], "1", "my secret idea", "make it shorter")
     database = b"".join(file.read_bytes() for file in tmp_path.iterdir() if file.is_file())
     for text in ("my secret idea", "make it shorter", "sign the contract", "Vendor contract"):

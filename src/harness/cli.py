@@ -591,9 +591,12 @@ def render_draft(draft: ReplyDraft) -> str:
         )
     if draft.cut:
         notes.append("The email is long: only its first part was read.")
-    if draft.open_questions:
-        notes.append("The email also asks this, and the draft may not answer it:")
-        notes += [f"  - {_line(question)}" for question in draft.open_questions]
+    if draft.missing:
+        parts = "; ".join(_line(part) for part in draft.missing)
+        notes.append(f"This part of your idea may be missing: {parts}")
+    if draft.questions:
+        notes.append("The email asks this. The draft answers only what you said:")
+        notes += [f"  - {_line(question)}" for question in draft.questions]
     return "\n".join([rule, draft.text, rule, *notes, *draft.warnings])
 
 

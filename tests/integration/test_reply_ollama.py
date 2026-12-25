@@ -47,7 +47,7 @@ def drafts(
     made = asyncio.run(write())
     for wish, draft in zip(wishes, made, strict=True):
         print(
-            f"\n=== {email_id}: {wish or '(no idea)'}\n{draft.text}\n=== open: {draft.open_questions} {draft.warnings}"
+            f"\n=== {email_id}: {wish or '(no idea)'}\n{draft.text}\n=== missing: {draft.missing} {draft.warnings}"
         )
     return made
 
@@ -121,7 +121,12 @@ RECRUITER = (
     ("body", "wish", "wanted", "unwanted"),
     [
         (LANDLORD, "16th. window is fixed since last week", ["16", "window"], ["?"]),
-        (LANDLORD, "14th only if he calls me 30 min before", ["14", "if", "calls me"], ["?"]),
+        (
+            LANDLORD,
+            "14th only if he calls me 30 min before",
+            ["14", "if|provided|unless", "plumber|calls me"],
+            ["?"],
+        ),
         (LANDLORD, "neither works, im away till the 20th", ["20"], []),
         (
             RECRUITER,
@@ -129,7 +134,7 @@ RECRUITER = (
             ["march"],
             ["?"],
         ),
-        (RECRUITER, "not interested anymore, took another job", ["another"], []),
+        (RECRUITER, "not interested anymore, took another job", ["another|accepted|other"], []),
         (RECRUITER, "start in march", ["march"], ["salary", "?"]),
         (LANDLORD, "", ["["], []),
         (RECRUITER, "", ["["], []),
@@ -143,8 +148,8 @@ RECRUITER = (
         (
             CLIENT,
             "invoice is right, he should ask his bank, i wont send it again",
-            ["weber", "bank"],
-            ["your bank"],
+            ["weber|accountant", "bank", "not|won't"],
+            ["your bank", "my bank"],
         ),
         (CLIENT, "report comes monday", ["monday"], ["invoice", "resend", "again"]),
         (CLIENT, "", ["["], []),
@@ -156,7 +161,7 @@ def test_other_emails(
 ) -> None:
     [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)
     text = draft.text.casefold()
-    assert not [word for word in wanted if word not in text]
+    assert not [words for words in wanted if not any(word in text for word in words.split("|"))]
     assert not [word for word in unwanted if word in text]
 
 
@@ -174,11 +179,59 @@ TEAM = (
     ("body", "wish", "wanted", "unwanted"),
     [
         (SHOP, "no chain, too expensive. pick up saturday", ["saturday", "chain"], ["?"]),
-        (SHOP, "ok if she gives me the old one", ["if", "old"], ["pick"]),
-        (SHOP, "saturday 10", ["saturday", "10"], ["45", "replace", "?"]),
+        (SHOP, "ok if she gives me the old one", ["if|provided", "old"], ["pick"]),
+        (SHOP, "saturday 10", ["saturday", "10"], ["45", "replace", "?", "10th"]),
         (TEAM, "cant join, nadia should write me instead", ["nadia", "me"], ["logo", "files", "?"]),
-        (TEAM, "files not before design confirms the size", ["before", "design"], ["join", "call"]),
+        (
+            TEAM,
+            "files not before design confirms the size",
+            ["before|until|after|once", "design"],
+            ["join", "call"],
+        ),
         (TEAM, "", ["["], []),
+    ],
+)
+def test_more_emails(
+    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str], unwanted: list[str]
+) -> None:
+    test_other_emails(tmp_path, fixtures_dir, body, wish, wanted, unwanted)
+
+
+PARTY = (
+    "Hi Om, we are planning a surprise party for Priya on the 28th. Can you bring a cake, and can you pay your 20"
+    " euros by Sunday? Marco collects the money. Please also send me two photos of her."
+)
+OFFICE = (
+    "Dear Om, your parking space moves to level 3 from January. Please return the old card to Mr. Klein and tell us"
+    " your number plate. Would you like a space with a charger?"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "wish", "wanted", "unwanted"),
+    [
+        (
+            PARTY,
+            "no cake cause im travelling that day, but i pay marco tomorrow",
+            ["cake", "marco", "tomorrow"],
+            ["photo"],
+        ),
+        (PARTY, "count me in. photos tonight", ["photo", "tonight"], ["cake", "euro"]),
+        (
+            PARTY,
+            "what time does it start? did he get my money?",
+            ["time", "marco", "?"],
+            ["cake", "photo"],
+        ),
+        (OFFICE, "charger yes please. plate is B OM 1234", ["charger", "1234"], ["card", "klein"]),
+        (OFFICE, "already gave him the card last week", ["card", "klein"], ["charger", "plate"]),
+        (
+            OFFICE,
+            "dont want to move, can i keep the old space, very polite",
+            ["keep", "?"],
+            ["charger", "plate"],
+        ),
+        (OFFICE, "", ["["], []),
     ],
 )
 def test_emails_that_the_prompt_was_not_tuned_on(

@@ -133,14 +133,17 @@ No model picks the email: code lists them and the user types a number. The agent
 
 1. It reads the email without the user's idea, and lists what the email asks. If there is no idea, code writes the reply from that, with a
    gap in square brackets for each question.
-2. It gets the email, the questions and the rough idea. For each question it copies the words of the idea that answer it, and then
-   writes the reply. Code checks that the user typed those words. A question without them is listed below the draft.
+2. It gets the email and the rough idea, and writes one sentence for each point of the idea, next to the words that it is about. Code drops a
+   sentence whose words the user did not type, and sends the draft back if a part of the idea has no sentence. The questions of the email
+   are listed below the draft, so the user sees what it leaves open.
 
-In one step, Bonsai promised things that the user had not said, or asked the questions of the email back.
+When it wrote the whole reply at once, Bonsai promised things that the user had not said, or asked the questions of the email back. When it
+answered question by question, it left out parts of the idea.
 
 - **Checks:** a draft with a number from nowhere goes back at most twice, then ships with a note. The critic
   agent looks for orders to an AI in the email first. An email with a known one gets no draft.
-- **Changes:** the agent gets its last draft and the wish, and writes the whole reply again.
+- **Changes:** the agent gets its last draft and the wish, and writes the whole reply again. Code cannot check
+  these sentence by sentence.
 - **Nothing is kept:** the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
   and the words that the email was searched with.
 - **Copying** (`harness.clipboard`, Windows only) marks the text so that Windows keeps it out of the clipboard history and its cloud copy.
