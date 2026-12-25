@@ -110,7 +110,7 @@ def ollama(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[StubOlla
 def the_tasks(tmp_path: Path) -> list[tuple[str, TaskStatus]]:
     database = Database(tmp_path / "harness.db")
     with database.transaction() as connection:
-        run_id: str = connection.execute("SELECT run_id FROM tasks").fetchone()[0]
+        run_id: str = connection.execute("SELECT run_id FROM tasks ORDER BY position").fetchone()[0]
     return [(task.agent, task.status) for task in TaskRepository(database).for_run(run_id)]
 
 
@@ -151,7 +151,7 @@ def test_no_email_text_reaches_the_planner_the_news_agent_or_a_news_request(
 
     database = Database(tmp_path / "harness.db")
     with database.transaction() as connection:
-        run_id: str = connection.execute("SELECT run_id FROM tasks").fetchone()[0]
+        run_id: str = connection.execute("SELECT run_id FROM tasks ORDER BY position").fetchone()[0]
     calls = [c for c in AuditRepository(database).tool_calls(run_id) if c.agent == "news"]
     assert [c.tool for c in calls] == ["list_headlines", "read_article"]
     assert calls[0].args == "{}"
