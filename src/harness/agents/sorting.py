@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta
+
 from harness.schemas import Confidence, Email, EmailCategory, ReportItem, SenderKind
 
 _NEEDS_ACTION = {EmailCategory.URGENT, EmailCategory.REPLY}
 MAX_DEADLINE_CHARS = 100
+_IN_DAYS = {"today": 0, "tonight": 0, "tomorrow": 1}
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 _BY_CONFIDENCE = [Confidence.LOW, Confidence.MEDIUM, Confidence.HIGH]
 
 
@@ -20,9 +24,11 @@ def misfit(item: ReportItem, email: Email) -> str | None:
     return None
 
 
-def corrected(item: ReportItem, email: Email) -> EmailCategory:
+def corrected(item: ReportItem, email: Email, now: datetime) -> EmailCategory:
     if not misfit(item, email):
-        return item.category
+        due = due_day(quoted_deadline(item, email) or "", email.received_at.astimezone(now.tzinfo))
+        soon = due in (now.date(), now.date() + timedelta(days=1))
+        return EmailCategory.URGENT if soon and item.category in _NEEDS_ACTION else item.category
     return EmailCategory.JUNK if email.kind is SenderKind.ADVERTISING else EmailCategory.FYI
 
 
@@ -32,6 +38,22 @@ def quoted_deadline(item: ReportItem, email: Email) -> str | None:
     if len(item.deadline or "") > MAX_DEADLINE_CHARS:  # a copied paragraph, not a deadline
         return None
     return item.deadline if words and words in _plain(f"{email.subject} {email.body}") else None
+
+
+def due_day(deadline: str, received: datetime) -> date | None:
+    """The day that a quoted deadline means, seen from the day the email came. None if the words name no
+    day, or could mean two. The model gets such dates wrong."""
+    words = _plain(deadline).split()
+    if "next" in words:
+        return None
+    day = received.date()
+    named = {day + timedelta(days=_IN_DAYS[word]) for word in words if word in _IN_DAYS}
+    named |= {
+        day + timedelta(days=(_WEEKDAYS.index(word) - day.weekday()) % 7)
+        for word in words
+        if word in _WEEKDAYS
+    }
+    return named.pop() if len(named) == 1 else None
 
 
 def _plain(text: str) -> str:
