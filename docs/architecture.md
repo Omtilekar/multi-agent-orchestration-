@@ -135,6 +135,28 @@ briefings are not saved.
   class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
+## Reply agent
+`harness --reply [name or topic]`, or `/reply` in a chat, drafts an answer to one email for the user to copy (`harness.agents.reply`).
+No model picks the email: code lists them and the user types a number. The agent has no tools and works in two steps:
+
+1. It reads the email without the user's idea, and lists what the email asks. If there is no idea, code writes the reply from that, with a
+   gap in square brackets for each question.
+2. It gets the email and the rough idea, and writes one sentence for each point of the idea, next to the words that it is about. Code drops a
+   sentence whose words the user did not type, and sends the draft back if a part of the idea has no sentence. The questions of the email
+   are listed below the draft, so the user sees what it leaves open.
+
+When it wrote the whole reply at once, Bonsai promised things that the user had not said, or asked the questions of the email back. When it
+answered question by question, it left out parts of the idea.
+
+- **Checks:** a draft with a number from nowhere goes back at most twice, then ships with a note. So does one that
+  makes "you" or "I" of a "he" or "she" in the idea (in English). Greeting and signature come from step 1. The critic
+  agent looks for orders to an AI in the email first. An email with a known one gets no draft.
+- **Changes:** the agent gets its last draft and the wish, and writes the whole reply again. Code cannot check
+  these sentence by sentence.
+- **Nothing is kept:** the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
+  and the words that the email was searched with.
+- **Copying** (`harness.clipboard`, Windows only) marks the text so that Windows keeps it out of the clipboard history and its cloud copy.
+
 ## Chat and memory
 `harness --chat` answers one question after the other (ADR 0011). Each question is a run of its own: `harness.memory` finds the earlier turns that it
 may refer to, the planner and the agents run as for a single question, and the answers are saved as one `ChatTurn`.

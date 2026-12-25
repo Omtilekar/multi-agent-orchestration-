@@ -3,8 +3,8 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 017 GitHub update, 018 Slack (M8)
-**Next task:** 016, not chosen yet (M6 and M7 are next on the roadmap)
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8)
+**Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
@@ -33,10 +33,15 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
   older chats found. Not yet tried with real mail.
+- `uv run harness --reply` (or `/reply` in the chat) drafts an answer to one email from a rough idea, for Om to copy
+  (`harness.agents.reply`). Not yet tried with real mail.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
+- A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
+- The list of emails to answer does not know which ones were already answered.
 - The planner and the chat cannot answer questions about GitHub yet.
 - In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.
 - The chat runs in the terminal. A chat page in the browser needs FastAPI, which Om has not approved yet.

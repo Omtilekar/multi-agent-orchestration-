@@ -100,7 +100,7 @@ class _Steps:
             return Event(route=_RETRY)
         if checked.report is None:
             critic.to_result(checked, tools, [], [])  # raises
-        doubtful, warnings = await critic.find_orders(run, tools)
+        doubtful, warnings = await critic.find_orders(run, tools.views(), tools.in_doubt)
         for number in doubtful:
             run.flag(CriticFlagKind.DOUBTFUL, critic.DOUBTFUL_NOTE, tools.shown[number].id)
         for warning in warnings:

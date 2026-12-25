@@ -135,7 +135,9 @@ async def _answer(run: Run, question: str, background: str) -> SlackResult:
         run.flag(CriticFlagKind.WITHHELD, WITHHELD_SUMMARY, tools.shown[number].id)
     if report is None:
         raise SlackOutputError(problems[0])
-    doubtful, warnings = await critic.find_orders(run, tools, _CHECK_INSTRUCTION)
+    doubtful, warnings = await critic.find_orders(
+        run, tools.views(), tools.in_doubt, _CHECK_INSTRUCTION
+    )
     for number in doubtful:
         run.flag(CriticFlagKind.DOUBTFUL, DOUBTFUL_NOTE, tools.shown[number].id)
     for warning in warnings:

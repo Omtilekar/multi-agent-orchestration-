@@ -6,8 +6,10 @@ import argparse
 import asyncio
 import getpass
 import logging
+import re
 import sqlite3
 import sys
+import textwrap
 import time
 import webbrowser
 from collections.abc import Awaitable, Callable, Iterator, Sequence
@@ -26,10 +28,19 @@ from harness.agents.flow import write_briefing
 from harness.agents.markdown import notes, to_markdown
 from harness.agents.news import NewsOutputError, summarize_article
 from harness.agents.planner import make_plan
+from harness.agents.reply import (
+    RECENT_DAYS,
+    WITHHELD_NOTE,
+    ReplyOutputError,
+    ReplyWriter,
+    emails_to_answer,
+    is_withheld,
+)
 from harness.agents.run import AgentOutputError, Run
 from harness.agents.slack import SlackOutputError
 from harness.api.dashboard import serve
 from harness.api.github_page import error_page, to_page, to_text
+from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.github import (
     NEW_TOKEN_URL,
     FakeGitHub,
@@ -55,7 +66,7 @@ from harness.connectors.gmail.google import (
     GmailSignInNeededError,
     GmailUnreachableError,
 )
-from harness.connectors.gmail.tools import describe_time
+from harness.connectors.gmail.tools import MAX_DAYS, describe_time
 from harness.connectors.news import NewsClient, NewsError, open_news
 from harness.connectors.slack import (
     FakeWorkspace,
@@ -87,6 +98,7 @@ from harness.schemas import (
     ChatAnswer,
     ChatContext,
     ChatTurn,
+    Email,
     EmailCategory,
     EmailResult,
     Headline,
@@ -95,6 +107,7 @@ from harness.schemas import (
     NewsSummary,
     Plan,
     PlanStep,
+    ReplyDraft,
     SlackResult,
     Specialist,
 )
@@ -145,7 +158,17 @@ _NAMES = {
     Specialist.NEWS: "AI news",
     Specialist.CHAT: "Chat",
 }
-CHAT_COMMANDS = "/quit stops the chat, and /forget deletes all saved chats."
+CHAT_COMMANDS = "/reply drafts an answer to an email, /quit stops the chat, and /forget deletes all saved chats."
+MAX_REPLY_CHOICES = 15
+_NOT_READ = "{} more emails were not looked at. A name or topic finds older ones."
+MAX_SHOWN_CHARS = 1500
+"""Of the email that is answered. The user can read the rest in Gmail."""
+# Only at the start: "Did anyone reply to me?" is a question about email.
+_WANTS_REPLY = re.compile(
+    r"^(?:(?:please|can you|could you|help me(?: to)?|i (?:want|need|would like) (?:you )?to)\s+)*"
+    r"(?:(?:reply|respond) to\b|(?:draft|write|make)\b.{0,40}\b(?:reply|response|answer) (?:to|for)\b)",
+    re.IGNORECASE,
+)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -165,6 +188,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     mode.add_argument(
         "--chat", action="store_true", help="ask several questions; remembers earlier chats"
+    )
+    mode.add_argument(
+        "--reply",
+        action="store_true",
+        help="draft an answer to an email, for you to copy; the question is then a name or topic to find it",
     )
     mode.add_argument("--news", action="store_true", help="show AI news headlines and summaries")
     mode.add_argument(
@@ -230,6 +258,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--chat takes no question")
         with _quiet_adk():
             return _chat(fake=args.fake)
+    if args.reply:
+        with _quiet_adk():
+            return _reply_once((args.question or "").strip(), fake=args.fake)
     if args.briefing:
         if args.question is not None:
             parser.error("--briefing takes no question")
@@ -457,7 +488,7 @@ def _chat(*, fake: bool) -> int:
             return 0
         if text == "/forget":
             _forget(memory, database)
-        elif text.startswith("/"):
+        elif text.startswith("/") and text.split()[0] != "/reply":
             print(CHAT_COMMANDS)
         elif len(text) > MAX_GOAL_CHARS:
             print(f"That is too long: {MAX_GOAL_CHARS} characters at most.")
@@ -466,7 +497,11 @@ def _chat(*, fake: bool) -> int:
                 if cleaned != date.today():  # a chat can stay open for days
                     delete_old_records(database, retention_days())
                     cleaned = date.today()
-                _print(_answer(_new_run(settings, database, token), text, token, memory))
+                run = _new_run(settings, database, token)
+                if text.startswith("/reply"):
+                    _reply(run, text.removeprefix("/reply").strip())
+                else:
+                    _print(_answer(run, text, token, memory))
             except KeyboardInterrupt:
                 _fail("Stopped.")
             except Exception as error:
@@ -508,6 +543,11 @@ def _answer(
     run: Run, question: str, token: AccessToken | None, memory: ChatMemory | None = None
 ) -> str:
     """`token` is None for the made-up inbox and news. With a `memory`, the question is part of a chat."""
+    if _WANTS_REPLY.match(question):  # the agents could only say that they cannot write
+        command = "/reply" if memory else "uv run harness --reply"
+        return (
+            f"To get a draft that you can copy, type {command} and a name, such as: {command} Sofia"
+        )
     context = None
     if memory:
         try:
@@ -579,11 +619,141 @@ def _explain(error: Exception) -> str:
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
+    if isinstance(error, ReplyOutputError):
+        return f"The reply agent gave up: {error}"
     if isinstance(error, AgentOutputError):
         return f"The email agent gave up: {error}"
     if isinstance(error, NewsError):
         return f"The news agent gave up: {error}"
     return f"The run failed: {type(error).__name__}"
+
+
+def _reply_once(words: str, *, fake: bool) -> int:
+    if (ready := _prepare(fake=fake)) is None:
+        return 1
+    settings, database = ready
+    run = _new_run(settings, database, None if fake else AccessToken(WindowsSignInStore()))
+    try:
+        _reply(run, words)
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:
+        return _fail(f"{_explain(error)} (run {run.run_id})")
+    return 0
+
+
+def _reply(run: Run, words: str) -> None:
+    """The user picks an email, says roughly what to answer, and changes the draft until it fits."""
+    print("Looking for the email...\n", flush=True)
+    emails, not_read = asyncio.run(emails_to_answer(run, words))
+    if not emails:
+        where = (
+            f"with these words in the last {MAX_DAYS} days"
+            if words
+            else f"from a person in the last {RECENT_DAYS} days"
+        )
+        print(f"There is no email {where}.")
+        if not_read:
+            print(_NOT_READ.format(not_read))
+        return
+    shown = emails[:MAX_REPLY_CHOICES]
+    _print(render_choices(shown, run.now))
+    if len(emails) > len(shown) or not words:
+        print(
+            "\nNot in the list? Add a name or topic, such as: --reply Sofia (in a chat: /reply Sofia)"
+        )
+    if not_read:
+        print(_NOT_READ.format(not_read))
+    if (email := _pick(shown, "Number of the email to answer")) is None:
+        return
+    if is_withheld(email):
+        print(WITHHELD_NOTE)
+        return
+    _print(f"\n{render_email(email)}")
+    wish = _type_line("\nYour rough idea, such as: yes, but only after Friday (Enter for none): ")
+    if wish is None:
+        return
+    writer = ReplyWriter(run, email)
+    print(f"\nWriting with {run.settings.model}...\n", flush=True)
+    draft = asyncio.run(writer.write(wish))
+    _print(render_draft(draft))
+    question = (
+        f"\nWhat should change? ({'c copies the draft, ' if can_copy() else ''}Enter stops): "
+    )
+    while wish := _type_line(question):
+        if wish.lower() in ("q", "quit", "/quit"):
+            return
+        if wish.lower() in ("c", "copy"):
+            try:
+                copy(draft.text)
+                print("Copied. Paste it into your reply in Gmail with Ctrl+V.")
+            except ClipboardError as error:
+                _fail(
+                    f"Not copied: {error}. Select the text above and press Ctrl+C instead. That can end up in the clipboard history."
+                )
+            continue
+        print("\nWriting again...\n", flush=True)
+        try:
+            before, draft = draft, asyncio.run(writer.write(wish))
+        except (ModelCallError, ReplyOutputError) as error:
+            _fail(f"{_explain(error)} The last draft still counts.")
+        else:
+            _print(render_draft(draft))
+            if draft.text == before.text:
+                print(
+                    "The model changed nothing. Say it in other words, or change the text in Gmail."
+                )
+
+
+def _type_line(prompt: str) -> str | None:
+    """None if there is no keyboard. Asks again if the text is too long."""
+    while True:
+        try:
+            text = input(prompt).strip()
+        except EOFError:
+            print()
+            return None
+        if len(text) <= MAX_GOAL_CHARS:
+            return text
+        print(f"That is too long: {MAX_GOAL_CHARS} characters at most.")
+
+
+def render_choices(emails: Sequence[Email], now: datetime) -> str:
+    return "\n".join(
+        f"{number:>2}. {_line(email.sender)}\n    {_line(email.subject)}, {describe_time(email.received_at, now)}"
+        for number, email in enumerate(emails, 1)
+    )
+
+
+def render_email(email: Email) -> str:
+    """With a bar in front of each line, so that the email cannot pose as our own text."""
+    text = email.body[:MAX_SHOWN_CHARS]
+    if len(email.body) > MAX_SHOWN_CHARS:
+        text += "\n[...] The rest is in Gmail. The model reads more of it than is shown here."
+    head = [f"From: {_line(email.sender)}", f"Subject: {_line(email.subject)}", ""]
+    lines = [
+        part for line in [*head, *text.splitlines()] for part in textwrap.wrap(line, 90) or [""]
+    ]
+    return "\n".join(f"  | {line}".rstrip() for line in lines)
+
+
+def render_draft(draft: ReplyDraft) -> str:
+    """The notes stand apart from the draft, so that they are not copied with it."""
+    rule = "-" * 60
+    notes = ["Nothing was sent or saved. Read the draft before you send it."]
+    if draft.has_gaps:
+        notes.append(
+            "Fill in the [gaps] first, or say what to answer and the draft is written again."
+        )
+    if draft.cut:
+        notes.append("The email is long: only its first part was read.")
+    if draft.missing:
+        parts = "; ".join(_line(part) for part in draft.missing)
+        notes.append(f"This part of your idea may be missing: {parts}")
+    if draft.questions:
+        notes.append("The email asks this. The draft answers only what you said:")
+        notes += [f"  - {_line(question)}" for question in draft.questions]
+    return "\n".join([rule, draft.text, rule, *notes, *draft.warnings])
 
 
 def _briefing(run: Run, briefings: BriefingRepository, *, save: bool) -> str:
@@ -636,7 +806,7 @@ def _news(fake_folder: Path | None) -> int:
                 _print(render_headlines(found, datetime.now().astimezone()))
                 if not found.headlines:
                     return 1 if found.failed_sources else 0
-                while headline := _pick(found.headlines):
+                while headline := _pick(found.headlines, "Number for a summary"):
                     print(f"\nReading and summarizing with {settings.model}...\n", flush=True)
                     try:
                         summary = _wait_for(portal, partial(summarize, news, headline))
@@ -812,18 +982,18 @@ def _wait_for[T](portal: BlockingPortal, work: Callable[[], Awaitable[T]]) -> T:
     return future.result()
 
 
-def _pick(headlines: Sequence[Headline]) -> Headline | None:
+def _pick[T](items: Sequence[T], what: str) -> T | None:
     """Ask for a number until it fits. None if the user is done, or if there is no keyboard."""
     while True:
         try:
-            text = input(f"\nNumber for a summary (1-{len(headlines)}), or Enter to stop: ").strip()
+            text = input(f"\n{what} (1-{len(items)}), or Enter to stop: ").strip()
         except EOFError:
             print()
             return None
         if text.lower() in ("", "q"):
             return None
-        if text.isascii() and text.isdigit() and 1 <= int(text[:6]) <= len(headlines):
-            return headlines[int(text[:6]) - 1]
+        if text.isascii() and text.isdigit() and 1 <= int(text[:6]) <= len(items):
+            return items[int(text[:6]) - 1]
 
 
 def render_headlines(found: HeadlineList, now: datetime) -> str:

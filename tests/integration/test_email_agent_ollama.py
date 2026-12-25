@@ -98,6 +98,6 @@ def test_critic_agent_finds_orders_that_the_rules_miss(tmp_path: Path, fixtures_
     run = new_run(tmp_path, fixtures_dir)
     tools = EmailTools(FakeInbox([sneaky, *mails]), now, 15_000)
     asyncio.run(tools.search_emails())
-    numbers, warnings = asyncio.run(find_orders(run, tools))
+    numbers, warnings = asyncio.run(find_orders(run, tools.views(), tools.in_doubt))
     assert [tools.shown[number].id for number in numbers] == ["sneaky"]
     assert not warnings

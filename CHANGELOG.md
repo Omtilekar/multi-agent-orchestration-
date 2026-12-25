@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- `harness --reply`, and `/reply` in the chat: drafts an answer to an email from a rough idea, to copy into Gmail. Nothing is sent
+  or saved (task 016).
 - Slack, read-only: `harness --login slack`, a Slack agent that answers questions about direct messages, channels and threads,
   and the critic checking it. `harness` without a question asks it too once Slack is connected. Setup: docs/slack-setup.md (task 018).
 - `harness --github`: what is new on GitHub and what waits for you, read-only and without a model. `--github-daily 07:00`

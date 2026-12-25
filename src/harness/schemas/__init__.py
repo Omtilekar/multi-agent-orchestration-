@@ -57,6 +57,13 @@ from harness.schemas.plan import (
     Topic,
     TopicWithSlack,
 )
+from harness.schemas.reply import (
+    ChangeReport,
+    OutlineReport,
+    ReplyDraft,
+    ReplyReport,
+    ReplySentence,
+)
 from harness.schemas.slack import (
     ConversationKind,
     ConversationView,
@@ -81,6 +88,7 @@ __all__ = [
     "BriefingDraft",
     "CallEntry",
     "CallKind",
+    "ChangeReport",
     "ChatAnswer",
     "ChatContext",
     "ChatReport",
@@ -116,11 +124,15 @@ __all__ = [
     "NewsChoice",
     "NewsReport",
     "NewsSummary",
+    "OutlineReport",
     "Plan",
     "PlanPart",
     "PlanReport",
     "PlanReportWithSlack",
     "PlanStep",
+    "ReplyDraft",
+    "ReplyReport",
+    "ReplySentence",
     "ReportItem",
     "RunStatus",
     "RunSummary",
