@@ -140,7 +140,8 @@ No model picks the email: code lists them and the user types a number. The agent
 When it wrote the whole reply at once, Bonsai promised things that the user had not said, or asked the questions of the email back. When it
 answered question by question, it left out parts of the idea.
 
-- **Checks:** a draft with a number from nowhere goes back at most twice, then ships with a note. The critic
+- **Checks:** a draft with a number from nowhere goes back at most twice, then ships with a note. So does one that
+  makes "you" or "I" of a "he" or "she" in the idea (in English). Greeting and signature come from step 1. The critic
   agent looks for orders to an AI in the email first. An email with a known one gets no draft.
 - **Changes:** the agent gets its last draft and the wish, and writes the whole reply again. Code cannot check
   these sentence by sentence.

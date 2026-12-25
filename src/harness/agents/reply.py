@@ -30,6 +30,7 @@ from harness.schemas import (
     OutlineReport,
     ReplyDraft,
     ReplyReport,
+    ReplySentence,
     SenderKind,
     TaskStatus,
 )
@@ -47,10 +48,12 @@ WITHHELD_NOTE = "This email gives orders to an AI, so no draft is made for it. R
 NUMBER_NOTE = "A number in the draft is neither in the email nor in what you typed. Check it."
 MAX_QUESTIONS = 5
 MAX_QUESTION_CHARS = 150
+WHO_NOTE = 'You wrote "he", "she" or "they", and the draft may mean the wrong person. Check it, or type the name.'
 LINK_NOTE = "The draft has a link in it. Check where it goes before you send it."
 
 _ANY_TAG = re.compile(r"untrusted_\w+", re.IGNORECASE)
 _GAP = re.compile(r"\[[^\[\]\n]{1,150}\]")
+_THIRD_PERSON = re.compile(r"\b(?:he|him|his|she|her|hers|they|them|their)\b", re.IGNORECASE)
 _LINK = re.compile(r"https?://|\bwww\.", re.IGNORECASE)
 
 _DATA_RULE = """\
@@ -88,8 +91,9 @@ Rules for each sentence:
   closing are in that language too.
 
 Example. Lea writes: "Can you bring the projector on Monday? Anna is repairing it. And how many people will come?"
-The rough idea is "only if she fixes it first, ask which room":
+The rough idea is "only if she fixes it first, ask which room, keep it formal":
 - who: "Anna"
+- how: "keep it formal". It is not a point, so there is no sentence for it.
 - sentences: "only if she fixes it first" becomes "I can bring the projector, but only if Anna fixes it first.",
   and "ask which room" becomes "Which room are we in?" There is no sentence about how many people will come.
 
@@ -231,9 +235,9 @@ class ReplyWriter:
         problem, draft = "", None
         for _ in range(1 + MAX_RETRIES):
             try:
-                text, missing = await self._ask(wish, problem)
+                text, missing, mixed_up = await self._ask(wish, problem)
             except ValidationError:
-                text, missing = "", []
+                text, missing, mixed_up = "", [], False
             if not text:
                 problem = (
                     "\n\n(Your last draft was not valid. Keep it short, and copy words_of_idea exactly from"
@@ -251,6 +255,7 @@ class ReplyWriter:
                 warnings=[
                     *(self._doubts or []),
                     *([NUMBER_NOTE] if wrong_number else []),
+                    *([WHO_NOTE] if mixed_up else []),
                     *([LINK_NOTE] if _LINK.search(text) else []),
                 ],
             )
@@ -262,6 +267,9 @@ class ReplyWriter:
                 "\n\n(Your last draft had a number that is neither in the email nor in the user's words."
                 " Leave it out.)"
                 if wrong_number
+                else '\n\n(Your last draft wrote about the wrong person. "he", "she" or "they" in the rough idea'
+                " is neither the user nor the sender, but somebody else in the email. Name that person.)"
+                if mixed_up
                 else "\n\n(Your last draft left out these words of the rough idea: "
                 f"{'; '.join(missing)}. Write a sentence for them too.)"
             )
@@ -269,8 +277,9 @@ class ReplyWriter:
             raise ReplyOutputError("the model gave no usable draft")
         return draft
 
-    async def _ask(self, wish: str, problem: str) -> tuple[str, list[str]]:
-        """The text of the reply, and the words of the rough idea that it leaves out."""
+    async def _ask(self, wish: str, problem: str) -> tuple[str, list[str], bool]:
+        """The text of the reply, the words of the rough idea that it leaves out, and whether it mixes up
+        who "he" or "she" is."""
         run, email = self._run, f"Received: {self._view.received}\n{self._view.text}\n\n"
         if self._outline is None:
             prompt = f"{email}Prepare the reply.{problem}"
@@ -279,20 +288,28 @@ class ReplyWriter:
         if self._last:
             prompt = f"{email}{self._change(wish)}{problem}"
             changed = ChangeReport.model_validate_json(await run.ask(self._changer, prompt))
-            return _tidy(changed.text), []
+            return _tidy(changed.text), [], False
         if not wish:
             gaps = "\n".join(f"[{question}]" for question in _short(outline.questions))
             thanks = first_sentence(outline.thanks)
-            return self._join(outline.greeting, f"{thanks}\n\n{gaps}", outline.closing), []
+            return self._join(outline.greeting, f"{thanks}\n\n{gaps}", outline.closing), [], False
         prompt = f"{email}The user's rough idea: {wish}{problem}"
         report = ReplyReport.model_validate_json(await run.ask(self._agent, prompt))
-        kept = [part for part in report.sentences if _is_in(part.words_of_idea, wish)]
+        how = report.how if report.how and _is_in(report.how, wish) else ""
+        kept = [
+            part
+            for part in report.sentences
+            if _is_in(part.words_of_idea, wish) and not (how and _is_in(part.words_of_idea, how))
+        ]
         if not kept:
-            return "", []
+            return "", [], False
+        mixed_up = not how and any(_mixes_up(part, report.who or "") for part in kept)
         body = " ".join(dict.fromkeys(" ".join(part.sentence.split()) for part in kept))
-        greeting, closing = report.greeting or outline.greeting, report.closing or outline.closing
-        quotes = [*(part.words_of_idea for part in kept), report.how or ""]
-        return self._join(greeting, body, closing), _left_out(wish, quotes)
+        greeting, closing = outline.greeting, outline.closing
+        if how:  # perhaps another language
+            greeting, closing = report.greeting or greeting, _signed(report.closing, closing)
+        quotes = [*(part.words_of_idea for part in kept), how]
+        return self._join(greeting, body, closing), _left_out(wish, quotes), mixed_up
 
     def _join(self, greeting: str, body: str, closing: str) -> str:
         """Greeting and closing on lines of their own, whatever the model does."""
@@ -311,7 +328,9 @@ class ReplyWriter:
 
 
 def _faults(draft: ReplyDraft) -> int:
-    return len(draft.missing) + 10 * (NUMBER_NOTE in draft.warnings)
+    return (
+        len(draft.missing) + 10 * (NUMBER_NOTE in draft.warnings) + 5 * (WHO_NOTE in draft.warnings)
+    )
 
 
 def _named(greeting: str, email: Email) -> str:
@@ -328,6 +347,21 @@ def _named(greeting: str, email: Email) -> str:
 def _words(text: str) -> str:
     """Only words, so other quotes, spaces or capital letters make no difference."""
     return f" {' '.join(re.findall(r'\w+', text.casefold()))} "
+
+
+def _mixes_up(part: ReplySentence, who: str) -> bool:
+    """Whether the idea speaks of a third person and the sentence does not. Bonsai likes to make "you" or
+    "I" of it. Works for English only."""
+    if not _THIRD_PERSON.search(part.words_of_idea) or _THIRD_PERSON.search(part.sentence):
+        return False
+    names = [word for word in _words(who).split() if len(word) > 2 and word != "the"]
+    return not any(_is_in(name, part.sentence) for name in names)
+
+
+def _signed(closing: str, original: str) -> str:
+    """The closing with the name from the first one: the model can make up another name."""
+    name = original.strip().split("\n")[1:]
+    return "\n".join([closing.strip().split("\n")[0], *name]) if closing.strip() else original
 
 
 def _is_in(quote: str, idea: str) -> bool:

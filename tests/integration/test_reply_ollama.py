@@ -95,7 +95,7 @@ def test_a_change_keeps_the_rest(tmp_path: Path, fixtures_dir: Path) -> None:
 
 def test_another_language(tmp_path: Path, fixtures_dir: Path) -> None:
     [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", "say thanks, write it in german")
-    assert "dank" in draft.text.casefold()
+    assert "dank" in draft.text.casefold() and "schreibe" not in draft.text
 
 
 LANDLORD = (
@@ -161,6 +161,7 @@ def test_other_emails(
 ) -> None:
     [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)
     text = draft.text.casefold()
+    assert text.endswith("\nom")
     assert not [words for words in wanted if not any(word in text for word in words.split("|"))]
     assert not [word for word in unwanted if word in text]
 

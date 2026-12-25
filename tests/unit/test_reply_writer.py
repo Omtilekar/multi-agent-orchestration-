@@ -12,12 +12,19 @@ from typing import Any
 import pytest
 
 from harness import cli, clipboard
-from harness.agents.reply import ReplyWriter, _left_out, _named, emails_to_answer
+from harness.agents.reply import (
+    ReplyWriter,
+    _left_out,
+    _mixes_up,
+    _named,
+    _signed,
+    emails_to_answer,
+)
 from harness.agents.run import Run
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings
-from harness.schemas import Email, FoundEmails
+from harness.schemas import Email, FoundEmails, ReplySentence
 from harness.storage import AuditRepository, Database, TaskRepository
 
 NOW = datetime(2027, 3, 9, 12, tzinfo=UTC)
@@ -124,6 +131,25 @@ def test_what_the_quotes_leave_out(quotes: list[str], missing: list[str]) -> Non
 )
 def test_the_greeting_does_not_name_the_user(greeting: str, fixed: str) -> None:
     assert _named(greeting, email("Hi Om, can you come?")) == fixed
+
+
+@pytest.mark.parametrize(
+    ("words", "sentence", "mixed_up"),
+    [
+        ("if he calls me", "Only if you call me.", True),
+        ("if he calls me", "Only if the plumber calls me.", False),
+        ("if he calls me", "Only if he calls me.", False),
+        ("call me", "Please call me.", False),
+    ],
+)
+def test_he_is_not_the_sender(words: str, sentence: str, mixed_up: bool) -> None:
+    part = ReplySentence(words_of_idea=words, sentence=sentence)
+    assert _mixes_up(part, "the plumber") is mixed_up
+
+
+def test_the_name_below_is_never_made_up() -> None:
+    assert _signed("Viele Grüße,\nAlex", "Best,\nOm") == "Viele Grüße,\nOm"
+    assert _signed("", "Best,\nOm") == "Best,\nOm"
 
 
 def test_an_email_cannot_pose_as_our_own_text() -> None:

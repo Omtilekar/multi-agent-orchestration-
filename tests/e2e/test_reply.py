@@ -14,7 +14,7 @@ import pytest
 
 from harness import cli
 from harness.agents.critic import DOUBTFUL_NOTE
-from harness.agents.reply import LINK_NOTE, NUMBER_NOTE, WITHHELD_NOTE
+from harness.agents.reply import LINK_NOTE, NUMBER_NOTE, WHO_NOTE, WITHHELD_NOTE
 from harness.schemas import TaskStatus
 
 BODY = "I will sign the contract on Thursday."
@@ -162,6 +162,26 @@ def test_a_part_of_the_idea_that_is_left_out(ollama: StubOllama, harness: Any) -
     ollama.drafts = [draft(BODY)]
     out = harness(["--reply", "sofia"], "1", "yes and ask for the pdf")
     assert "may be missing: and ask for the pdf" in out
+
+
+def test_words_about_the_writing_are_no_sentence(ollama: StubOllama, harness: Any) -> None:
+    report = json.loads(draft("Danke.", "say thanks"))
+    report |= {"how": "in german", "greeting": "Hallo Sofia,", "closing": "Viele Grüße,\nAlex"}
+    report["sentences"].append({"words_of_idea": "in german", "sentence": "Auf Deutsch."})
+    ollama.drafts = [json.dumps(report)]
+    out = harness(["--reply", "sofia"], "1", "say thanks in german")
+    assert "Hallo Sofia,\n\nDanke.\n\nViele Grüße,\nOm\n---" in out
+
+
+def test_a_mixed_up_person_is_sent_back(ollama: StubOllama, harness: Any) -> None:
+    wrong, right = (
+        draft("Only if you call me.", "if he calls"),
+        draft("If he calls.", "if he calls"),
+    )
+    ollama.drafts = [wrong, right]
+    assert "Only if you call me." not in harness(["--reply", "sofia"], "1", "if he calls")
+    ollama.drafts = [wrong]
+    assert WHO_NOTE in harness(["--reply", "sofia"], "1", "if he calls")
 
 
 def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:
