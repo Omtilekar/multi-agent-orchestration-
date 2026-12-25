@@ -4,7 +4,7 @@
 
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
-model. Gmail itself receives the search words of each search. The news sites receive plain requests for their public
+model. Gmail itself receives the search words of each search. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
 feeds and for the articles the user opens, or that fit the user's question, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
 
 ## Permissions (V1)
@@ -12,6 +12,7 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | --- | --- | --- | --- |
 | Gmail | `gmail.readonly` | read | none needed (read-only) |
 | Slack (M8) | channel/DM history, users (read) | read | none needed (read-only) |
+| GitHub | fine-grained token: actions, issues, pull requests (read) | read | none needed (read-only) |
 | AI news | public websites | read | none needed (read-only) |
 | Any write action | n/a | write | not available in V1 |
 
@@ -28,6 +29,10 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline. Which article is opened can depend on the user's question, so a site could guess the topic of interest |
 | Terminal codes in an email | Control characters are removed before printing, also for news |
 | OAuth token theft | Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
+| GitHub token theft | The token is only in Windows Credential Manager, and only GitHub's API gets it. Tokens that start with anything but `github_pat_` are refused. The harness cannot check the permissions of a token, so the user must keep the form as it opens |
+| A write to GitHub | The code has no GitHub request but GET, and the form for the token asks only for read permissions |
+| A title on GitHub that gives orders or poses as part of the update | No model reads it. In the terminal it stays on one line; on the page it is escaped, there are no scripts, and links lead only to github.com |
+| The daily start | A task in the Windows Task Scheduler, with the rights of the user. It runs one fixed command, and exists only after `--github-daily` |
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
 | Text hidden in an HTML email | Parts hidden with common inline styles are left out. Other tricks still reach the model, such as white text, or a plain-text version that says something else than the HTML the user sees |
 | Another device, user or website opening the dashboard | It listens on a random `127.x.x.x` address, which only this PC can reach, asks for a key that is new at every start, and refuses other host names. The address is random because browsers send cookies to every port of an address, so another local program could get the key on `127.0.0.1`. Programs that run as the same Windows user can still find the key |
@@ -49,6 +54,9 @@ request, up to 1000 characters) are stored as text. So are briefings: summaries,
 the text of an email. So are chats: your questions, the answers with senders, subjects and summaries, and a vector of each, from which parts of the text could be guessed. `/forget` in the chat deletes them, but not the questions in the list of tasks and the search words in the audit log. An open chat deletes old rows once a day. An answer that repeats an older one counts from its own day. Critic flags hold only email IDs and our own words. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than
 `HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
 nothing is deleted. Backups and the drive itself can still hold older copies.
+`github-update.html` in the same folder is the last GitHub page, with titles from private repositories. The next one replaces it,
+`--github-logout` deletes it, and so does a start of the harness once it is older than `HARNESS_RETENTION_DAYS`. The database holds no titles from GitHub.
+
 A result hash is not anonymous: a short result can be guessed from it.
 
 Keep `HARNESS_DATA_DIR` at `data/`. The Claude Code deny rules and hook do not cover another folder, and a

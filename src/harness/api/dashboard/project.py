@@ -146,7 +146,7 @@ ROADMAP = (
     ("M1", "Email agent and briefing", "In progress"),
     ("M2", "Planner", "Done"),
     ("M3", "Critic", "Done"),
-    ("M4", "Chat and memory", "In progress"),
+    ("M4", "Chat and memory", "Done"),
     ("M5", "Dashboard", "Done"),
     ("M6", "More MCP connectors", "In progress"),
     ("M7", "Desktop app", "Planned"),

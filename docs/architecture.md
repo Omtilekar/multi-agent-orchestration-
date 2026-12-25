@@ -26,8 +26,8 @@ flowchart LR
     GM -. OAuth over HTTPS .- G((Google))
 ```
 
-Only two kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
-and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
+Only three kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+the GitHub API calls of `harness --github`, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it.
 
 ## Modules
@@ -151,6 +151,14 @@ makes a `NewsSummary` from that one article, as one task. Code calls the tools o
 ([connectors.md](connectors.md)); the agent itself has none, because the article is untrusted. An article that is longer
 than the context is cut, and the summary says so.
 
+## GitHub update
+`harness --github` prints what is new and what waits for the user, `--github-page` shows it as a page in the browser (ADR 0013). No
+model takes part. `harness.core.github_update` records it as one task. `harness.api.github_page` writes the text and the page.
+
+- **Period:** since the last `--github-page` that worked, at least a day and at most a week.
+- **Every day:** `harness.core.daily` makes a task in the Windows Task Scheduler that starts `--github-page` without a terminal. If the
+  PC was off or asleep, Windows starts it later. The harness waits up to about 4 minutes for the internet. If it fails, the page says why.
+
 ## Dashboard
 `/` is an overview for people who do not know the project: the architecture, counts of the last seven days, how it was built. It
 holds no stored text. `project.py` has its words and numbers, `pictures.py` draws them as SVG, and a test compares the roadmap and
@@ -200,3 +208,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0009 The planner returns a plan, and code runs it](decisions/0009-planner-returns-a-plan.md)
 - [0010 The dashboard is plain HTML from the standard library](decisions/0010-dashboard-without-scripts-or-framework.md)
 - [0011 The chat remembers whole answers](decisions/0011-chat-memory-of-whole-answers.md)
+- [0013 The GitHub update is made by code](decisions/0013-github-update-by-code.md)
