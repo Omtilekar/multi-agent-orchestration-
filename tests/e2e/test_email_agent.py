@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from harness import cli
-from harness.agents.critic import MAX_RETRIES, WITHHELD_SUMMARY
+from harness.agents.critic import MAX_RETRIES, ONLY_WITHHELD, WITHHELD_SUMMARY
 from harness.agents.email import MAX_OUTPUT_TOKENS
 from harness.agents.flow import answer_question, write_briefing
 from harness.agents.markdown import to_markdown
@@ -494,6 +494,16 @@ def test_an_email_that_gives_orders_to_an_ai_never_reaches_a_model(
     prompts = json.dumps([*ollama.requests, *ollama.critic_requests])
     assert "archive@partner.example" not in prompts
     assert "Pilot report" not in prompts
+
+
+def test_an_answer_does_not_deny_a_withheld_email(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    nothing = call("set_model_response", **report(answer="Kai has not sent you any emails."))
+    ollama.replies = [call("search_emails", words="Kai"), SEARCH, nothing]
+    result = ask()
+    assert result.answer == ONLY_WITHHELD
+    assert [item.email_id for item in result.items] == ["fake-injection"]
 
 
 def test_the_critic_agent_reads_each_shown_email_and_can_doubt_one(

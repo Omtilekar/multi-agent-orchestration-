@@ -77,7 +77,8 @@ searches with `search_emails`. For a briefing, code does the search and the agen
 
 - **Code does the exact parts.** The tool says "yesterday" or "3 days ago" next to each email and numbers the
   emails. The model answers with numbers, and code fills in the IDs, senders and dates. Deadlines are
-  quoted from the email, not worked out, and dropped if the email does not have those words.
+  quoted from the email and dropped if the email does not have those words. If they name today, tomorrow or a
+  weekday, code works out the day, and what is due by tomorrow becomes `urgent`.
 - **Who sent it.** Code marks each email as `person`, `automated`, `bulk` or `advertising`, from its headers and Gmail's
   promotions label. `harness.agents.sorting` uses that: advertising is never `urgent` or `reply`, and bulk mail only
   if it quotes a deadline.
@@ -102,7 +103,8 @@ searches with `search_emails`. For a briefing, code does the search and the agen
    answer comes with a warning.
 
 ## Synthesizer and briefing
-`harness.agents.synthesizer` writes only the opening sentences of a briefing, from the checked summaries. If it uses a
+`harness.agents.synthesizer` writes only the opening sentence of a briefing, from the checked summaries of what is urgent,
+or of the rest if nothing is. If it uses a
 number that is not in them, it gets two more tries, and then the briefing goes without. `harness.agents.markdown` writes
 the rest: order, senders, dates, deadlines, notes on what was not read, and the emails from people and programs that the
 email agent read but did not list.

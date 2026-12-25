@@ -32,7 +32,7 @@ call, and what the critic flagged. It works on this PC only, and everything of t
 
 ## Completion report
 - **Changed:** the files listed above. No new packages (ADR 0010).
-- **Tested:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` and `uv run pytest` (541 passed, 1 skipped on
+- **Tested:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` and `uv run pytest` (555 passed, 1 skipped on
   Linux). Also opened in Chromium with 60 made-up runs: search, Back, Reload, dark mode, and no request to another address.
 - **Reviewed:** code-reviewer and security-auditor. Fixed from the reviews: another local program could have received the key
   through the browser's cookies, an odd cookie of another program locked the user out, many open pages could make a running

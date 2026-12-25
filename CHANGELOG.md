@@ -46,6 +46,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
 ### Fixed
+- What is due today or tomorrow is always `urgent`, and an answer no longer denies an email that was withheld (tasks 008, 010).
 - Adverts and other bulk mail are no longer marked `urgent` or `reply`, deadlines must be in the email, and confidence
   is no longer `high` when mail was left out (task 008).
 - A Gmail search without matches no longer fails if Google sends an empty answer (task 007).
