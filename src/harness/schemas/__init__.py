@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from harness.schemas.briefing import Briefing, BriefingDraft, CriticReport
 from harness.schemas.email import (
     Confidence,
     Email,
@@ -22,7 +23,10 @@ from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
 __all__ = [
     "MAX_GOAL_CHARS",
+    "Briefing",
+    "BriefingDraft",
     "Confidence",
+    "CriticReport",
     "Email",
     "EmailCategory",
     "EmailItem",

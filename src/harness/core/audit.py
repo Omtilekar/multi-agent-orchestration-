@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from weakref import WeakKeyDictionary
 
@@ -14,6 +15,7 @@ from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.function_tool import FunctionTool
 from google.adk.tools.tool_context import ToolContext
+from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
 from harness.core.errors import ToolError
@@ -93,30 +95,79 @@ class AuditPlugin(BasePlugin):
         result_sha256: str | None = None,
         error_type: str | None = None,
     ) -> None:
-        """A broken audit log must not lose a good answer or hide the real error."""
         started_at = self._started.pop(tool_context, None)
         if started_at is None:  # already recorded as an error that another callback then handled
             return
         # ADK stands in a plain BaseTool for a tool that does not exist.
         name = UNKNOWN_TOOL if type(tool) is BaseTool else tool.name
         args = tool_args if isinstance(tool, FunctionTool) else _OMITTED
-        try:
-            self._audit.record_tool_call(
-                ToolCallRecord(
-                    run_id=current_run_id(),
-                    agent=tool_context.agent_name,
-                    tool=name,
-                    status=status,
-                    duration_s=time.perf_counter() - started_at,
-                    args=_to_json(args)[:MAX_ARGS_CHARS],
-                    result_sha256=result_sha256,
-                    error_type=error_type,
-                )
+        _save(
+            self._audit,
+            tool_context.agent_name,
+            name,
+            args,
+            status,
+            time.perf_counter() - started_at,
+            result_sha256=result_sha256,
+            error_type=error_type,
+        )
+
+
+async def audited_call[Result: BaseModel](
+    audit: AuditRepository,
+    agent: str,
+    tool: Callable[..., Awaitable[Result]],
+    args: Mapping[str, Any],
+) -> Result:
+    """For a tool that code calls for an agent: recorded, and failing, as if the agent had called it."""
+    name = getattr(tool, "__name__", "tool")
+    started_at = time.perf_counter()
+    try:
+        result = await tool(**args)
+    except asyncio.CancelledError:
+        _save(audit, agent, name, args, ToolCallStatus.CANCELLED, time.perf_counter() - started_at)
+        raise
+    except Exception as error:
+        failure = ToolError(name, error)
+    else:
+        seconds = time.perf_counter() - started_at
+        digest = _sha256(result)
+        _save(audit, agent, name, args, ToolCallStatus.OK, seconds, result_sha256=digest)
+        return result
+    seconds = time.perf_counter() - started_at
+    _save(audit, agent, name, args, ToolCallStatus.ERROR, seconds, error_type=failure.error_type)
+    raise failure  # out here, so the original is not attached as its context
+
+
+def _save(
+    audit: AuditRepository,
+    agent: str,
+    tool: str,
+    args: Mapping[str, Any],
+    status: ToolCallStatus,
+    duration_s: float,
+    *,
+    result_sha256: str | None = None,
+    error_type: str | None = None,
+) -> None:
+    """A broken audit log must not lose a good answer or hide the real error."""
+    try:
+        audit.record_tool_call(
+            ToolCallRecord(
+                run_id=current_run_id(),
+                agent=agent,
+                tool=tool,
+                status=status,
+                duration_s=duration_s,
+                args=_to_json(args)[:MAX_ARGS_CHARS],
+                result_sha256=result_sha256,
+                error_type=error_type,
             )
-        except Exception as failure:
-            logger.error(
-                "tool_call record failed: %s (run %s)", type(failure).__name__, current_run_id()
-            )
+        )
+    except Exception as failure:
+        logger.error(
+            "tool_call record failed: %s (run %s)", type(failure).__name__, current_run_id()
+        )
 
 
 def _to_json(value: Any) -> str:

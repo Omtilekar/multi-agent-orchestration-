@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from harness.storage import AuditRepository, Database, TaskRepository
+from harness.storage import AuditRepository, BriefingRepository, Database, TaskRepository
 
 logger = logging.getLogger(__name__)
 
@@ -26,10 +26,11 @@ def retention_days(env: Mapping[str, str] | None = None) -> int:
 
 
 def delete_old_records(database: Database, days: int) -> int:
-    """Delete model calls, tool calls and tasks older than `days`. Returns how many rows went."""
+    """Delete model calls, tool calls, tasks and briefings older than `days`. Returns how many rows went."""
     cutoff = datetime.now(UTC) - timedelta(days=days)
     deleted = AuditRepository(database).delete_before(cutoff)
     deleted += TaskRepository(database).delete_before(cutoff)
+    deleted += BriefingRepository(database).delete_before(cutoff)
     database.compact()  # always, in case an earlier start stopped before it got here
     logger.info("deleted %d records older than %d days", deleted, days)
     return deleted

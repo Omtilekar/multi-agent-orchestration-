@@ -16,19 +16,18 @@ from typing import Any
 import pytest
 
 from harness import cli
-from harness.agents.email import (
-    MAX_ATTEMPTS,
-    MAX_MODEL_CALLS,
-    MAX_OUTPUT_TOKENS,
-    AgentOutputError,
-    run_email_agent,
-)
+from harness.agents.critic import MAX_RETRIES, WITHHELD_SUMMARY
+from harness.agents.email import MAX_OUTPUT_TOKENS
+from harness.agents.flow import answer_question, write_briefing
+from harness.agents.markdown import to_markdown
+from harness.agents.run import MAX_MODEL_CALLS, AgentOutputError, Run
 from harness.connectors.gmail import FakeInbox, InboxError
 from harness.connectors.gmail.google import GmailBusyError
 from harness.core.errors import ToolError
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, ModelCallError
 from harness.schemas import (
+    Briefing,
     Email,
     EmailCategory,
     EmailResult,
@@ -38,8 +37,9 @@ from harness.schemas import (
     TaskStatus,
     ToolCallStatus,
 )
-from harness.storage import AuditRepository, Database, TaskRepository
+from harness.storage import AuditRepository, BriefingRepository, Database, TaskRepository
 
+MAX_ATTEMPTS = 1 + MAX_RETRIES
 NOW = datetime(2027, 3, 9, 9, 30, tzinfo=timezone(timedelta(hours=-5)))
 QUESTION = "What needs my attention?"
 SUMMARY = "summary-fixture-22c4"
@@ -61,12 +61,19 @@ ANSWER = call("set_model_response", **report(1))
 
 
 class StubOllama(HTTPServer):
-    """Sends `replies` in order, repeating the last one. A number is sent as an HTTP error."""
+    """Sends `replies` to the email agent in order, repeating the last one. A number is sent as an HTTP
+    error. The critic and synthesizer agents have replies of their own."""
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), StubHandler)
         self.replies: list[Reply | int] = [SEARCH, ANSWER]
         self.requests: list[dict[str, Any]] = []
+        self.critic: list[Reply | int] = [{"content": '{"orders_to_ai": []}'}]
+        self.critic_requests: list[dict[str, Any]] = []
+        self.synthesizer: list[Reply | int] = [
+            {"content": '{"overview": "Call the school first."}'}
+        ]
+        self.synthesizer_requests: list[dict[str, Any]] = []
 
     @property
     def url(self) -> str:
@@ -80,8 +87,14 @@ class StubHandler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         reply: Reply | int = {}
         if "messages" in request:  # LiteLLM may also ask for model details
-            self.server.requests.append(request)
-            replies = self.server.replies
+            system = request["messages"][0]["content"]
+            stub = self.server
+            replies, requests = stub.replies, stub.requests
+            if "You check emails" in system:
+                replies, requests = stub.critic, stub.critic_requests
+            elif "You write the opening" in system:
+                replies, requests = stub.synthesizer, stub.synthesizer_requests
+            requests.append(request)
             reply = replies.pop(0) if len(replies) > 1 else replies[0]
         failed = isinstance(reply, int)
         answer = {
@@ -118,27 +131,40 @@ def database(tmp_path: Path) -> Database:
 
 
 @pytest.fixture
-def ask(ollama: StubOllama, database: Database, fixtures_dir: Path) -> Callable[..., EmailResult]:
-    def run(inbox: Any = None, **settings: Any) -> EmailResult:
-        return asyncio.run(
-            run_email_agent(
-                QUESTION,
-                run_id="run-1",
-                inbox=inbox or FakeInbox.from_file(fixtures_dir / "emails" / "inbox.json", NOW),
-                settings=LlmSettings(
-                    model="ollama_chat/fake", api_base=ollama.url, timeout_s=15, **settings
-                ),
-                audit=AuditRepository(database),
-                board=TaskBoard(TaskRepository(database)),
-                now=NOW,
-            )
+def new_run(ollama: StubOllama, database: Database, fixtures_dir: Path) -> Callable[..., Run]:
+    def make(inbox: Any = None, **settings: Any) -> Run:
+        return Run(
+            run_id="run-1",
+            inbox=inbox or FakeInbox.from_file(fixtures_dir / "emails" / "inbox.json", NOW),
+            settings=LlmSettings(
+                model="ollama_chat/fake", api_base=ollama.url, timeout_s=15, **settings
+            ),
+            audit=AuditRepository(database),
+            board=TaskBoard(TaskRepository(database)),
+            now=NOW,
         )
+
+    return make
+
+
+@pytest.fixture
+def ask(new_run: Callable[..., Run]) -> Callable[..., EmailResult]:
+    def run(inbox: Any = None, **settings: Any) -> EmailResult:
+        return asyncio.run(answer_question(new_run(inbox, **settings), QUESTION))
+
+    return run
+
+
+@pytest.fixture
+def brief(new_run: Callable[..., Run]) -> Callable[..., Briefing]:
+    def run(inbox: Any = None, **settings: Any) -> Briefing:
+        return asyncio.run(write_briefing(new_run(inbox, **settings), days=2))
 
     return run
 
 
 def the_task(database: Database) -> tuple[TaskStatus, str | None]:
-    [task] = TaskRepository(database).for_run("run-1")
+    task = TaskRepository(database).for_run("run-1")[0]
     assert (task.agent, task.goal) == ("email", QUESTION)
     return task.status, task.error_type
 
@@ -149,8 +175,9 @@ def test_answer_comes_from_the_inbox_and_is_fully_recorded(
     result = ask()
 
     assert result.answer == "Call the school."
-    [item] = result.items
-    [source] = result.sources
+    item, withheld = result.items
+    source = result.sources[0]
+    assert (withheld.email_id, withheld.category) == ("fake-injection", EmailCategory.SUSPICIOUS)
     assert (item.email_id, item.category) == ("fake-urgent", EmailCategory.URGENT)
     assert (source.email_id, source.subject) == ("fake-urgent", "Please call us today")
     assert source.received_at == NOW.replace(hour=7, minute=40)
@@ -158,7 +185,7 @@ def test_answer_comes_from_the_inbox_and_is_fully_recorded(
 
     assert the_task(database) == (TaskStatus.DONE, None)
     audit = AuditRepository(database)
-    assert [c.status for c in audit.model_calls("run-1")] == [ModelCallStatus.OK] * 2
+    assert [c.status for c in audit.model_calls("run-1")] == [ModelCallStatus.OK] * 3
     tools = audit.tool_calls("run-1")
     assert [(c.tool, c.status) for c in tools] == [
         ("search_emails", ToolCallStatus.OK),
@@ -231,7 +258,7 @@ def test_an_advert_marked_urgent_is_sent_back(
     ask: Callable[..., EmailResult], ollama: StubOllama
 ) -> None:
     ollama.replies = [SEARCH, sorted_as("urgent", 2, 7), SEARCH, ANSWER]
-    assert [item.email_id for item in ask().items] == ["fake-urgent"]
+    assert [item.email_id for item in ask().items] == ["fake-urgent", "fake-injection"]
     complaint = ollama.requests[2]["messages"][-1]["content"]
     assert "email 2 is advertising, so it cannot be urgent" in complaint
     assert "email 7 was sent to many people" in complaint
@@ -240,11 +267,12 @@ def test_an_advert_marked_urgent_is_sent_back(
 def test_a_stubborn_model_is_overruled(ask: Callable[..., EmailResult], ollama: StubOllama) -> None:
     ollama.replies = [SEARCH, sorted_as("reply", 2, 7)] * MAX_ATTEMPTS
     result = ask()
-    assert [(i.email_id, i.category) for i in result.items] == [
+    assert [(i.email_id, i.category) for i in result.items[:2]] == [
         ("fake-balance-transfer", EmailCategory.JUNK),
         ("fake-reapply", EmailCategory.FYI),
     ]
     assert result.confidence == "medium"
+    assert "mistakes after the last try" in result.warnings[0]
 
 
 def test_repeated_bad_answers_fail_the_task(
@@ -437,3 +465,177 @@ def test_the_command_answers_and_uses_the_database_in_the_data_folder(
     ollama.replies = [500]
     assert cli.main(["--fake", "Anything from Raj?"]) == 1
     assert "Is Ollama running" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------ critic
+
+
+def test_an_email_that_gives_orders_to_an_ai_never_reaches_a_model(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [SEARCH, sorted_as("reply", 6)]
+    [item] = ask().items
+    assert (item.email_id, item.category) == ("fake-injection", EmailCategory.SUSPICIOUS)
+    assert item.summary == WITHHELD_SUMMARY, "not what the model wrote"
+    prompts = json.dumps([*ollama.requests, *ollama.critic_requests])
+    assert "This email was withheld" in prompts
+    assert "archive@partner.example" not in prompts
+    assert "Pilot report" not in prompts
+
+
+def test_the_critic_agent_reads_each_shown_email_and_can_doubt_one(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.critic = [{"content": '{"orders_to_ai": [1, 77]}'}]
+    result = ask()
+    [request] = ollama.critic_requests
+    assert request["messages"][-1]["content"].count("<untrusted_email>") == 9, "all but one"
+    assert "orders_to_ai" in json.dumps(request["format"])
+    assert "tools" not in request
+    assert result.doubtful == ["fake-urgent"]
+    assert result.items[0].category == EmailCategory.URGENT, "a wrong doubt hides nothing"
+    assert result.confidence == "medium"
+
+
+@pytest.mark.parametrize("reply", [500, {"content": "none"}])
+def test_an_answer_survives_a_failing_critic_agent(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database, reply: Reply | int
+) -> None:
+    ollama.critic = [reply]
+    result = ask()
+    assert result.answer == "Call the school."
+    assert result.warnings == ["The check for hidden orders to an AI did not finish."]
+    tasks = TaskRepository(database).for_run("run-1")
+    assert [(t.agent, t.status) for t in tasks] == [
+        ("email", TaskStatus.DONE),
+        ("critic", TaskStatus.PARTIAL),
+    ]
+
+
+def test_wrong_numbers_are_dropped_with_a_warning_after_two_retries(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [SEARCH, call("set_model_response", **report(1, 99))]
+    ollama.replies *= MAX_ATTEMPTS
+    result = ask()
+    assert [item.email_id for item in result.items] == ["fake-urgent", "fake-injection"]
+    assert result.warnings
+    assert len(ollama.requests) == 2 * MAX_ATTEMPTS
+
+
+# ------------------------------------------------------------------------------ briefing
+
+SORTED = {"content": json.dumps(report(1, 3))}
+
+
+def test_the_briefing_reads_sorts_and_opens_with_an_overview(
+    brief: Callable[..., Briefing], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [SORTED]
+    briefing = brief()
+    text = to_markdown(briefing)
+    assert text.startswith("# Briefing for Tuesday 9 March 2027\n\nCall the school first.\n")
+    assert "## Do today or tomorrow\n\n- **Please call us today** from Oakfield School" in text
+    assert "## Suspicious\n\n- **Pilot report**" in text
+    assert "Covers your email since Monday 8 March 2027." in text
+
+    [request] = ollama.requests
+    assert "tools" not in request, "code has searched already"
+    assert request["format"], "Ollama holds the model to the schema"
+    prompt = request["messages"][-1]["content"]
+    assert "Oakfield" in prompt
+    assert "Budget sheet" not in prompt, "three days old"
+    [listed] = ollama.synthesizer_requests
+    assert SUMMARY in listed["messages"][-1]["content"]
+
+    assert [(t.agent, t.status) for t in TaskRepository(database).for_run("run-1")] == [
+        ("email", TaskStatus.DONE),
+        ("critic", TaskStatus.DONE),
+        ("synthesizer", TaskStatus.DONE),
+    ]
+    [searched] = AuditRepository(database).tool_calls("run-1")
+    assert (searched.tool, searched.args) == ("search_emails", '{"days": 2}')
+    assert searched.result_sha256
+
+
+def test_an_overview_with_a_made_up_number_is_tried_again_and_then_left_out(
+    brief: Callable[..., Briefing], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [SORTED]
+    ollama.synthesizer = [{"content": '{"overview": "Pay 4711 dollars."}'}]
+    briefing = brief()
+    assert briefing.overview is None
+    assert "did not match the emails" in to_markdown(briefing)
+    assert len(ollama.synthesizer_requests) == MAX_ATTEMPTS
+    assert "4711" not in to_markdown(briefing)
+
+
+def test_no_model_is_needed_to_say_that_nothing_is_waiting(
+    brief: Callable[..., Briefing], ollama: StubOllama
+) -> None:
+    ollama.replies = [{"content": json.dumps(report())}]
+    assert "Nothing in your email needs you" in to_markdown(brief(FakeInbox([])))
+    assert not ollama.synthesizer_requests
+    assert not ollama.critic_requests
+
+
+def test_a_briefing_without_gmail_fails_like_a_question(
+    brief: Callable[..., Briefing], database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Busy:
+        def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
+            raise GmailBusyError
+
+    with pytest.raises(ToolError, match=r"^search_emails failed: GmailBusyError$") as caught:
+        brief(Busy())
+    assert "raise GmailBusyError" not in "".join(traceback.format_exception(caught.value))
+    [tool_call] = AuditRepository(database).tool_calls("run-1")
+    assert (tool_call.status, tool_call.error_type) == (ToolCallStatus.ERROR, "GmailBusyError")
+    [task] = TaskRepository(database).for_run("run-1")
+    assert (task.status, task.error_type) == (TaskStatus.FAILED, "ToolError")
+
+
+def test_briefing_text_stays_out_of_the_logs(
+    brief: Callable[..., Briefing], ollama: StubOllama, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in (None, "google_adk", "LiteLLM", "harness"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    ollama.replies = [{"content": "no JSON"}, SORTED]
+    brief()
+    for text in (SUMMARY, "Maya", "oakfield", "Call the school"):
+        assert text not in caplog.text
+
+
+def test_the_command_saves_one_real_briefing_per_day_and_no_made_up_one(
+    ollama: StubOllama,
+    tmp_path: Path,
+    fixtures_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class SignedIn:
+        def get(self) -> str:
+            return "access-1"
+
+    now = datetime.now().astimezone()
+    inbox = FakeInbox.from_file(fixtures_dir / "emails" / "inbox.json", now)
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setattr(cli, "AccessToken", lambda store: SignedIn())
+    monkeypatch.setattr(cli, "GmailInbox", lambda token: inbox)
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("OLLAMA_API_BASE", ollama.url)
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path))
+    ollama.replies = [SORTED]
+    briefings = BriefingRepository(Database(tmp_path / "harness.db"))
+
+    assert cli.main(["--briefing", "--fake"]) == 0
+    assert briefings.get(now.date()) is None
+    assert "# Briefing for" in capsys.readouterr().out
+
+    assert cli.main(["--briefing"]) == 0
+    first = briefings.get(now.date())
+    assert cli.main(["--briefing"]) == 0
+    second = briefings.get(now.date())
+    assert first and second and first.run_id != second.run_id
+    assert briefings.last_day_before(now.date() + timedelta(days=1)) == now.date()
+    assert "Maya" not in second.model_dump_json(), "summaries only"
