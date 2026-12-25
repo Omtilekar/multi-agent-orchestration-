@@ -19,9 +19,18 @@ new direct dependency needs Om's approval.
 - Search words are sent in a form and kept in memory. The address gets only a number for them, because browsers save addresses
   and can copy them to a cloud account.
 
+- Task 015 made it a page to show the project with, within the same rules:
+  - Pictures are SVG made on the server. They move through CSS and SVG animation, and stand still if the system asks for less motion.
+  - The two fonts (SIL Open Font License) are part of the package. Nothing is loaded from the internet.
+  - One plain link leaves this PC: the repository on GitHub. The site is not told where the visitor came from.
+  - A run that is still going reloads its page every second, through HTML and not a script.
+- `--fake` keeps all its runs in a file of its own, `demo.db`. `harness --dashboard --fake` replaces what is in it with sample runs, and
+  never opens the real database. So it can be shown, recorded and published. The code that deletes refuses any other file name.
+
 ## Consequences
 - No new dependency, and nothing to build.
 - A saved bookmark stops working when the dashboard is closed.
 - Lists do not update by themselves: reload the page.
+- Runs that were made up before task 015 stay in `harness.db` until they are old enough to be deleted.
 - Chat (M4) and the desktop app (M7) need streaming, so they probably need FastAPI. `Dashboard.respond` does not depend on the
   server, so it can move there.

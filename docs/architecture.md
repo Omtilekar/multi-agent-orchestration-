@@ -138,7 +138,7 @@ may refer to, the planner and the agents run as for a single question, and the a
 - **Follow-ups** that the planner cannot place go to the agents that answered before.
 - **Vectors:** `harness.llm.LocalEmbedder` calls Ollama's `/api/embed` with `HARNESS_EMBED_MODEL`, under the GPU lock and with a
   `ModelCallRecord`. The vector of a turn is made together with that of the next question.
-- **Made-up chats** (`--fake`) are saved too, but never mixed with real ones.
+- **Made-up chats** (`--fake`) are saved too, in `demo.db`, so they never mix with real ones.
 
 `uv run python evals/chat.py` measures the routing of follow-ups and the memory with the real models.
 
@@ -152,6 +152,13 @@ makes a `NewsSummary` from that one article, as one task. Code calls the tools o
 than the context is cut, and the summary says so.
 
 ## Dashboard
+`/` is an overview for people who do not know the project: the architecture, counts of the last seven days, how it was built. It
+holds no stored text. `project.py` has its words and numbers, `pictures.py` draws them as SVG, and a test compares the roadmap and
+the results with the documents. The other pages below show the records.
+
+`harness --dashboard --fake` is the version to show to others. `demo.py` fills `demo.db` with sample runs, and its button plays
+one as if it happened now, without a model.
+
 `harness --dashboard` serves `harness.api.dashboard` to the browser on this PC until Ctrl+C (ADR 0010). `storage.history` reads
 the records, `app.py` picks the page, `pages.py` and `html.py` write it, and `server.py` checks who asks.
 
@@ -162,7 +169,7 @@ the records, `app.py` picks the page, `pages.py` and `html.py` write it, and `se
   saved briefing, so they show only for runs that saved one. Runs from before task 013 have no flags.
 
 ## Database
-One SQLite file, `harness.db` in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
+One SQLite file, `harness.db` (`demo.db` for all runs with `--fake`) in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
 root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
 transaction uses its own connection, so threads and event loops can share them. Schema changes are
 appended to `_MIGRATIONS` in `harness.storage.database` and run at the next start.

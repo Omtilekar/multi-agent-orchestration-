@@ -29,6 +29,11 @@ def test_absolute_data_folder_is_used_as_is(tmp_path: Path) -> None:
     assert database_path({"HARNESS_DATA_DIR": str(tmp_path)}) == tmp_path / "harness.db"
 
 
+def test_made_up_runs_have_a_file_of_their_own(tmp_path: Path) -> None:
+    env = {"HARNESS_DATA_DIR": str(tmp_path)}
+    assert database_path(env, made_up=True) == tmp_path / "demo.db"
+
+
 def test_a_failed_transaction_leaves_nothing_behind(tmp_path: Path) -> None:
     db = Database(tmp_path / "new folder" / "harness.db")
     with pytest.raises(ZeroDivisionError), db.transaction() as connection:

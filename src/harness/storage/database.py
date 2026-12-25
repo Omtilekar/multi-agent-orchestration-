@@ -103,24 +103,29 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
 )
 
 
-def database_path(env: Mapping[str, str] | None = None) -> Path:
-    """`harness.db` in HARNESS_DATA_DIR. A relative folder starts at the project root."""
+DEMO_FILE = "demo.db"
+
+
+def database_path(env: Mapping[str, str] | None = None, *, made_up: bool = False) -> Path:
+    """`harness.db` in HARNESS_DATA_DIR. A relative folder starts at the project root. Runs on made-up data
+    have a file of their own, `demo.db`, so that they can be shown to other people."""
     source = os.environ if env is None else env
-    return PROJECT_ROOT / (source.get("HARNESS_DATA_DIR") or "data") / "harness.db"
+    name = DEMO_FILE if made_up else "harness.db"
+    return PROJECT_ROOT / (source.get("HARNESS_DATA_DIR") or "data") / name
 
 
 class Database:
     """Opens a connection per transaction, so any thread or event loop can use the same instance."""
 
     def __init__(self, path: Path) -> None:
-        self._path = path
+        self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         self._migrate()
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         """Commit when the block ends, roll back if it raises. Waits up to 5 s for other writers."""
-        with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as connection:
+        with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -134,7 +139,7 @@ class Database:
     def read(self) -> Iterator[sqlite3.Connection]:
         """For reading only: a write in the block fails. All its queries see the same state. Keep it
         short, because writers cannot commit until it ends."""
-        with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as connection:
+        with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA query_only = ON")
             connection.execute("BEGIN")
@@ -143,7 +148,7 @@ class Database:
     def compact(self) -> None:
         """Rebuild the file from its live rows. Else the text of deleted and changed rows stays readable
         in it, and SQLite's `secure_delete` misses some copies."""
-        with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as connection:
+        with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as connection:
             connection.execute("PRAGMA temp_store = MEMORY")  # no second copy in the temp folder
             connection.execute("VACUUM")
 

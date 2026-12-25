@@ -83,7 +83,7 @@ def type_in(monkeypatch: pytest.MonkeyPatch, *lines: str) -> None:
 
 
 def the_run(tmp_path: Path) -> tuple[AuditRepository, TaskRepository, str]:
-    database = Database(tmp_path / "harness.db")
+    database = Database(tmp_path / "demo.db")
     with database.transaction() as connection:
         run_id: str = connection.execute("SELECT run_id FROM tool_calls").fetchone()[0]
     return AuditRepository(database), TaskRepository(database), run_id

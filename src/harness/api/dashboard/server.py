@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qsl
 
-from harness.api.dashboard import pages
 from harness.api.dashboard.app import Dashboard, Response
+from harness.api.dashboard.demo import Demo
 from harness.storage import Database
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,7 @@ MAX_FORM_BYTES = 4096
 _OPEN = "/open/"
 _HEADERS = {
     # The pages quote emails, so nothing in them may run or load, even if escaping has a mistake.
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; form-action 'self'; "
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; "
     "base-uri 'none'; frame-ancestors 'none'",
     "Cache-Control": "no-store",  # no copy of the pages on the disk
     "Cross-Origin-Opener-Policy": "same-origin",
@@ -42,8 +42,8 @@ class DashboardServer(ThreadingHTTPServer):
     # On Windows, reuse would let another program listen on the same port.
     allow_reuse_address = False
 
-    def __init__(self, database: Database) -> None:
-        self.dashboard = Dashboard(database)
+    def __init__(self, database: Database, demo: Demo | None = None) -> None:
+        self.dashboard = Dashboard(database, demo)
         self.key = secrets.token_urlsafe(32)
         super().__init__((_new_address(), 0), _Handler)  # 0: any free port
 
@@ -89,7 +89,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_is_ours() or not self._has_key():
             return
         length = self.headers.get("Content-Length", "")
-        if self.path != "/search" or not length.isascii() or not length.isdigit():
+        if self.path == "/play":
+            self._send(self.server.dashboard.play())
+        elif self.path != "/search" or not length.isascii() or not length.isdigit():
             self._refuse(400, "The dashboard does not know this request.")
         elif len(length) > 9 or int(length) > MAX_FORM_BYTES:
             self._refuse(413, "The search is too long.")
@@ -117,10 +119,12 @@ class _Handler(BaseHTTPRequestHandler):
         return secrets.compare_digest(text.encode(errors="replace"), self.server.key.encode())
 
     def _refuse(self, status: int, text: str) -> None:
-        self._send(Response(status, pages.message_page("Not available", text)))
+        self._send(Response(status, self.server.dashboard.shell.message("Not available", text)))
 
     def _send(self, response: Response, cookie: str | None = None) -> None:
-        body = response.body.encode(errors="replace")
+        body = response.body
+        if isinstance(body, str):
+            body = body.encode(errors="replace")
         self.send_response(response.status)
         for name, value in _HEADERS.items():
             self.send_header(name, value)
@@ -140,8 +144,12 @@ class _Handler(BaseHTTPRequestHandler):
         """No log lines: an address holds the key or a run ID."""
 
 
-def serve(database: Database, opened: Callable[[str], None]) -> None:
-    """Run until Ctrl+C. `opened` gets the link once the server listens."""
-    with DashboardServer(database) as server:
+def serve(database: Database, opened: Callable[[str], None], *, demo: bool = False) -> None:
+    """Run until Ctrl+C. `opened` gets the link once the server listens. `demo` first replaces all records
+    in the database with made-up ones."""
+    samples = Demo(database) if demo else None
+    if samples:
+        samples.fill()
+    with DashboardServer(database, samples) as server:
         opened(server.url)
         server.serve_forever()

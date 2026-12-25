@@ -3,8 +3,8 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 013 dashboard (M5), 014 chat and memory (M4)
-**Next task:** 015, not chosen yet (M6 and M7 are next on the roadmap)
+**Last task:** 014 chat and memory (M4), 015 dashboard redesign (M5)
+**Next task:** 016, not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
@@ -23,8 +23,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
   `harness.agents.news` summarizes the one the user picks. Tried on three of the
   eight real sites, not yet with the real model.
-- `uv run harness --dashboard` shows past runs in the browser (`harness.api.dashboard`, ADR 0010). Tried with made-up data
-  on Linux, not yet on Om's PC.
+- `uv run harness --dashboard` shows the project and past runs in the browser (`harness.api.dashboard`, ADR 0010). With `--fake`
+  it shows made-up runs only, for Om's resume and LinkedIn. Tried with made-up data on Linux, not yet on Om's PC.
+- Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).

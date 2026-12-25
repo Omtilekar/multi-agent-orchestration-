@@ -139,7 +139,7 @@ def ollama() -> Iterator[StubOllama]:
 
 @pytest.fixture
 def database(tmp_path: Path) -> Database:
-    return Database(tmp_path / "harness.db")
+    return Database(tmp_path / "demo.db")
 
 
 @pytest.fixture
@@ -234,7 +234,7 @@ def test_answer_text_stays_out_of_the_database_and_the_logs(
     for name in (None, "google_adk", "LiteLLM", "harness"):
         caplog.set_level(logging.DEBUG, logger=name)
     ask()
-    stored = (tmp_path / "harness.db").read_bytes()
+    stored = (tmp_path / "demo.db").read_bytes()
     for text in (SUMMARY, "Maya", "oakfield"):
         assert text.encode() not in stored
         assert text not in caplog.text
@@ -459,7 +459,7 @@ def test_the_command_answers_and_uses_the_database_in_the_data_folder(
     monkeypatch.setenv("OLLAMA_API_BASE", ollama.url)
     monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path / "home"))
     monkeypatch.delenv("HARNESS_RETENTION_DAYS", raising=False)
-    tasks = TaskRepository(Database(tmp_path / "home" / "harness.db"))
+    tasks = TaskRepository(Database(tmp_path / "home" / "demo.db"))
     now = datetime.now(UTC)
     for days in (29, 31):
         old = Task(
@@ -705,9 +705,11 @@ def test_the_command_saves_one_real_briefing_per_day_and_no_made_up_one(
     monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path))
     ollama.replies = [SORTED]
     briefings = BriefingRepository(Database(tmp_path / "harness.db"))
+    made_up = BriefingRepository(Database(tmp_path / "demo.db"))
 
     assert cli.main(["--briefing", "--fake"]) == 0
     assert briefings.get(now.date()) is None
+    assert made_up.get(now.date()) is None
     assert "# Briefing for" in capsys.readouterr().out
 
     assert cli.main(["--briefing"]) == 0
