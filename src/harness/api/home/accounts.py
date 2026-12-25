@@ -63,9 +63,16 @@ class Account:
     """What to do if no setup is needed."""
     is_file: bool = False
     is_secret: bool = False
+    not_told: str = ""
+    """What to say if the other side was not told. There is a general text for it."""
     end_url: str = ""
     """Where the user can end the access on the other side."""
 
+
+_AT_GOOGLE = (
+    "Google itself still lists the access. You can end it there with the link below, but that ends Gmail and"
+    " Google Calendar together."
+)
 
 _GMAIL = (
     Step(
@@ -114,13 +121,14 @@ def real_accounts(
     gmail: SignInStore,
     token: AccessToken,
     calendar: SignInStore,
+    calendar_token: AccessToken,
     secrets: Path,
     slack: SlackSignInStore,
     github: TokenStore,
     settings: SettingsRepository,
     forget_github_page: Callable[[], None] = lambda: None,
 ) -> dict[Card, Account]:
-    """`token` is the one that reads mail: it must not go on with the account from before.
+    """`token` reads mail and `calendar_token` the calendar: they must not go on with the account from before.
     `forget_github_page` deletes the last page of the daily GitHub update."""
 
     def known_slack_app() -> str | None:
@@ -133,7 +141,14 @@ def real_accounts(
         saved = gmail.load()
         client = read_client(form["value"]) if form.get("value", "").strip() else saved
         try:
-            return log_in_to_gmail(secrets, gmail, open_browser, client=client, cancelled=cancelled)
+            return log_in_to_gmail(
+                secrets,
+                gmail,
+                open_browser,
+                client=client,
+                cancelled=cancelled,
+                shared=calendar.load() is not None,
+            )
         except Exception as error:  # such as when the Gmail API is not switched on
             if gmail.load() != saved:
                 raise SavedButFailedError from error
@@ -143,7 +158,7 @@ def real_accounts(
 
     def disconnect_gmail() -> bool:
         try:
-            return log_out_of_gmail(gmail)
+            return log_out_of_gmail(gmail, shared=calendar.load() is not None)
         finally:
             token.forget()
 
@@ -151,19 +166,24 @@ def real_accounts(
         form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event
     ) -> str:
         client = read_client(form["value"]) if form.get("value", "").strip() else None
-        log_in_to_calendar(
-            secrets, calendar, gmail, open_browser, client=client, cancelled=cancelled
-        )
+        try:
+            log_in_to_calendar(
+                secrets, calendar, gmail, open_browser, client=client, cancelled=cancelled
+            )
+        finally:
+            calendar_token.forget()
         now = datetime.now().astimezone()
         try:
-            GoogleCalendar(calendar).read(now, now + timedelta(days=1))
+            GoogleCalendar(calendar, token=calendar_token).read(now, now + timedelta(days=1))
         except CalendarError as error:  # such as when the Calendar API is not switched on
             raise SavedButFailedError from error
         return "your Google account"
 
     def disconnect_calendar() -> bool:
-        told = log_out_of_calendar(calendar, gmail)
-        return told or gmail.load() is not None  # ending it at Google would end Gmail as well
+        try:
+            return log_out_of_calendar(calendar, gmail)
+        finally:
+            calendar_token.forget()
 
     def connect_slack(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
         app = client_id({CLIENT_ID: form.get("value", "").strip() or known_slack_app() or ""})
@@ -195,6 +215,7 @@ def real_accounts(
             _GMAIL,
             "The downloaded file",
             is_file=True,
+            not_told=_AT_GOOGLE,
             end_url="https://myaccount.google.com/connections",
         ),
         Account(
@@ -240,6 +261,7 @@ def real_accounts(
             "The downloaded file",
             short_steps=(_CALENDAR_API, Step("Then sign in with the same account as for Gmail.")),
             is_file=True,
+            not_told=_AT_GOOGLE,
             end_url="https://myaccount.google.com/connections",
         ),
     )

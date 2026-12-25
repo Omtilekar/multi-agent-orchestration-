@@ -1,6 +1,6 @@
 # 023: Google Calendar and meetings from mail
 
-Status: in progress
+Status: done
 Branch: claude/project-thread-30p6mz
 Milestone: asked for by Om, outside the roadmap
 
@@ -23,4 +23,6 @@ The fifth card of the home page shows Google Calendar. If somebody suggests a me
 - **Changed:** `connectors/calendar/`, `core/times.py`, `agents/meetings.py`, `schemas/calendar.py`, `api/home/`, `cli.py`, and the sign-in flow in
   `connectors/gmail/auth.py`, which now takes the permission as a parameter. No new packages. One new permission, chosen by Om (ADR 0019).
 - **Tested:** ruff, mypy and pytest on Linux, over HTTP with a stub model and made-up data, by hand in Chromium, and the meetings agent with Bonsai: 16 of 16.
+- **Reviews:** code and security. Fixed: an account from before was still used for up to an hour after connecting another one; Gmail and the calendar ended each
+  other's access at Google; time zones such as "GMT-05:00"; a meeting deleted in the calendar could not be added again.
 - **Deferred:** a run with a real calendar.

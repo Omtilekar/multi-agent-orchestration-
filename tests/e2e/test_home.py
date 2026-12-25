@@ -25,6 +25,7 @@ from harness.agents.summary import NUMBER_NOTE
 from harness.api.dashboard.server import LocalServer
 from harness.api.home import Desk, Home
 from harness.api.home.accounts import Account, SavedButFailedError, fake_accounts, real_accounts
+from harness.api.home.app import read_event
 from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError
 from harness.connectors.calendar import CalendarError, FakeCalendar, calendar_store
@@ -214,6 +215,7 @@ def made_up_accounts(database: Database) -> dict[Card, Account]:
         real_accounts(
             gmail=gmail,
             calendar=calendar_store(),
+            calendar_token=AccessToken(calendar_store()),
             token=AccessToken(gmail),
             secrets=Path("nowhere"),
             slack=WindowsSlackStore(),
@@ -839,6 +841,33 @@ def test_adding_that_fails_is_explained_and_can_be_repeated(open_page: Open) -> 
     assert "Google said no." in text and 'value="My words"' in text
     calendar.works = True
     assert "In your calendar" in page.post(f"{address}/meeting", **form)
+
+
+def test_a_meeting_deleted_in_the_calendar_can_be_added_again(open_page: Open) -> None:
+    calendar = FakeCalendar(cli.FAKE_CALENDAR, datetime.now().astimezone())
+    before = calendar.read
+    page = open_page(calendar=calendar)
+    address = page.mail(MEETING).split("?")[0]
+    form = meeting_form(page.settled(address))
+    assert "In your calendar" in page.post(f"{address}/meeting", **form)
+
+    def without(since: datetime, until: datetime) -> Agenda:
+        agenda = before(since, until)
+        kept = [event for event in agenda.events if event.title != TITLE]
+        return agenda.model_copy(update={"events": kept})
+
+    calendar.read = without  # type: ignore[method-assign]
+    page.desk.refresh()
+    assert "Add?" in page.settled("/")
+    assert "Add to Google Calendar" in page.settled(address)
+
+
+def test_a_meeting_may_end_after_midnight() -> None:
+    day = f"{datetime.now() + timedelta(days=3):%Y-%m-%d}"
+    form = {"title": "Late", "day": day, "starts": "23:00", "ends": "01:00"}
+    event = read_event("a" * 40, form)
+    assert event and event.ends_at - event.starts_at == timedelta(hours=2)
+    assert read_event("a" * 40, {**form, "starts": "15:00", "ends": "14:00"}) is None
 
 
 def test_without_a_calendar_no_model_looks_for_meetings(

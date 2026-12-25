@@ -16,9 +16,10 @@ can add, change and delete events, or `calendar.app.created`, which works only i
   uncertain. The model answers with numbers from that list. The title comes from the subject and the sender.
 - **The reminder is Google's,** saved with the event. It works when the harness is closed, and on the phone.
 - **A sign-in of its own.** Gmail keeps a token that can only read. The Google client is shared, so there is no second setup.
-- The ID of the event is made from the email and the time, so the same meeting is not added twice, also after a restart. Nothing about it is stored on the PC.
+- The ID of the event is made from the email and the time, so the same meeting is not added twice, also after a restart. The audit log holds only that ID and when it was added.
 
 ## Consequences
 - This is the first write access of the harness. A program that steals the token could change or delete events.
 - Times in words that the code does not know are missed.
-- Google ends all permissions of an app together, so signing out of Gmail ends the calendar as well.
+- Google ends all permissions of an app together, so it is told only when the last of Gmail and the calendar is signed out. Until then
+  it still lists the access.

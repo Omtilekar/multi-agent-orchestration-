@@ -8,6 +8,7 @@ from threading import Event
 
 from harness.connectors.calendar.google import calendar_errors, send
 from harness.connectors.gmail.auth import (
+    AccessToken,
     DesktopClient,
     SignInError,
     ask_user,
@@ -26,6 +27,10 @@ ENTRY = "local-harness/calendar"
 
 def calendar_store() -> SignInStore:
     return WindowsSignInStore(ENTRY)
+
+
+def calendar_token(store: SignInStore) -> AccessToken:
+    return AccessToken(store, send)
 
 
 def log_in(

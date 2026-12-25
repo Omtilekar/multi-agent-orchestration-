@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -194,6 +194,10 @@ def read_event(key: str, form: Mapping[str, str]) -> NewEvent | None:
             datetime.combine(day, time.fromisoformat(form.get(name, ""))).astimezone()
             for name in ("starts", "ends")
         )
+        if ends <= starts and starts.hour >= 12:  # after midnight, not mixed up
+            ends = datetime.combine(day + timedelta(days=1), ends.time()).astimezone()
+            if ends - starts > timedelta(hours=12):
+                return None
         event = NewEvent(key=key, title=title, starts_at=starts, ends_at=ends)
     except (ValueError, OverflowError, OSError):  # pydantic's error is a ValueError too
         return None

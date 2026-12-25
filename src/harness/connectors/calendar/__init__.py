@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness.connectors.calendar.auth import calendar_store, log_in, log_out
+from harness.connectors.calendar.auth import calendar_store, calendar_token, log_in, log_out
 from harness.connectors.calendar.calendar import Calendar
 from harness.connectors.calendar.fake import FakeCalendar
 from harness.connectors.calendar.google import CalendarError
@@ -14,6 +14,7 @@ __all__ = [
     "FakeCalendar",
     "GoogleCalendar",
     "calendar_store",
+    "calendar_token",
     "log_in",
     "log_out",
 ]

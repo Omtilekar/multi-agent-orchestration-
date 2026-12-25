@@ -63,7 +63,7 @@ Setup for the user: [calendar-setup.md](calendar-setup.md). Why it may add event
 - `google.py` is the only module that talks to the calendar. It allows listing events, looking at one, and adding one without telling any guest. Changing
   and deleting are refused, although the permission covers them.
 - `auth.py` signs in with the flow and the Google client of Gmail, but as a sign-in of its own. Google ends all permissions of an app together, so
-  signing out of the calendar tells Google only if Gmail is not connected.
+  signing out of Gmail or the calendar tells Google only if the other is not connected.
 - `real.py` reads the main calendar only. Declined events, birthdays and work places are left out. A new event gets an ID made from the email and the time, so
   that a second click, or a second try after a lost answer, adds nothing twice.
 

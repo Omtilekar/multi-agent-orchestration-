@@ -90,9 +90,12 @@ class _Status(_GoogleModel):
 class GoogleCalendar:
     """Safe to share by threads."""
 
-    def __init__(self, store: SignInStore, send: Send = send) -> None:
+    def __init__(
+        self, store: SignInStore, send: Send = send, token: AccessToken | None = None
+    ) -> None:
+        """Whoever changes the account needs `token`, to make it forget the one from before."""
         self._send = send
-        self._token = AccessToken(store, send)
+        self._token = token or AccessToken(store, send)
 
     def read(self, since: dt.datetime, until: dt.datetime) -> Agenda:
         params = {

@@ -51,6 +51,7 @@ from harness.connectors.calendar import (
     FakeCalendar,
     GoogleCalendar,
     calendar_store,
+    calendar_token,
 )
 from harness.connectors.calendar import log_in as log_in_to_calendar
 from harness.connectors.calendar import log_out as log_out_of_calendar
@@ -436,13 +437,14 @@ def _check_calendar() -> int:
 
 def _sign_out() -> int:
     try:
-        told_google = log_out(WindowsSignInStore())
+        told_google = log_out(WindowsSignInStore(), shared=calendar_store().load() is not None)
     except InboxError as error:
         return _fail(f"{error}.")
     print("Signed out. The Gmail sign-in is deleted from this computer.")
     if not told_google:
         print(
-            "Google could not be told. Remove the access at https://myaccount.google.com/connections"
+            "Google was not told, or could not be reached. To end the access there, for Google Calendar too, go to"
+            " https://myaccount.google.com/connections"
         )
     return 0
 
@@ -1049,10 +1051,13 @@ def _home(*, fake: bool) -> int:
     gmail, github = WindowsSignInStore(), WindowsTokenStore()
     gmail_token = AccessToken(gmail)
     token = None if fake else gmail_token
+    calendar = calendar_store()
+    events_token = calendar_token(calendar)
     accounts = real_accounts(
         gmail=gmail,
         token=gmail_token,
-        calendar=calendar_store(),
+        calendar=calendar,
+        calendar_token=events_token,
         secrets=secrets_dir(),
         slack=WindowsSlackStore(),
         github=github,
@@ -1067,7 +1072,7 @@ def _home(*, fake: bool) -> int:
                     github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
                     calendar=FakeCalendar(FAKE_CALENDAR, datetime.now().astimezone())
                     if fake
-                    else GoogleCalendar(calendar_store()),
+                    else GoogleCalendar(calendar, token=events_token),
                     database=database,
                     portal=portal,
                     explain=_explain,

@@ -638,6 +638,9 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
         content += meeting_part(desk, email, view.meetings.value, action, frame.now)
     elif looking and not waits:
         content.append(element("p", "Looking for a meeting in the mail...", class_="working"))
+    elif view.meetings and view.meetings.problem and not waits:
+        text = f"The mail could not be searched for a meeting. {view.meetings.problem}"
+        content.append(element("p", text, class_="problem"))
     if reply.slot.busy:
         content += [
             element("h2", "Your reply"),

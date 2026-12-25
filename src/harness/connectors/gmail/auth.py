@@ -122,13 +122,15 @@ def log_in(
     *,
     client: DesktopClient | SignIn | None = None,
     cancelled: threading.Event | None = None,
+    shared: bool = False,
 ) -> str:
     """Let the user sign in, store the result and return the address of the account. Without a `client`, the
-    file in `folder` is used."""
+    file in `folder` is used. For `shared`, see `log_out`."""
     client = client or read_client_file(folder)
     tokens = ask_user(client, SCOPE, open_browser, send, cancelled)
     if tokens.scope.split() != [SCOPE]:
-        revoke(send, tokens.access_token)
+        if not shared:
+            revoke(send, tokens.access_token)
         raise SignInError(
             "Google did not grant exactly 'read your email'. Sign in again and allow that box"
         )
@@ -175,13 +177,14 @@ def ask_user(
     )
 
 
-def log_out(store: SignInStore, send: Send = send) -> bool:
-    """Forget the sign-in here and at Google. Returns False if Google could not be told."""
+def log_out(store: SignInStore, send: Send = send, *, shared: bool = False) -> bool:
+    """Forget the sign-in here and at Google. Returns False if Google was not told. If the calendar is connected
+    too (`shared`), it is not: Google ends all permissions of an app together."""
     sign_in = store.load()
     store.delete()
     if sign_in is None:
         return True
-    return revoke(send, sign_in.refresh_token)
+    return not shared and revoke(send, sign_in.refresh_token)
 
 
 def revoke(send: Send, token: str) -> bool:

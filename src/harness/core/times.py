@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from harness.schemas import ProposedTime
@@ -61,12 +61,18 @@ _ZONES = {
     "cet": "Europe/Berlin", "cest": "Europe/Berlin", "bst": "Europe/London", "ist": "Asia/Kolkata",
 }  # fmt: skip
 """People write EST in summer too and mean the time in New York, so each name stands for a place."""
+_OFFSET = r"[+-](?:1[0-4]|0?\d)(?::?[0-5]\d)?(?![\d:])"
 _ZONE_WORDS = {"eastern": "et", "central": "ct", "mountain": "mt", "pacific": "pt"}
-_ZONE = rf"(?:\s*\(?(?P<zone>{'|'.join([*_ZONES, *_ZONE_WORDS])})\b(?:\s+(?:standard |daylight )?time\b)?\)?)"
+# "3pm Eastern" is a zone, "3pm Mountain View" is not.
+_ZONE = (
+    rf"(?:\s*\(?(?:(?P<zone>(?:utc|gmt){_OFFSET}|(?:{'|'.join(_ZONES)})\b)"
+    rf"|(?P<zone_word>{'|'.join(_ZONE_WORDS)})\b(?:\s+(?:standard |daylight )?time\b|(?!\s+(?!{_WEEKDAY})(?-i:[A-Z]))))\)?)"
+)
 _TO = r"\s?(?:-|\u2013|\u2014|\bto\b|\buntil\b|\btill?\b)\s?"
 _TIME = re.compile(
     "|".join(
         [
+            rf"(?<=\dT)(?P<iso>(?:[01]\d|2[0-3]):[0-5]\d)(?::\d\d(?:\.\d+)?)?(?P<offset>Z\b|{_OFFSET})?",
             rf"(?<![\d.:/$\u20ac\u00a3-])(?P<start>{_CLOCK}|{_BARE}(?={_TO}{_CLOCK}))(?:{_TO}(?P<end>{_CLOCK}|{_BARE}\b(?![.:/%\d])))?{_ZONE}?",
             rf"(?<=\bbetween )(?P<from>{_CLOCK}|{_BARE}) and (?P<until>{_CLOCK})",
             # A number alone is a time only after "at", and not in "at 5 places".
@@ -230,16 +236,16 @@ def _merged(text: str, days: Sequence[_Day]) -> list[_Day]:
 
 def _clocks(text: str) -> Iterator[_Clock]:
     for match in _TIME.finditer(text):
-        first = match["start"] or match["from"] or match["bare"]
+        first = match["iso"] or match["start"] or match["from"] or match["bare"]
         last = match["end"] or match["until"]
         begins, guessed = _time(first, last)
         ends = _time(last, first)[0] if last else None
         if begins is None:
             continue
-        if ends and ends <= begins:
+        if ends and ends <= begins and begins.hour - ends.hour < 12:  # else it ends after midnight
             ends = None
         doubt = "The mail does not say if it is morning or afternoon." if guessed else None
-        zone = (match["zone"] or "").lower() or None
+        zone = (match["zone"] or match["zone_word"] or match["offset"] or "").lower() or None
         yield _Clock(match.start(), match.end(), begins, ends, zone, doubt)
 
 
@@ -293,7 +299,8 @@ def _proposed(text: str, day: _Day, clock: _Clock) -> ProposedTime:
     doubts = [day.doubt, clock.doubt]
     starts = _moment(day.day, clock.begins, zone)
     if clock.ends:
-        ends = _moment(day.day, clock.ends, zone)
+        next_day = clock.ends <= clock.begins
+        ends = _moment(day.day + timedelta(days=next_day), clock.ends, zone)
     else:
         ends = (starts.astimezone(UTC) + DEFAULT_LENGTH).astimezone()
     if clock.zone and zone is None:
@@ -317,6 +324,11 @@ def _moment(day: date, at: time, zone: tzinfo | None) -> datetime:
 def _zone(name: str | None) -> tzinfo | None:
     if name is None:
         return None
+    if offset := re.fullmatch(r"(?:utc|gmt)?([+-])(\d\d?):?(\d\d)?", name):
+        ahead = timedelta(hours=int(offset[2]), minutes=int(offset[3] or 0))
+        return timezone(ahead if offset[1] == "+" else -ahead)
+    if name == "z":
+        return UTC
     place = _ZONES[_ZONE_WORDS.get(name, name)]
     try:
         return UTC if place == "UTC" else ZoneInfo(place)

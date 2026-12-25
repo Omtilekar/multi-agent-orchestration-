@@ -24,7 +24,7 @@ from anyio.from_thread import BlockingPortal
 from pydantic import BaseModel, ValidationError
 
 from harness.agents.flow import sort_mail
-from harness.agents.meetings import find_meetings, meeting_key, times_in
+from harness.agents.meetings import find_meetings, meeting_key, meeting_title, times_in
 from harness.agents.news import summarize_article
 from harness.agents.reply import ReplyWriter, is_withheld
 from harness.agents.run import Run
@@ -136,6 +136,7 @@ class Adding:
     slot: Slot[bool] = field(default_factory=Slot)
     typed: Mapping[str, str] = field(default_factory=dict, repr=False)
     """The form as the user sent it, until it has worked."""
+    starts_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +204,7 @@ class Desk:
         self._summaries: dict[str, Slot[EmailSummary]] = {}
         self._replies: dict[str, Reply] = {}
         self._drafted: dict[str, Email] = {}
+        self._added_count = 0
         """Stay here even when they are too old for the list, so that no draft is lost."""
         self._articles: dict[str, Slot[NewsSummary]] = {}
 
@@ -348,7 +350,7 @@ class Desk:
                     raise error from None
                 raise HomeError(
                     f"You are signed in, but the {account.name} API is not switched on yet. Switch it on"
-                    " (step 3 of the setup), wait a few minutes, and press Refresh."
+                    " with the link in the steps, wait a few minutes, and press Refresh."
                 ) from None
             finally:
                 connection.link = ""
@@ -377,7 +379,8 @@ class Desk:
                 f"{account.name} is disconnected, and its sign-in is deleted from this PC."
             )
             if not told:
-                connection.note += f" Also end the access at {account.name} itself."
+                other = f"Also end the access at {account.name} itself."
+                connection.note += f" {account.not_told or other}"
         self._forget(card)
         self._get(card)
 
@@ -532,6 +535,13 @@ class Desk:
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
             self._meetings = {i: slot for i, slot in self._meetings.items() if i in kept}
+            keys = {
+                meeting_key(email, time)
+                for email in (*found.emails, *self._drafted.values())
+                if (seen := self._meetings.get(email.id)) and seen.value
+                for time in seen.value.times
+            }
+            self._adding = {k: a for k, a in self._adding.items() if k in keys or a.slot.busy}
         return found
 
     def _sort_if_new(self) -> None:
@@ -590,7 +600,26 @@ class Desk:
             until = now + timedelta(days=days)
             return await asyncio.to_thread(self._sources.calendar.read, now, until)
 
-        return self._ask_calendar(read_calendar, {"days": CALENDAR_DAYS})
+        while True:
+            added = self._added_count
+            agenda = self._ask_calendar(read_calendar, {"days": CALENDAR_DAYS})
+            if added == self._added_count:  # else it may lack what was added meanwhile
+                self._drop_deleted(agenda)
+                return agenda
+
+    def _drop_deleted(self, agenda: Agenda) -> None:
+        """A meeting that the user has deleted in the calendar can be added again."""
+        if agenda.more:
+            return
+        with self._lock:
+            self._adding = {
+                key: adding
+                for key, adding in self._adding.items()
+                if not adding.slot.value
+                or adding.starts_at is None
+                or adding.starts_at >= agenda.until
+                or any(event.id.startswith(key) for event in agenda.events)
+            }
 
     def _ask_calendar[T: BaseModel](
         self, work: Callable[..., Awaitable[T]], args: Mapping[str, Any]
@@ -663,19 +692,29 @@ class Desk:
                 self._fill(slot, partial(self._find_meetings, email))
 
     def found_meetings(self) -> list[tuple[Email, ProposedTime]]:
-        """The first time of each email that still needs a click. Only what the model called a meeting."""
+        """The first time of each email that still needs a click. Only what the model called a meeting, and not from an
+        email that the critic doubts: the note about that is in the open mail."""
         now, found = datetime.now().astimezone(), []
+        doubtful = self.sorting.value.doubtful if self.sorting.value else []
         for email in self.mails.value.emails if self.mails.value and self.offers_meetings else []:
             with self._lock:
                 slot = self._meetings.get(email.id)
-            if slot is None or slot.value is None or not slot.value.checked:
+            if email.id in doubtful or slot is None or not (slot.value and slot.value.checked):
                 continue
             times = slot.value.times
-            if any(self.is_added(meeting_key(email, time)) for time in times):
+            if any(self._is_planned(email, time) for time in times):
                 continue
             if coming := [time for time in times if time.starts_at > now]:
                 found.append((email, coming[0]))
         return sorted(found, key=lambda entry: entry[1].starts_at)
+
+    def _is_planned(self, email: Email, time: ProposedTime) -> bool:
+        """Also if it was added from an earlier mail with the same subject and sender."""
+        events = self.agenda.value.events if self.agenda.value else []
+        title = meeting_title(email)
+        return self.is_added(meeting_key(email, time)) or any(
+            event.title == title and event.starts_at == time.starts_at for event in events
+        )
 
     def is_added(self, key: str) -> bool:
         events = self.agenda.value.events if self.agenda.value else []
@@ -701,12 +740,17 @@ class Desk:
         async def add_event(event_id: str) -> Added:
             return Added(new=await asyncio.to_thread(self._sources.calendar.add, event))
 
+        agenda = self.agenda
+
         def read_again() -> None:  # here, so that the page shows it as it is in the calendar
-            if self._claim_slot(self.agenda):
-                self._fill(self.agenda, self._read_calendar)
+            if self.agenda is agenda and self._claim_slot(agenda):  # else the account has changed
+                self._fill(agenda, self._if_connected(Card.CALENDAR, self._read_calendar))
 
         def add() -> bool:
             self._ask_calendar(add_event, {"event_id": key})
+            adding.typed, adding.starts_at = {}, event.starts_at
+            with self._lock:
+                self._added_count += 1
             return True
 
         self._start(adding.slot, add, then=read_again)

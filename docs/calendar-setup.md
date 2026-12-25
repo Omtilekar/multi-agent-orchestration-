@@ -21,8 +21,8 @@ If somebody writes "can we meet on Thursday at 2 pm", the Calendar card shows th
 
 ## Test and disconnect
 - `uv run harness --check calendar` shows only how many events there are, so you can share its output.
-- `uv run harness --logout calendar` deletes the sign-in from this PC. Signing out of Gmail ends this one too, because Google ends all permissions
-  of your app together. In turn, to end only the calendar at Google itself, you have to end both and connect Gmail again.
+- `uv run harness --logout calendar` deletes the sign-in from this PC. While Gmail is connected, Google is not told, because it
+  ends all permissions of your app together: sign out of Gmail too, and the last one tells Google.
 
 ## If it does not work
 | Message | What to do |

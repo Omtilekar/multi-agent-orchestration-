@@ -96,7 +96,7 @@ def _form(
         "title": meeting_title(email),
         "day": f"{start:%Y-%m-%d}",
         "starts": f"{start:%H:%M}",
-        "ends": f"{end:%H:%M}" if end.date() == start.date() else "23:59",
+        "ends": f"{end:%H:%M}",
     }
     if adding.slot.busy:
         return element("p", "Adding it to your calendar...", class_="working")

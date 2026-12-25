@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import time as clock
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -58,6 +58,9 @@ def starts(text: str, received: datetime | None = None, subject: str = "") -> li
         ("the day after tomorrow at 9:00", ["01-08 09:00-10:00"]),
         ("the 3rd at 2 pm", ["02-03 14:00-15:00"]),
         ("tonight 7:30pm", ["01-06 19:30-20:30"]),
+        ("Friday 11pm-1am", ["01-08 23:00-01:00"]),
+        ("Friday 3pm Mountain View office", ["01-08 15:00-16:00"]),
+        ("Friday 10:00 Central Station", ["01-08 10:00-11:00"]),
     ],
 )
 def test_the_day_and_the_time_are_worked_out(text: str, expected: list[str]) -> None:
@@ -157,3 +160,21 @@ def test_a_long_list_of_times_is_cut_and_fast() -> None:
     ):
         starts(text)
     assert clock.perf_counter() - began < 5
+
+
+@pytest.mark.parametrize(
+    ("words", "utc"),
+    [
+        ("3pm (GMT-05:00)", 20),
+        ("3pm GMT+2", 13),
+        ("15:00 UTC+5:30", 9.5),
+        ("2027-01-08T14:00:00Z", 14),
+        ("2027-01-08T14:00+01:00", 13),
+        ("2027-01-08T14:00:00.000-0500", 19),
+    ],
+)
+def test_offsets_are_used(words: str, utc: float) -> None:
+    received = local(2027, 1, 6, 9)
+    text = words if words.startswith("2027") else f"Friday, January 8 at {words}"
+    [found] = find_times("", text, received, received)
+    assert found.starts_at == datetime(2027, 1, 8, tzinfo=UTC) + timedelta(hours=utc)

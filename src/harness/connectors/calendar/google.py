@@ -27,7 +27,7 @@ from harness.connectors.gmail.inbox import InboxError
 EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 """Of the main calendar of the account."""
 _ADD_URL = f"{EVENTS_URL}?sendUpdates=none"
-_READ_URL = re.compile(rf"{re.escape(EVENTS_URL)}(?:/[0-9a-v]+)?\?[^#]*")
+_READ_URL = re.compile(rf"{re.escape(EVENTS_URL)}(?:/[0-9a-v]+)?\?[^#\s]*")
 
 
 class CalendarError(Exception):
@@ -80,7 +80,7 @@ def send(request: Request) -> bytes:
     allowed = (
         (method == "GET" and _READ_URL.fullmatch(url))
         or (method == "POST" and url == _ADD_URL)
-        or url in (TOKEN_URL, REVOKE_URL)
+        or (method == "POST" and url in (TOKEN_URL, REVOKE_URL))
     )
     if not allowed:
         raise ValueError("not a request the Calendar connector may send")
