@@ -76,7 +76,7 @@ emails to each other in memory, not through ADK events. Each agent has its own t
 `harness.agents.planner` reads a typed question and returns a `Plan`: the email, Slack and news agents, one or more of them, or nobody.
 `harness.agents.dispatch` runs the plan, one agent after the other, and gives each agent its own part of the question. The agents
 never see each other's results, so no email or Slack content reaches the news agent. Code shows their answers side by side. If one
-agent fails, the other answer is still shown (ADR 0009). `uv run python evals/routing.py` measures the routing with the real model.
+agent fails, the other answer is still shown (ADR 0009). The model hears of Slack only if the question has a word such as Slack, channel or thread. `uv run python evals/routing.py` measures the routing with the real model.
 
 ## Email agent
 `harness.agents.email` reads the mail and drafts an `EmailReport` (`items`, `answer`, `confidence`). For a question it

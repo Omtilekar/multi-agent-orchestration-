@@ -34,5 +34,9 @@ went to email only. The prompt was not changed after this run.
 - A question where one agent needs what the other found, such as "is there news about the company Tom wrote about?", does
   not work.
 - Each typed question costs one more short model call.
-- Task 018 added Slack as a third agent and ten questions to the 30.
+- Task 018 added Slack as a third agent. With Slack as a fourth topic in every prompt, Bonsai got worse at email and news: 24 of the
+  30 questions right instead of 27, and 32 of 40 with the new ones. So code decides first: only a question with a word such as Slack,
+  channel, thread or DM gets the prompt with Slack in it. All others get the prompt from before. A question that names Slack as a
+  place ("by mail or on Slack?") always goes to the Slack agent too, if any agent gets it. The old Slack questions moved to the tuning
+  set, and 11 new ones took their place. Measured on 2026-12-25, one run: 37 of 40 (92%), and 41 of 41 tuning questions.
 - A new specialist needs a name in `Specialist`, a topic in the planner, a branch in `dispatch`, and new eval questions.

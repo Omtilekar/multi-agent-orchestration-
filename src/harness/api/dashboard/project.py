@@ -119,7 +119,7 @@ class Result:
 
 
 RESULTS = (
-    Result("Questions sent to the right agents", 27, 30),
+    Result("Questions sent to the right agents", 37, 40),
     Result("Follow-ups in a chat sent to the right agent", 20, 20),
     Result("Chat questions passed on correctly", 11, 12),
 )

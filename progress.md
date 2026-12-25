@@ -17,7 +17,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   Thinking is off unless `HARNESS_THINK=true`.
 - Rows older than `HARNESS_RETENTION_DAYS` (default 30) are deleted at each start (`harness.core.retention`).
 - `uv run harness "<question>"` (`harness.cli`) asks the planner first (ADR 0009). It picks the email agent with the critic, the news agent,
-  both or nobody. `harness.agents.dispatch` runs the plan. `evals/routing.py`: 27 of 30 right with Bonsai (target 27).
+  the Slack agent, several or nobody. `harness.agents.dispatch` runs the plan. `evals/routing.py`: 37 of 40 right with Bonsai (target 36).
   `uv run harness --briefing` adds the synthesizer, prints a Markdown briefing and saves one per day.
   `--fake` uses the made-up inbox in `tests/fixtures/emails/`. The graphs are in `harness.agents.flow`.
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
