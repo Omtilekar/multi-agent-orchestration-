@@ -68,12 +68,16 @@ def _field_guide() -> str:
 class EmailReader:
     """Reads for one question. With `days`, code does the search, and the agent only sorts the result."""
 
-    def __init__(self, run: Run, question: str, days: int | None = None) -> None:
+    def __init__(
+        self, run: Run, question: str, days: int | None = None, background: str = ""
+    ) -> None:
+        """`background` is what the question may refer to. It takes room from the emails."""
         max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
+        max_bytes -= len(background.encode())
         if max_bytes <= 0:
             raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the email agent")
         self._run = run
-        self._question = question
+        self._message = f"{background}\n\nQuestion: {question}" if background else question
         self._days = days
         self.tools = EmailTools(run.inbox, run.now, max_bytes)
         steps = f"Your answer has these fields:\n{_field_guide()}\n" if days else _SEARCH_STEPS
@@ -89,7 +93,7 @@ class EmailReader:
     async def read(self, problems: list[str]) -> str:
         """One try. `problems` says what was wrong with the last one. Returns the answer as text."""
         self.tools.start_prompt()
-        message = self._question
+        message = self._message
         if self._days:
             args = {"days": self._days}
             found = await audited_call(self._run.audit, AGENT_NAME, self.tools.search_emails, args)

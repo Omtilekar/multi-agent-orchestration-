@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
+from harness.agents.chat import ChatOutputError, chat_part, email_part, news_part
 from harness.agents.dispatch import Answer, carry_out
 from harness.agents.flow import write_briefing
 from harness.agents.markdown import notes, to_markdown
@@ -48,9 +49,12 @@ from harness.core.errors import ToolError
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
-from harness.llm import LlmSettings, ModelCallError
+from harness.llm import LlmSettings, LocalEmbedder, ModelCallError
+from harness.memory import ChatMemory
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    ChatAnswer,
+    ChatTurn,
     EmailCategory,
     EmailResult,
     Headline,
@@ -64,6 +68,7 @@ from harness.schemas import (
 from harness.storage import (
     AuditRepository,
     BriefingRepository,
+    ChatRepository,
     Database,
     TaskRepository,
     database_path,
@@ -89,7 +94,8 @@ FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
 DEFAULT_QUESTION = "What needs my attention?"
 MAX_BRIEFING_DAYS = 7
 NO_AGENT = "None of the agents can answer that. They can look in your email inbox, and at this week's AI news."
-_NAMES = {Specialist.EMAIL: "Your email", Specialist.NEWS: "AI news"}
+_NAMES = {Specialist.EMAIL: "Your email", Specialist.NEWS: "AI news", Specialist.CHAT: "Chat"}
+CHAT_COMMANDS = "/quit stops the chat, and /forget deletes all saved chats."
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -104,6 +110,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--briefing",
         action="store_true",
         help="write the daily briefing: your email since the last one, at least since yesterday",
+    )
+    mode.add_argument(
+        "--chat", action="store_true", help="ask several questions; remembers earlier chats"
     )
     mode.add_argument("--news", action="store_true", help="show AI news headlines and summaries")
     mode.add_argument(
@@ -130,6 +139,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_gmail()
     if args.login or args.logout:
         return _sign_in() if args.login else _sign_out()
+    if args.chat:
+        if args.question is not None:
+            parser.error("--chat takes no question")
+        with _quiet_adk():
+            return _chat(fake=args.fake)
     if args.briefing:
         if args.question is not None:
             parser.error("--briefing takes no question")
@@ -214,32 +228,46 @@ def _check_gmail() -> int:
     return 0
 
 
-def _run(question: str | None, *, fake: bool) -> int:
-    """Answer the question, or write the briefing if there is none."""
+def _prepare() -> tuple[LlmSettings, Database] | None:
+    """Settings and database, with old records deleted. None if the user was told what is wrong."""
     try:
         load_env()
         settings = LlmSettings.from_env()
         keep_days = retention_days()
     except ValueError as error:  # these messages never quote a value
-        return _fail(f"Settings problem: {error}")
-
+        _fail(f"Settings problem: {error}")
+        return None
     try:
         database = Database(database_path())
         delete_old_records(database, keep_days)
     except (OSError, sqlite3.Error) as error:
-        return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
+        _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
+        return None
+    return settings, database
 
+
+def _new_run(settings: LlmSettings, database: Database, token: AccessToken | None) -> Run:
+    """`token` is None for the made-up inbox."""
     now = datetime.now().astimezone()
-    token = None if fake else AccessToken(WindowsSignInStore())
-    run_id = uuid4().hex
-    run = Run(
-        run_id=run_id,
+    return Run(
+        run_id=uuid4().hex,
         inbox=GmailInbox(token) if token else FakeInbox.from_file(FAKE_INBOX, now),
         settings=settings,
         audit=AuditRepository(database),
         board=TaskBoard(TaskRepository(database)),
         now=now,
     )
+
+
+def _run(question: str | None, *, fake: bool) -> int:
+    """Answer the question, or write the briefing if there is none."""
+    if (ready := _prepare()) is None:
+        return 1
+    settings, database = ready
+
+    token = None if fake else AccessToken(WindowsSignInStore())
+    run = _new_run(settings, database, token)
+    run_id = run.run_id
     try:
         if question is None:
             _start_reading({Specialist.EMAIL}, token, settings)
@@ -257,18 +285,105 @@ def _run(question: str | None, *, fake: bool) -> int:
     return 0
 
 
-def _answer(run: Run, question: str, token: AccessToken | None) -> str:
-    """`token` is None for the made-up inbox and news."""
+def _chat(*, fake: bool) -> int:
+    """Questions until the user stops. A failed one does not end the chat."""
+    if (ready := _prepare()) is None:
+        return 1
+    settings, database = ready
+    token = None if fake else AccessToken(WindowsSignInStore())
+    embedder = LocalEmbedder(settings, AuditRepository(database))
+    memory = ChatMemory(ChatRepository(database), embedder, made_up=fake)
+    print(f"Ask about your email or this week's AI news. {CHAT_COMMANDS}")
+    explained = False
+    while True:
+        try:
+            text = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if text == "/quit":
+            return 0
+        if text == "/forget":
+            _forget(memory, database)
+        elif text.startswith("/"):
+            print(CHAT_COMMANDS)
+        elif len(text) > MAX_GOAL_CHARS:
+            print(f"That is too long: {MAX_GOAL_CHARS} characters at most.")
+        elif text:
+            try:
+                _print(_answer(_new_run(settings, database, token), text, token, memory))
+            except KeyboardInterrupt:
+                _fail("Stopped.")
+            except Exception as error:
+                _fail(_explain(error))
+            if memory.failure and not explained:
+                explained = True
+                print(f"\n{_no_memory(memory.failure, settings)}")
+
+
+def _no_memory(error: ModelCallError, settings: LlmSettings) -> str:
+    text = "Older chats were not searched, only the last answers of this one were used."
+    if error.status_code == 404:
+        return f"{text} To fix that, run: ollama pull {settings.embed_model}"
+    return f"{text} The model {settings.embed_model} did not answer ({error.error_type})."
+
+
+def _forget(memory: ChatMemory, database: Database) -> None:
+    kind = "chats about the made-up inbox" if memory.made_up else "chats"
+    try:
+        if input(f"Delete all saved {kind}? Type yes: ").strip().lower() != "yes":
+            print("Nothing was deleted.")
+            return
+    except (EOFError, KeyboardInterrupt):
+        print("\nNothing was deleted.")
+        return
+    try:
+        count = memory.forget()
+        database.compact()  # else the text stays readable in the file
+    except sqlite3.Error as error:
+        _fail(f"The chats could not be deleted completely: {type(error).__name__}. Try again.")
+    else:
+        print(
+            f"Deleted {count} saved answers. The questions stay in the list of past runs until they"
+            " are too old."
+        )
+
+
+def _answer(
+    run: Run, question: str, token: AccessToken | None, memory: ChatMemory | None = None
+) -> str:
+    """`token` is None for the made-up inbox and news. With a `memory`, the question is part of a chat."""
+    context = asyncio.run(memory.context(run.run_id, question)) if memory else None
     if question == DEFAULT_QUESTION:  # it is always about email
         plan = Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)])
     else:
         print("Choosing who can answer that...", flush=True)
-        plan = asyncio.run(make_plan(run, question))
+        plan = asyncio.run(make_plan(run, question, context))
     if not plan.steps:
         return NO_AGENT
     _start_reading(plan.agents, token, run.settings)
-    answer = asyncio.run(carry_out(run, plan, None if token else FAKE_NEWS))
-    return render_answer(answer, plan, run.now)
+    answer = asyncio.run(carry_out(run, plan, None if token else FAKE_NEWS, context))
+    text = render_answer(answer, plan, run.now)
+    if memory:
+        try:
+            memory.save(_turn(run, memory, question, plan, answer))
+        except sqlite3.Error as error:
+            text += f"\n\nThis answer could not be saved: {type(error).__name__}."
+    return text
+
+
+def _turn(run: Run, memory: ChatMemory, question: str, plan: Plan, answer: Answer) -> ChatTurn:
+    parts = {step.agent: step.question for step in plan.steps}
+    return ChatTurn(
+        session_id=memory.session_id,
+        run_id=run.run_id,
+        asked_at=run.now,
+        made_up=memory.made_up,
+        question=question,
+        email=email_part(answer.email, run.now) if answer.email else None,
+        news=news_part(parts[Specialist.NEWS], answer.news) if answer.news else None,
+        chat=chat_part(answer.chat) if answer.chat else None,
+    )
 
 
 def _start_reading(
@@ -277,7 +392,7 @@ def _start_reading(
     if token and agents == {Specialist.EMAIL}:
         token.get()  # a missing sign-in is explained now, not after a model call
     inbox, news = ("your Gmail inbox", "the AI news") if token else ("the made-up inbox", "news")
-    names = {Specialist.EMAIL: inbox, Specialist.NEWS: news}
+    names = {Specialist.EMAIL: inbox, Specialist.NEWS: news, Specialist.CHAT: "our chats"}
     places = " and ".join(name for agent, name in names.items() if agent in agents)
     print(f"Asking {settings.model} about {places}...\n", flush=True)
 
@@ -288,6 +403,10 @@ def _explain(error: Exception) -> str:
         return f"{error}. Is Ollama running, and is the model installed?"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
+    if isinstance(error, InboxError):
+        return f"{error}."
+    if isinstance(error, ChatOutputError):
+        return f"The chat agent gave up: {error}"
     if isinstance(error, AgentOutputError):
         return f"The email agent gave up: {error}"
     if isinstance(error, NewsError):
@@ -317,17 +436,9 @@ def briefing_days(today: date, last: date | None) -> int:
 
 def _news(fake_folder: Path | None) -> int:
     """Headlines first. A summary, and with it the model, only when the user picks one."""
-    try:
-        load_env()
-        settings = LlmSettings.from_env()
-        keep_days = retention_days()
-    except ValueError as error:  # these messages never quote a value
-        return _fail(f"Settings problem: {error}")
-    try:
-        database = Database(database_path())
-        delete_old_records(database, keep_days)
-    except (OSError, sqlite3.Error) as error:
-        return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
+    if (ready := _prepare()) is None:
+        return 1
+    settings, database = ready
 
     run_id = uuid4().hex
     audit, board = AuditRepository(database), TaskBoard(TaskRepository(database))
@@ -461,6 +572,8 @@ def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
             text = f"{render(answer.email, now)}\n\nConfidence: {answer.email.confidence}."
         elif step.agent is Specialist.NEWS and answer.news:
             text = render_news(answer.news, now)
+        elif step.agent is Specialist.CHAT and answer.chat:
+            text = render_chat(answer.chat)
         else:
             text = f"No answer. {_explain(answer.failures[step.agent])}"
         if len(plan.steps) > 1:
@@ -471,6 +584,14 @@ def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
     if plan.fallback:
         parts.append("The planner gave no usable plan, so only your email was searched.")
     return "\n\n".join(parts)
+
+
+def render_chat(result: ChatAnswer) -> str:
+    """Says where the answer comes from, because a small model can sound sure of anything."""
+    note = "From our chats and what the model knows. No email or news was searched."
+    if result.new_number:
+        note += " A number in it is not from our chats, so check it."
+    return f"{_line(result.answer)}\n\n{note}"
 
 
 def render_news(result: NewsAnswer, now: datetime) -> str:

@@ -18,6 +18,8 @@ class Specialist(StrEnum):
 
     EMAIL = "email"
     NEWS = "news"
+    CHAT = "chat"
+    """Only in a chat: gets the parts that no other agent can answer."""
 
 
 class Topic(StrEnum):

@@ -19,6 +19,7 @@ _ENV_VARS = {
     "timeout_s": "HARNESS_MODEL_TIMEOUT_S",
     "num_ctx": "HARNESS_NUM_CTX",
     "think": "HARNESS_THINK",
+    "embed_model": "HARNESS_EMBED_MODEL",
 }
 
 
@@ -30,6 +31,12 @@ def require_local_model(name: str) -> str:
     tag = name.rpartition(":")[2].lower()
     if tag == "cloud" or tag.endswith("-cloud"):
         raise ValueError("Ollama cloud models are not allowed: the prompt would leave this machine")
+    return name
+
+
+def require_local_embed_model(name: str) -> str:
+    """The same for an embedding model, whose name has no `ollama_chat/` in front."""
+    require_local_model(f"ollama_chat/{name}")
     return name
 
 
@@ -57,6 +64,7 @@ class LlmSettings(BaseModel):
     timeout_s: float = Field(default=300.0, gt=0)
     num_ctx: int = Field(default=8192, gt=0)
     think: bool = False  # much slower when on (ADR 0005)
+    embed_model: Annotated[str, AfterValidator(require_local_embed_model)] = "nomic-embed-text"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Self:

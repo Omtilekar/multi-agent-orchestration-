@@ -81,6 +81,25 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         """,
         "CREATE INDEX critic_flags_run ON critic_flags (run_id)",
     ),
+    (
+        """
+        CREATE TABLE chat_turns (
+            position INTEGER PRIMARY KEY,
+            id TEXT NOT NULL UNIQUE,
+            session_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            asked_at TEXT NOT NULL,
+            made_up INTEGER NOT NULL,
+            question TEXT NOT NULL,
+            email TEXT,
+            news TEXT,
+            chat TEXT,
+            embed_model TEXT,
+            vector BLOB
+        ) STRICT
+        """,
+        "CREATE INDEX chat_turns_session ON chat_turns (session_id)",
+    ),
 )
 
 

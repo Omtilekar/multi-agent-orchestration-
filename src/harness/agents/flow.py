@@ -24,8 +24,9 @@ from harness.schemas import Briefing, CriticFlagKind, EmailResult, TaskStatus
 _RETRY, _DONE = "retry", "done"
 
 
-async def answer_question(run: Run, question: str) -> EmailResult:
-    return await _run_graph(run, _Steps(run, question), brief=False)
+async def answer_question(run: Run, question: str, background: str = "") -> EmailResult:
+    """`background` is what was said before, if the question is part of a chat."""
+    return await _run_graph(run, _Steps(run, question, background=background), brief=False)
 
 
 async def write_briefing(run: Run, days: int) -> Briefing:
@@ -66,10 +67,12 @@ async def _run_graph(run: Run, steps: _Steps, *, brief: bool) -> EmailResult:
 class _Steps:
     """The nodes of one graph run, and what they have made so far."""
 
-    def __init__(self, run: Run, question: str, days: int | None = None) -> None:
+    def __init__(
+        self, run: Run, question: str, days: int | None = None, background: str = ""
+    ) -> None:
         self._run = run
         self._question = question
-        self._reader = email_agent.EmailReader(run, question, days)
+        self._reader = email_agent.EmailReader(run, question, days, background)
         self._text = ""
         self._problems: list[str] = []
         self._retries = 0
