@@ -52,11 +52,14 @@ class EmailTools:
         """The shown emails that may do so."""
         self.searches = 0
         """In this prompt."""
+        self.only_withheld = False
+        """A search in this prompt matched nothing but withheld emails."""
 
     def start_prompt(self) -> None:
         """The model starts again with an empty context, so the whole budget is free."""
         self._bytes_left = self._max_bytes
         self.searches = 0
+        self.only_withheld = False
 
     @property
     def left_out(self) -> int:
@@ -113,6 +116,7 @@ class EmailTools:
                     self.in_doubt.add(number)
                 if number not in self.withheld:
                     views.append(self._view(number, email))
+        self.only_withheld |= withheld > 0 and not (views or missed or adverts_missed)
         return EmailSearchResult(
             emails=views,
             withheld=withheld,

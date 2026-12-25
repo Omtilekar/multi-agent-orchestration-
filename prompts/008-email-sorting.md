@@ -1,6 +1,6 @@
 # 008: Sort email better
 
-Status: in progress
+Status: done
 Branch: claude/project-thread-ohc3wh
 Milestone: M1
 
@@ -28,4 +28,11 @@ first real run, a balance transfer offer, a "re-apply" notice and a prize survey
 ## Acceptance
 - [x] Made-up emails that copy the four patterns are in the test inbox
 - [x] ruff, mypy, pytest green
-- [ ] Bonsai marks none of them `urgent` or `reply`
+- [x] Bonsai marks none of them `urgent` or `reply`
+
+## Completion report
+- **Changed:** the files listed above.
+- **Tested:** ruff, mypy and pytest, also in CI on Windows. Four rounds with Bonsai on Om's PC, on made-up mail only.
+- **Found in the trials:** without a tool the model never saw what the categories mean, so the briefing prompt now says it. Code
+  makes mail urgent if its quoted deadline is today or tomorrow.
+- **Deferred:** adverts without any header or label are sorted by the model alone. Not yet tried on the real inbox.

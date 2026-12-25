@@ -31,6 +31,7 @@ MAX_RETRIES = 2
 MAX_OUTPUT_TOKENS = 128
 MAX_SUMMARY_CHARS = 300  # summaries are saved, so they must not hold a whole email
 WITHHELD_SUMMARY = "Contains text that gives orders to an AI, so its text was not read."
+ONLY_WITHHELD = "What matches gives orders to an AI, so its text was not read. See it below."
 
 _EMAIL_NUMBER = re.compile(r"\bemails? ?(?:#|no\. ?|number )\d", re.IGNORECASE)
 
@@ -106,7 +107,7 @@ def to_result(
     items = {
         item.email: EmailItem(
             email_id=email.id,
-            category=corrected(item, email),
+            category=corrected(item, email, tools.now),
             summary=item.summary[:MAX_SUMMARY_CHARS],
             deadline=quoted_deadline(item, email),
         )
@@ -123,7 +124,7 @@ def to_result(
     if checked.problems:
         warnings.insert(0, "The answer still had mistakes after the last try. Check the emails.")
     return EmailResult(
-        answer=report.answer,
+        answer=ONLY_WITHHELD if tools.only_withheld and not report.items else report.answer,
         items=list(items.values()),
         sources=[_source(tools.shown[number]) for number in dict.fromkeys([*items, *doubtful])],
         confidence=cap_confidence(
