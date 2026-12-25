@@ -11,6 +11,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Ask the agent (needs Ollama): `uv run harness --fake "What needs my attention?"` (made-up mail),
   or `uv run harness --fake --briefing`. Without
   `--fake` it reads Om's real Gmail: never run that yourself, the output is personal data.
+- AI news (public sites, needs Ollama for summaries): `uv run harness --news`, or with `--fake`
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
 - Real Gmail (manual only, never CI): `uv run pytest -m integration`
 - Real Ollama (manual only): `uv run pytest -m ollama`

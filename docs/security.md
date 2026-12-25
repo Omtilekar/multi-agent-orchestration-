@@ -4,13 +4,15 @@
 
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
-model. Gmail itself receives the search words of each search. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
+model. Gmail itself receives the search words of each search. The news sites receive plain requests for their public
+feeds and for the articles the user opens, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
 
 ## Permissions (V1)
 | Connector | Scope | Tier | Approval |
 | --- | --- | --- | --- |
 | Gmail | `gmail.readonly` | read | none needed (read-only) |
 | Slack (M8) | channel/DM history, users (read) | read | none needed (read-only) |
+| AI news | public websites | read | none needed (read-only) |
 | Any write action | n/a | write | not available in V1 |
 
 ## Threats and defences
@@ -19,7 +21,9 @@ model. Gmail itself receives the search words of each search. A cloud model may 
 | Prompt injection in an email | Read-only tools, so worst case is a bad summary; sender, subject and body sit in a labelled block, from which the closing tag is removed; sources are filled in by code. An email with a known wording is withheld from every model and listed as suspicious; the critic agent looks for others and adds a note (ADR 0008) |
 | Email text posing as part of the briefing | Markdown characters in email text are escaped, so it cannot add headings, pictures or links with another text. A plain web address can still be clickable in some viewers |
 | An email that makes the agent drop other emails | The briefing names, by code, the emails from people and programs that were read but not listed |
-| Terminal codes in an email | Control characters are removed before printing |
+| Prompt injection in a news article | The model that reads it has no tools and sees no personal data, so the worst case is a bad summary; the text sits in a labelled block |
+| Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline |
+| Terminal codes in an email | Control characters are removed before printing, also for news |
 | OAuth token theft | Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
 | Text hidden in an HTML email | Parts hidden with common inline styles are left out. Other tricks still reach the model, such as white text, or a plain-text version that says something else than the HTML the user sees |

@@ -7,9 +7,11 @@ requires-python = ">=3.12,<3.14"
 license = { text = "Proprietary (private until V1)" }
 authors = [{ name = "Om Tilekar" }]
 dependencies = [
+    "anyio>=4.9",
     # Pinned exactly: ADK ships breaking changes inside 2.x. Upgrade on purpose, gated by evals (ADR 0001).
     "google-adk==2.17.1",
     "litellm>=1.114",
+    "mcp>=2.4,<3",
     "pydantic>=2.10",
 ]
 

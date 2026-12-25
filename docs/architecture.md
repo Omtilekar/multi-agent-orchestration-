@@ -26,7 +26,8 @@ flowchart LR
     GM -. OAuth over HTTPS .- G((Google))
 ```
 
-Only the Gmail API call leaves the machine, to fetch your own mail. It carries the model's search words, which can
+Only two kinds of calls leave the machine: requests for public news (`harness --news`), which hold nothing personal,
+and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email, to Google, which already has that email. No model call leaves it.
 
 ## Modules
@@ -118,6 +119,12 @@ briefings are not saved.
   class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
+## News agent
+`harness --news` lists headlines without a model call. When the user picks one, `harness.agents.news.summarize_article`
+makes a `NewsSummary` from that one article, as one task. Code calls the tools of the news MCP server
+([connectors.md](connectors.md)); the agent itself has none, because the article is untrusted. An article that is longer
+than the context is cut, and the summary says so.
+
 ## Database
 One SQLite file, `harness.db` in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
 root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
@@ -144,4 +151,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0004 uv for packaging](decisions/0004-uv-for-packaging.md)
 - [0005 bonsai-2:9b as the default local model](decisions/0005-bonsai-default-local-model.md)
 - [0006 Gmail without a client library](decisions/0006-gmail-without-client-library.md)
+- [0007 AI news through a local MCP server](decisions/0007-ai-news-through-local-mcp-server.md)
 - [0008 How the critic treats orders to an AI](decisions/0008-critic-and-orders-to-an-ai.md)

@@ -39,5 +39,7 @@ uv run harness --fake --briefing
 The last two commands need Ollama and the model in `.env`. They use a made-up inbox, so no real email is read.
 `--briefing` writes the daily briefing as Markdown. To use your own Gmail, read-only, follow [docs/gmail-setup.md](docs/gmail-setup.md).
 
+For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
+
 Developer guide: [docs/development.md](docs/development.md). Security model:
 [docs/security.md](docs/security.md).

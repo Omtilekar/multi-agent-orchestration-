@@ -8,13 +8,19 @@ import logging
 import sqlite3
 import sys
 import webbrowser
-from collections.abc import Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from concurrent.futures import wait
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from functools import partial
+from pathlib import Path
 from uuid import uuid4
+
+from anyio.from_thread import BlockingPortal, start_blocking_portal
 
 from harness.agents.flow import answer_question, write_briefing
 from harness.agents.markdown import notes, to_markdown
+from harness.agents.news import NewsOutputError, summarize_article
 from harness.agents.run import AgentOutputError, Run
 from harness.connectors.gmail import (
     AccessToken,
@@ -35,12 +41,20 @@ from harness.connectors.gmail.google import (
     GmailUnreachableError,
 )
 from harness.connectors.gmail.tools import describe_time
+from harness.connectors.news import NewsClient, NewsError, open_news
 from harness.core.errors import ToolError
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
 from harness.llm import LlmSettings, ModelCallError
-from harness.schemas import MAX_GOAL_CHARS, EmailCategory, EmailResult
+from harness.schemas import (
+    MAX_GOAL_CHARS,
+    EmailCategory,
+    EmailResult,
+    Headline,
+    HeadlineList,
+    NewsSummary,
+)
 from harness.storage import (
     AuditRepository,
     BriefingRepository,
@@ -64,7 +78,7 @@ _GMAIL_HELP[GmailAnswerUnreadableError.__name__] = (
     f"{GmailAnswerUnreadableError()}. Run: uv run harness --check"
 )
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
-
+FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
 
 DEFAULT_QUESTION = "What needs my attention?"
 MAX_BRIEFING_DAYS = 7
@@ -75,19 +89,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="harness", description="Ask the email agent about your Gmail inbox. It can only read."
     )
     parser.add_argument("question", nargs="?", help=f"default: {DEFAULT_QUESTION}")
-    parser.add_argument("--fake", action="store_true", help="use the made-up inbox")
+    parser.add_argument("--fake", action="store_true", help="use the made-up inbox or news")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--briefing",
         action="store_true",
         help="write the daily briefing: your email since the last one, at least since yesterday",
     )
+    mode.add_argument("--news", action="store_true", help="show AI news headlines and summaries")
     mode.add_argument("--login", action="store_true", help="sign in to Gmail")
     mode.add_argument("--logout", action="store_true", help="forget the Gmail sign-in")
     mode.add_argument(
         "--check", action="store_true", help="test the Gmail connection; shows no email text"
     )
     args = parser.parse_args(argv)
+    if args.fake and (args.login or args.logout or args.check):
+        parser.error("--fake does not go with --login, --logout or --check")
+    if args.news:
+        if args.question is not None:
+            parser.error("--news takes no question")
+        with _quiet_adk():
+            return _news(FAKE_NEWS if args.fake else None)
     if args.check:
         return _check_gmail()
     if args.login or args.logout:
@@ -258,6 +280,115 @@ def briefing_days(today: date, last: date | None) -> int:
     """From the day of the last briefing until today, but at least yesterday and at most a week."""
     days = (today - last).days + 1 if last else 2
     return min(max(days, 2), MAX_BRIEFING_DAYS)
+
+
+def _news(fake_folder: Path | None) -> int:
+    """Headlines first. A summary, and with it the model, only when the user picks one."""
+    try:
+        load_env()
+        settings = LlmSettings.from_env()
+        keep_days = retention_days()
+    except ValueError as error:  # these messages never quote a value
+        return _fail(f"Settings problem: {error}")
+    try:
+        database = Database(database_path())
+        delete_old_records(database, keep_days)
+    except (OSError, sqlite3.Error) as error:
+        return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
+
+    run_id = uuid4().hex
+    audit, board = AuditRepository(database), TaskBoard(TaskRepository(database))
+
+    async def summarize(news: NewsClient, headline: Headline) -> NewsSummary | None:
+        article = await news.read_article(headline.id)
+        if not article.text:
+            return None
+        return await summarize_article(
+            article, run_id=run_id, settings=settings, audit=audit, board=board
+        )
+
+    print("Getting the AI news...\n", flush=True)
+    try:
+        # The news server lives in the portal's thread, so this one can wait for the keyboard.
+        with (
+            start_blocking_portal() as portal,
+            portal.wrap_async_context_manager(open_news(audit, run_id, fake_folder)) as news,
+        ):
+            # Errors are handled in here: on their way out, the portal would wrap them in groups.
+            try:
+                found = _wait_for(portal, news.list_headlines)
+                _print(render_headlines(found, datetime.now().astimezone()))
+                if not found.headlines:
+                    return 1 if found.failed_sources else 0
+                while headline := _pick(found.headlines):
+                    print(f"\nReading and summarizing with {settings.model}...\n", flush=True)
+                    try:
+                        summary = _wait_for(portal, partial(summarize, news, headline))
+                    except ModelCallError as error:
+                        _fail(f"{error}. Is Ollama running, and is the model installed?")
+                    except (NewsError, NewsOutputError) as error:
+                        _fail(f"No summary: {error}.")
+                    else:
+                        no_text = f"The site does not let the harness read this one: {headline.url}"
+                        _print(render_summary(summary) if summary else no_text)
+                return 0
+            except KeyboardInterrupt:
+                return _fail("Stopped.")
+            except Exception as error:
+                return _fail(f"The run failed: {type(error).__name__} (run {run_id})")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:
+        return _fail(f"The news server did not start: {type(error).__name__} (run {run_id})")
+
+
+def _wait_for[T](portal: BlockingPortal, work: Callable[[], Awaitable[T]]) -> T:
+    """Wakes up often, because Windows ignores Ctrl+C during one long wait."""
+    future = portal.start_task_soon(work)
+    try:
+        while not future.done():
+            wait([future], timeout=0.2)
+    except KeyboardInterrupt:
+        future.cancel()
+        raise
+    return future.result()
+
+
+def _pick(headlines: Sequence[Headline]) -> Headline | None:
+    """Ask for a number until it fits. None if the user is done, or if there is no keyboard."""
+    while True:
+        try:
+            text = input(f"\nNumber for a summary (1-{len(headlines)}), or Enter to stop: ").strip()
+        except EOFError:
+            print()
+            return None
+        if text.lower() in ("", "q"):
+            return None
+        if text.isascii() and text.isdigit() and 1 <= int(text[:6]) <= len(headlines):
+            return headlines[int(text[:6]) - 1]
+
+
+def render_headlines(found: HeadlineList, now: datetime) -> str:
+    lines = [
+        f"{number:>2}. {_line(item.title)}\n    {item.source}, {describe_time(item.published_at, now)}"
+        for number, item in enumerate(found.headlines, 1)
+    ]
+    if not lines:
+        lines.append("No AI news found." if not found.failed_sources else "No news site answered.")
+    if found.failed_sources:
+        lines.append(f"\nCould not read: {', '.join(found.failed_sources)}")
+    return "\n".join(lines)
+
+
+def render_summary(result: NewsSummary) -> str:
+    lines = [_line(result.headline.title), "", _line(result.summary)]
+    if result.points:
+        lines += ["", *(f"- {_line(point)}" for point in result.points)]
+    if result.maybe_partial:
+        lines += ["", "The site gave only a short text, so this may miss most of the article."]
+    if result.cut:
+        lines += ["", "The article is long: only its first part was summarized."]
+    return "\n".join([*lines, "", f"{result.headline.source}: {_line(result.headline.url)}"])
 
 
 def render(result: EmailResult, now: datetime) -> str:

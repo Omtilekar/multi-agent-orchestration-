@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<title>Made-up feed</title><link>https://techcrunch.com/</link>
+<item><title>Made-up lab Quillmind releases a small open model</title>
+<link>https://techcrunch.com/made-up/quillmind-open-model/</link>
+<pubDate>HOURS_AGO_3</pubDate>
+<description><![CDATA[<p>Quillmind says its 4B model runs on a laptop&#8230;</p>]]></description></item>
+<item><title>An article on another site</title><link>https://ads.example/buy</link>
+<pubDate>HOURS_AGO_1</pubDate><description>Not from this source.</description></item>
+<item><title>Old story</title><link>https://techcrunch.com/made-up/old/</link>
+<pubDate>HOURS_AGO_400</pubDate><description>Old.</description></item>
+</channel></rss>
