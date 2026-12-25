@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -81,3 +83,39 @@ def test_a_database_from_a_newer_harness_is_refused(
 def test_first_start_in_several_threads_at_once(tmp_path: Path) -> None:
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(Database, [tmp_path / "harness.db"] * 4))
+
+
+def test_a_busy_writer_does_not_keep_another_one_waiting(tmp_path: Path) -> None:
+    base = Database(tmp_path / "harness.db")
+    started, done = threading.Event(), threading.Event()
+
+    def write_all_the_time() -> None:
+        while not done.is_set():
+            with base.transaction():
+                started.set()
+                time.sleep(0.02)
+
+    with ThreadPoolExecutor(1) as pool:
+        busy = pool.submit(write_all_the_time)
+        assert started.wait(5)
+        try:
+            begin = time.monotonic()
+            for _ in range(5):
+                with base.transaction():
+                    pass
+            waited = time.monotonic() - begin
+        finally:
+            done.set()
+        busy.result()
+    assert waited < 3
+
+
+def test_a_writer_that_gives_up_leaves_the_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = Database(tmp_path / "harness.db")
+    monkeypatch.setattr(database, "_MAX_WAIT_S", 0.05)
+    with base.transaction(), pytest.raises(sqlite3.OperationalError), base.transaction():
+        pass
+    with base.transaction():
+        pass

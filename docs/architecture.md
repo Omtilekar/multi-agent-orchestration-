@@ -239,7 +239,7 @@ the records, `app.py` picks the page, `pages.py` and `html.py` write it, and `se
 ## Database
 One SQLite file, `harness.db` (`demo.db` for all runs with `--fake`) in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
 root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
-transaction uses its own connection, so threads and event loops can share them. Schema changes are
+transaction uses its own connection, so threads and event loops can share them. Writers of one process take turns in the order they asked. Schema changes are
 appended to `_MIGRATIONS` in `harness.storage.database` and run at the next start.
 
 - **Audit log:** `AuditRepository` is the recorder for `LocalLlm`. Tool calls are written by

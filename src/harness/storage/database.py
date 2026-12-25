@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
+from collections import deque
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -106,6 +109,8 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
 
 
 DEMO_FILE = "demo.db"
+_MAX_WAIT_S = 30
+"""For a turn to write. Only a transaction inside another one should ever take that long."""
 
 
 def database_path(env: Mapping[str, str] | None = None, *, made_up: bool = False) -> Path:
@@ -116,18 +121,58 @@ def database_path(env: Mapping[str, str] | None = None, *, made_up: bool = False
     return PROJECT_ROOT / (source.get("HARNESS_DATA_DIR") or "data") / name
 
 
+class _WriteQueue:
+    """Lets the threads of this process write in the order in which they asked.
+
+    SQLite only tries again every now and then, so a thread that writes all the time can keep another one
+    waiting until that gives up."""
+
+    def __init__(self) -> None:
+        self._mutex = threading.Lock()
+        self._busy = False
+        self._waiting: deque[threading.Event] = deque()
+
+    @contextmanager
+    def turn(self) -> Iterator[None]:
+        with self._mutex:
+            mine = threading.Event()
+            if self._busy:
+                self._waiting.append(mine)
+            else:
+                self._busy = True
+                mine.set()
+        try:
+            if not mine.wait(_MAX_WAIT_S):
+                raise sqlite3.OperationalError("other writers took too long")
+            yield
+        finally:
+            self._leave(mine)
+
+    def _leave(self, mine: threading.Event) -> None:
+        with self._mutex:
+            if mine in self._waiting:  # gave up before its turn
+                self._waiting.remove(mine)
+            elif self._waiting:
+                self._waiting.popleft().set()
+            else:
+                self._busy = False
+
+
 class Database:
     """Opens a connection per transaction, so any thread or event loop can use the same instance."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self._writes = _WriteQueue()
         path.parent.mkdir(parents=True, exist_ok=True)
         self._migrate()
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Commit when the block ends, roll back if it raises. Waits up to 5 s for other writers."""
-        with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as connection:
+        """Commit when the block ends, roll back if it raises. Waits for the other
+        writers of this process, and then up to 5 s for those of another one. Not inside another one."""
+        connect = partial(sqlite3.connect, self.path, timeout=5, isolation_level=None)
+        with self._writes.turn(), closing(connect()) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -150,7 +195,8 @@ class Database:
     def compact(self) -> None:
         """Rebuild the file from its live rows. Else the text of deleted and changed rows stays readable
         in it, and SQLite's `secure_delete` misses some copies."""
-        with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as connection:
+        connect = partial(sqlite3.connect, self.path, timeout=5, isolation_level=None)
+        with self._writes.turn(), closing(connect()) as connection:
             connection.execute("PRAGMA temp_store = MEMORY")  # no second copy in the temp folder
             connection.execute("VACUUM")
 
