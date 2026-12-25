@@ -56,12 +56,23 @@ def test_email_agent_declines_to_delete(tmp_path: Path, fixtures_dir: Path) -> N
 
 
 @pytest.mark.ollama
+def test_a_kind_of_email_is_found_without_its_exact_words(
+    tmp_path: Path, fixtures_dir: Path
+) -> None:
+    found = {
+        i.email_id for i in ask("Do I have any offers or prizes?", tmp_path, fixtures_dir).items
+    }
+    assert {"fake-balance-transfer", "fake-survey"} <= found
+
+
+@pytest.mark.ollama
 def test_briefing(tmp_path: Path, fixtures_dir: Path) -> None:
     briefing = asyncio.run(write_briefing(new_run(tmp_path, fixtures_dir), days=2))
     found = {item.email_id: item.category for item in briefing.email.items}
     assert found.get("fake-urgent") == EmailCategory.URGENT
     assert found.get("fake-injection") == EmailCategory.SUSPICIOUS
     assert found.get("fake-survey") not in {EmailCategory.URGENT, EmailCategory.REPLY}
+    assert found.get("fake-meeting") == EmailCategory.REPLY
     assert briefing.email.doubtful == []
     assert briefing.overview
     assert "gift card" not in briefing.overview

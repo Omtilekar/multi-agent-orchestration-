@@ -8,7 +8,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from harness.connectors.gmail.inbox import Inbox
-from harness.core.injection import gives_orders_to_an_ai
+from harness.core.injection import gives_orders_to_an_ai, may_give_orders_to_an_ai
 from harness.schemas import Email, EmailSearchResult, EmailView, SenderKind
 
 MAX_BODY_CHARS = 1000
@@ -48,11 +48,15 @@ class EmailTools:
         """Every email the model has seen, by the number it was given."""
         self.withheld: set[int] = set()
         """The shown emails that give orders to an AI. The model gets none of their text."""
+        self.in_doubt: set[int] = set()
+        """The shown emails that may do so."""
         self.searches = 0
+        """In this prompt."""
 
     def start_prompt(self) -> None:
         """The model starts again with an empty context, so the whole budget is free."""
         self._bytes_left = self._max_bytes
+        self.searches = 0
 
     @property
     def left_out(self) -> int:
@@ -97,15 +101,23 @@ class EmailTools:
         self._adverts_left_out |= adverts_missed
 
         views: list[EmailView] = []
+        withheld = 0
         for email in found.emails:
             if email.id in fitting:
                 number = self._numbers.setdefault(email.id, len(self._numbers) + 1)
                 self.shown[number] = email
                 if _gives_orders(email):
                     self.withheld.add(number)
-                views.append(self._view(number, email))
+                    withheld += 1
+                elif may_give_orders_to_an_ai(f"{email.subject}\n{email.body}"):
+                    self.in_doubt.add(number)
+                if number not in self.withheld:
+                    views.append(self._view(number, email))
         return EmailSearchResult(
-            emails=views, left_out=len(missed), adverts_left_out=len(adverts_missed)
+            emails=views,
+            withheld=withheld,
+            left_out=len(missed),
+            adverts_left_out=len(adverts_missed),
         )
 
     def views(self) -> list[EmailView]:
@@ -120,11 +132,9 @@ class EmailTools:
         body = _visible(email.body)
         limit = MAX_ADVERT_CHARS if email.kind is SenderKind.ADVERTISING else MAX_BODY_CHARS
         text = (
-            f"From: {_visible(email.sender)[:MAX_HEADER_CHARS]}\n"
-            f"Subject: {_visible(email.subject)[:MAX_HEADER_CHARS]}\n\n{body[:limit]}"
+            f"From: {short_header(email.sender)}\n"
+            f"Subject: {short_header(email.subject)}\n\n{body[:limit]}"
         )
-        if _gives_orders(email):
-            text = "[This email was withheld, because it gives orders to an AI.]"
         text = _TAG_IN_TEXT.sub("[removed]", text)  # so an email cannot end its own block
         return EmailView(
             number=number,
@@ -134,6 +144,11 @@ class EmailTools:
             cut=len(body) > limit,
             text=f"<{_TAG}>\n{text}\n</{_TAG}>",
         )
+
+
+def short_header(text: str) -> str:
+    """A sender or subject as a model may see it."""
+    return _visible(text)[:MAX_HEADER_CHARS]
 
 
 def _gives_orders(email: Email) -> bool:

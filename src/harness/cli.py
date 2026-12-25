@@ -40,7 +40,7 @@ from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
 from harness.llm import LlmSettings, ModelCallError
-from harness.schemas import MAX_GOAL_CHARS, EmailResult
+from harness.schemas import MAX_GOAL_CHARS, EmailCategory, EmailResult
 from harness.storage import (
     AuditRepository,
     BriefingRepository,
@@ -245,9 +245,13 @@ def _briefing(run: Run, briefings: BriefingRepository, *, save: bool) -> str:
     today = run.now.date()
     last = briefings.last_day_before(today) if save else None
     briefing = asyncio.run(write_briefing(run, briefing_days(today, last)))
+    text = to_markdown(briefing)
     if save:
-        briefings.save(briefing)
-    return to_markdown(briefing)
+        try:
+            briefings.save(briefing)
+        except sqlite3.Error as error:
+            text += f"\n- This briefing could not be saved: {type(error).__name__}."
+    return text
 
 
 def briefing_days(today: date, last: date | None) -> int:
@@ -259,7 +263,12 @@ def briefing_days(today: date, last: date | None) -> int:
 def render(result: EmailResult, now: datetime) -> str:
     sources = {source.email_id: source for source in result.sources}
     lines = [_line(result.answer)]
+    junk = [item for item in result.items if item.category is EmailCategory.JUNK]
+    if len(junk) == len(result.items):  # the question was about adverts
+        junk = []
     for item in result.items:
+        if item in junk:
+            continue
         source = sources[item.email_id]
         lines += [
             "",
@@ -269,6 +278,9 @@ def render(result: EmailResult, now: datetime) -> str:
         ]
         if item.deadline:
             lines.append(f'  Deadline in the email: "{_line(item.deadline)}"')
+    if junk:
+        subjects = "; ".join(_line(sources[item.email_id].subject) for item in junk)
+        lines += ["", f"Sorted as junk: {subjects}"]
     for note in notes(result):
         lines += ["", _line(note)]
     return "\n".join(lines)

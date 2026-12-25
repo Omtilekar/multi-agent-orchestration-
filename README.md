@@ -8,7 +8,7 @@ chat with it about your own data.
 other personal content never go to a cloud service. V1 is read-only: it cannot send, delete or post
 anything.
 
-> Status: pre-alpha, milestone M0. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
+> Status: pre-alpha, milestone M1. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
 
 ## How it works
 
@@ -33,10 +33,11 @@ uv run pre-commit install
 copy .env.example .env
 uv run pytest
 uv run harness --fake "What needs my attention?"
+uv run harness --fake --briefing
 ```
 
-The last command needs Ollama and the model in `.env`. It asks the first agent about a made-up inbox, so no
-real email is read. To use your own Gmail, read-only, follow [docs/gmail-setup.md](docs/gmail-setup.md).
+The last two commands need Ollama and the model in `.env`. They use a made-up inbox, so no real email is read.
+`--briefing` writes the daily briefing as Markdown. To use your own Gmail, read-only, follow [docs/gmail-setup.md](docs/gmail-setup.md).
 
 Developer guide: [docs/development.md](docs/development.md). Security model:
 [docs/security.md](docs/security.md).

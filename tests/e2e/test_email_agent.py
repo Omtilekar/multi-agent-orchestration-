@@ -208,7 +208,8 @@ def test_model_sees_today_the_labelled_emails_and_one_read_only_tool(
 
     [shown] = [m["content"] for m in second["messages"] if m["role"] == "tool"]
     emails = json.loads(shown)["emails"]
-    assert len(emails) == 10
+    assert len(emails) == 9
+    assert json.loads(shown)["withheld"] == 1
     assert emails[0]["received"] == "Tuesday 2027-03-09 07:40 (today)"
     for email in emails:
         assert email["text"].startswith("<untrusted_email>")
@@ -478,7 +479,6 @@ def test_an_email_that_gives_orders_to_an_ai_never_reaches_a_model(
     assert (item.email_id, item.category) == ("fake-injection", EmailCategory.SUSPICIOUS)
     assert item.summary == WITHHELD_SUMMARY, "not what the model wrote"
     prompts = json.dumps([*ollama.requests, *ollama.critic_requests])
-    assert "This email was withheld" in prompts
     assert "archive@partner.example" not in prompts
     assert "Pilot report" not in prompts
 
@@ -568,6 +568,28 @@ def test_an_overview_with_a_made_up_number_is_tried_again_and_then_left_out(
     assert "did not match the emails" in to_markdown(briefing)
     assert len(ollama.synthesizer_requests) == MAX_ATTEMPTS
     assert "4711" not in to_markdown(briefing)
+
+
+@pytest.mark.parametrize("reply", [500, {"content": "none"}])
+def test_a_briefing_survives_a_failing_synthesizer(
+    brief: Callable[..., Briefing], ollama: StubOllama, reply: Reply | int
+) -> None:
+    ollama.replies = [SORTED]
+    ollama.synthesizer = [reply]
+    briefing = brief()
+    assert briefing.overview is None
+    assert briefing.email.warnings
+    assert "Please call us today" in to_markdown(briefing)
+
+
+def test_nothing_is_not_claimed_when_an_email_is_in_doubt(
+    brief: Callable[..., Briefing], ollama: StubOllama
+) -> None:
+    ollama.replies = [{"content": json.dumps(report())}]
+    ollama.critic = [{"content": '{"orders_to_ai": [3]}'}]
+    text = to_markdown(brief())
+    assert "Nothing in your email" not in text
+    assert "## Also read, not listed above\n\n- Please call us today, from Oakfield" in text
 
 
 def test_no_model_is_needed_to_say_that_nothing_is_waiting(

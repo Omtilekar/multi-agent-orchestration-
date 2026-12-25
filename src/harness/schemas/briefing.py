@@ -27,7 +27,7 @@ class BriefingDraft(_BriefingModel):
     overview: str = Field(
         min_length=1,
         max_length=700,
-        description="One to three short sentences: what to do first, and by when.",
+        description="One or two short sentences: what to do first, and by when.",
         repr=False,
     )
 

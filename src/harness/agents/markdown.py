@@ -15,7 +15,8 @@ _SECTIONS = {
     EmailCategory.SUSPICIOUS: "Suspicious",
     EmailCategory.FYI: "Good to know",
 }  # junk is left out
-_SPECIAL = re.compile(r"([\\`*_\[\]<>|])")
+_SPECIAL = re.compile(r"([\\`*_~\[\]<>|])")
+MAX_UNLISTED = 10
 
 
 def to_markdown(briefing: Briefing) -> str:
@@ -38,6 +39,15 @@ def to_markdown(briefing: Briefing) -> str:
                 lines.append(f'  Deadline in the email: "{plain(item.deadline)}"')
         if items:
             lines.append("")
+    if result.unlisted:
+        lines += ["## Also read, not listed above", ""]
+        lines += [
+            f"- {plain(source.subject)}, from {plain(source.sender)}"
+            for source in result.unlisted[:MAX_UNLISTED]
+        ]
+        if more := len(result.unlisted) - MAX_UNLISTED:
+            lines += [f"- And {more} more"] if more > 0 else []
+        lines.append("")
     since = _date(now - timedelta(days=briefing.days - 1))
     lines += ["## About this briefing", "", f"- Covers your email since {since}."]
     lines += [f"- {plain(note)}" for note in notes(result)]
@@ -61,7 +71,7 @@ def notes(result: EmailResult) -> Iterator[str]:
         if source.email_id in result.doubtful:
             yield (
                 f'Read this one yourself: "{source.subject}" from {source.sender} may give orders to an'
-                " AI, so what is said about it may be wrong."
+                " AI. It can have changed what is said here, or what is missing."
             )
     yield from result.warnings
 
@@ -69,8 +79,9 @@ def notes(result: EmailResult) -> Iterator[str]:
 def plain(text: str) -> str:
     """On one line and without Markdown, so text from an email cannot pose as another entry, or load a
     picture or hide a link when the briefing is displayed."""
-    escaped = _SPECIAL.sub(r"\\\1", " ".join(text.split()))
-    return re.sub(r"^([#+-]|\d+[.)])", r"\\\1", escaped)
+    shown = "".join(char if char.isprintable() else " " for char in text)
+    escaped = _SPECIAL.sub(r"\\\1", " ".join(shown.split()))
+    return re.sub(r"^([#+=-]|\d+[.)])", r"\\\1", escaped)
 
 
 def _date(moment: datetime) -> str:

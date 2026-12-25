@@ -16,17 +16,20 @@ from harness.connectors.gmail.tools import describe_time
 from harness.llm import ModelCallError
 from harness.schemas import (
     CriticReport,
+    Email,
     EmailCategory,
     EmailItem,
     EmailReport,
     EmailResult,
     EmailSource,
     EmailView,
+    SenderKind,
 )
 
 AGENT_NAME = "critic"
 MAX_RETRIES = 2
 MAX_OUTPUT_TOKENS = 128
+MAX_SUMMARY_CHARS = 300  # summaries are saved, so they must not hold a whole email
 WITHHELD_SUMMARY = "Contains text that gives orders to an AI, so its text was not read."
 
 _INSTRUCTION = """\
@@ -55,7 +58,7 @@ def review(text: str, tools: EmailTools) -> Review:
     try:
         report = EmailReport.model_validate_json(text)
     except ValidationError:
-        return Review(None, ["give the answer with every required field"])
+        return Review(None, ["give the answer with every required field, and list fewer emails"])
     if not tools.searches and (report.items or not report.declined):
         return Review(None, ["call search_emails first"])
     problems = []
@@ -66,7 +69,9 @@ def review(text: str, tools: EmailTools) -> Review:
             if reason := misfit(item, email):
                 problems.append(f"email {item.email} {reason}")
             received = describe_time(email.received_at, tools.now)
-            if made_up_number(item.summary, [email.sender, email.subject, email.body, received]):
+            years = f"{tools.now.year} {tools.now.year + 1}"  # often added to a date
+            sources = [email.sender, email.subject, email.body, received, years]
+            if made_up_number(item.summary, sources):
                 problems.append(f"the summary of email {item.email} has a number that is not in it")
     return Review(report, problems)
 
@@ -98,7 +103,7 @@ def to_result(
         item.email: EmailItem(
             email_id=email.id,
             category=corrected(item, email),
-            summary=item.summary,
+            summary=item.summary[:MAX_SUMMARY_CHARS],
             deadline=quoted_deadline(item, email),
         )
         for item in report.items
@@ -116,15 +121,7 @@ def to_result(
     return EmailResult(
         answer=report.answer,
         items=list(items.values()),
-        sources=[
-            EmailSource(
-                email_id=email.id,
-                sender=email.sender,
-                subject=email.subject,
-                received_at=email.received_at,
-            )
-            for email in (tools.shown[number] for number in dict.fromkeys([*items, *doubtful]))
-        ],
+        sources=[_source(tools.shown[number]) for number in dict.fromkeys([*items, *doubtful])],
         confidence=cap_confidence(
             report.confidence,
             shown=len(tools.shown),
@@ -133,8 +130,23 @@ def to_result(
         ),
         left_out=tools.left_out,
         adverts_left_out=tools.adverts_left_out,
+        unlisted=[
+            _source(email)
+            for number, email in tools.shown.items()
+            if email.kind in (SenderKind.PERSON, SenderKind.AUTOMATED)
+            and (number not in items or items[number].category is EmailCategory.JUNK)
+        ],
         doubtful=[tools.shown[number].id for number in doubtful],
         warnings=warnings,
+    )
+
+
+def _source(email: Email) -> EmailSource:
+    return EmailSource(
+        email_id=email.id,
+        sender=email.sender,
+        subject=email.subject,
+        received_at=email.received_at,
     )
 
 
@@ -143,7 +155,7 @@ async def find_orders(run: Run, tools: EmailTools) -> tuple[list[int], list[str]
     the check did not work: that is no reason to lose the answer."""
     agent = run.agent(AGENT_NAME, _INSTRUCTION, CriticReport, MAX_OUTPUT_TOKENS)
     max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
-    found: set[int] = set()
+    found = set(tools.in_doubt)
     try:
         for part in _parts(tools.views(), max_bytes):
             emails = "\n".join(view.model_dump_json() for view in part)

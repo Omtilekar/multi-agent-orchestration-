@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from harness.agents.critic import made_up_number
-from harness.agents.markdown import to_markdown
+from harness.agents.markdown import plain, to_markdown
 from harness.cli import briefing_days
 from harness.core.retention import delete_old_records
 from harness.schemas import Briefing
@@ -41,6 +41,21 @@ def test_text_of_an_email_cannot_add_markdown() -> None:
     assert "\n## Do today\n" not in text
     assert "\\<img src=x\\>" in text
     assert "from \\# Boss" in text
+
+
+@pytest.mark.parametrize(
+    ("text", "safe"),
+    [("\u200b# Now", "\\# Now"), ("===", "\\==="), ("~~~", "\\~\\~\\~"), ("1. a", "\\1. a")],
+)
+def test_a_line_cannot_start_a_block(text: str, safe: str) -> None:
+    assert plain(text) == safe
+
+
+def test_emails_that_were_read_but_not_listed_are_named() -> None:
+    source = {"email_id": "b", "sender": "Lena", "subject": "Hidden", "received_at": NOW}
+    text = to_markdown(briefing(unlisted=[source] * 12))
+    assert "- Hidden, from Lena" in text
+    assert "- And 2 more" in text
 
 
 def test_notes_say_what_was_missed_or_is_in_doubt() -> None:

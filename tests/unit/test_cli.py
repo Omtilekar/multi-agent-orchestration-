@@ -46,6 +46,21 @@ def test_render_says_what_was_not_read() -> None:
     assert "Not read: 3 more matching emails and 70 adverts." in text
 
 
+def test_junk_is_only_named_next_to_other_mail() -> None:
+    items = [
+        EmailItem(email_id="a", category=EmailCategory.REPLY, summary="Sign it."),
+        EmailItem(email_id="b", category=EmailCategory.JUNK, summary="Claim it."),
+    ]
+    sources = [
+        EmailSource(email_id=name, sender="s", subject=f"About {name}", received_at=NOW)
+        for name in "ab"
+    ]
+    text = cli.render(result(items=items, sources=sources), NOW)
+    assert "Sorted as junk: About b" in text
+    assert "Claim it." not in text
+    assert "[junk]" in cli.render(result(items=items[1:], sources=sources), NOW)
+
+
 def test_control_characters_are_not_printed(capsys: pytest.CaptureFixture[str]) -> None:
     cli._print("safe\x1b[2J\u202e\nnext")
     assert capsys.readouterr().out == "safe [2J \nnext\n"

@@ -5,6 +5,7 @@ from __future__ import annotations
 from harness.schemas import Confidence, Email, EmailCategory, ReportItem, SenderKind
 
 _NEEDS_ACTION = {EmailCategory.URGENT, EmailCategory.REPLY}
+MAX_DEADLINE_CHARS = 100
 _BY_CONFIDENCE = [Confidence.LOW, Confidence.MEDIUM, Confidence.HIGH]
 
 
@@ -28,6 +29,8 @@ def corrected(item: ReportItem, email: Email) -> EmailCategory:
 def quoted_deadline(item: ReportItem, email: Email) -> str | None:
     """The deadline, if those words really are in the email."""
     words = _plain(item.deadline or "")
+    if len(item.deadline or "") > MAX_DEADLINE_CHARS:  # a copied paragraph, not a deadline
+        return None
     return item.deadline if words and words in _plain(f"{email.subject} {email.body}") else None
 
 

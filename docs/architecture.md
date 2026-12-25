@@ -64,21 +64,56 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 - **Record:** each call emits one `ModelCallRecord` (run ID, model, status, timings, token counts; no
   text) to the recorder that `LocalLlm` requires. `run_context(run_id)` sets the run ID.
 
+## The two graphs
+`harness.agents.flow` connects the agents as ADK graph workflows. A question runs `email -> critic`, a briefing runs
+`email -> critic -> synthesizer`. The critic can send the work back to the email agent at most twice. The steps hand
+emails to each other in memory, not through ADK events. Each agent has its own task on the board.
+
 ## Email agent
-`harness.agents.email.run_email_agent` answers one question as one task: it searches with `search_emails`,
-then returns an `EmailResult` (`answer`, `items`, `sources`, `confidence`). The mail comes from an `Inbox`: real Gmail
-([connectors.md](connectors.md)) or the made-up one.
+`harness.agents.email` reads the mail and drafts an `EmailReport` (`items`, `answer`, `confidence`). For a question it
+searches with `search_emails`. For a briefing, code does the search and the agent only sorts. The mail comes from an
+`Inbox`: real Gmail ([connectors.md](connectors.md)) or the made-up one.
 
 - **Code does the exact parts.** The tool says "yesterday" or "3 days ago" next to each email and numbers the
   emails. The model answers with numbers, and code fills in the IDs, senders and dates. Deadlines are
-  quoted from the email, not worked out.
+  quoted from the email, not worked out, and dropped if the email does not have those words.
+- **Who sent it.** Code marks each email as `person`, `automated`, `bulk` or `advertising`, from its headers and Gmail's
+  promotions label. `harness.agents.sorting` uses that: advertising is never `urgent` or `reply`, and bulk mail only
+  if it quotes a deadline.
 - **Text budget.** Ollama drops the start of a prompt that is too long, so the emails in one prompt together get
-  only what `HARNESS_NUM_CTX` leaves free. Emails that do not fit are counted in `left_out`, and the task
-  ends as `partial`. Matches that Gmail found but the connector did not read count too.
-- **Checks.** The agent must search first, unless it declines to change something, and may only use emails it was shown. A bad answer gets up to
-  two more tries. Each try is limited to 6 model calls.
+  only what `HARNESS_NUM_CTX` leaves free. Bulk mail and adverts get what other mail leaves. Emails that do not fit are
+  counted in `left_out` (adverts in `adverts_left_out`), and the task ends as `partial`. Matches that Gmail found but
+  the connector did not read count too.
+- **Confidence** has a limit set by code: `medium` if any mail was left out, `low` if more was left out than read.
+
+## Critic
+`harness.agents.critic` checks each draft in three ways (ADR 0008).
+
+1. **Shape and facts, by code:** the answer fits the schema, the agent searched first (unless it declines to change
+   something), it uses only emails it was shown, categories fit the sender, and summaries have no number of three or
+   more digits that the email lacks. A draft that fails goes back with the reasons. After two retries, code corrects
+   what it can and adds a warning. An answer without a usable shape fails the run.
+2. **Known orders to an AI, by code:** `harness.core.injection` knows the usual wordings. The text of such an email is
+   withheld from every model, and the email is listed as `suspicious`. A wording that people also use with each other
+   only puts the email in doubt.
+3. **Other orders to an AI, by the critic agent:** it reads the rest of the emails once per run. If it doubts one, the
+   answer says so, but nothing is hidden or sorted anew, because a small model can be wrong. If this check fails, the
+   answer comes with a warning.
+
+## Synthesizer and briefing
+`harness.agents.synthesizer` writes only the opening sentences of a briefing, from the checked summaries. If it uses a
+number that is not in them, it gets two more tries, and then the briefing goes without. `harness.agents.markdown` writes
+the rest: order, senders, dates, deadlines, notes on what was not read, and the emails from people and programs that the
+email agent read but did not list.
+
+`harness --briefing` covers the mail since the last saved briefing, at least since yesterday and at most seven days. It
+saves one briefing per day in the table `briefings`. A second run on the same day replaces the first. Made-up
+briefings are not saved.
+
+## Tools
 - **Tools of any agent** are wrapped in `harness.agents.tools.ModelTool`, because ADK would send the model
   the `repr` of a Pydantic result, pass on arguments of the wrong type, and log the message of any exception.
+  A tool that code calls for an agent goes through `harness.core.audit.audited_call`, so that it is recorded too.
   A failing tool surfaces as `harness.core.errors.ToolError`, which names only the tool and the exception
   class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
@@ -97,7 +132,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
   failed or cancelled. `start()` succeeds for only one caller.
 
 - **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
-  run. It deletes model calls, tool calls and tasks older than `HARNESS_RETENTION_DAYS` (default 30, at
+  run. It deletes model calls, tool calls, tasks and briefings older than `HARNESS_RETENTION_DAYS` (default 30, at
   least 1), including tasks a crash left `running`. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
   A new table that holds personal data must be added there.
@@ -109,3 +144,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0004 uv for packaging](decisions/0004-uv-for-packaging.md)
 - [0005 bonsai-2:9b as the default local model](decisions/0005-bonsai-default-local-model.md)
 - [0006 Gmail without a client library](decisions/0006-gmail-without-client-library.md)
+- [0008 How the critic treats orders to an AI](decisions/0008-critic-and-orders-to-an-ai.md)
