@@ -18,7 +18,16 @@ from harness.schemas.email import (
     SenderKind,
 )
 from harness.schemas.model_call import ModelCallRecord, ModelCallStatus
-from harness.schemas.news import Article, Headline, HeadlineList, NewsReport, NewsSummary
+from harness.schemas.news import (
+    Article,
+    Headline,
+    HeadlineList,
+    NewsAnswer,
+    NewsChoice,
+    NewsReport,
+    NewsSummary,
+)
+from harness.schemas.plan import Plan, PlanReport, PlanStep, Specialist
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
@@ -42,10 +51,16 @@ __all__ = [
     "HeadlineList",
     "ModelCallRecord",
     "ModelCallStatus",
+    "NewsAnswer",
+    "NewsChoice",
     "NewsReport",
     "NewsSummary",
+    "Plan",
+    "PlanReport",
+    "PlanStep",
     "ReportItem",
     "SenderKind",
+    "Specialist",
     "Task",
     "TaskStatus",
     "ToolCallRecord",
