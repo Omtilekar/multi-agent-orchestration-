@@ -13,6 +13,8 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   `--fake` it reads Om's real Gmail: never run that yourself, the output is personal data.
 - Chat with memory: `uv run harness --fake --chat`. Never without `--fake`
 - AI news (public sites, needs Ollama for summaries): `uv run harness --news`, or with `--fake`
+- GitHub update: `uv run harness --fake --github` (or `--github-page`). Never without `--fake`: it shows Om's private
+  repositories. Never run `--github-daily`: it changes the Windows Task Scheduler of the PC
 - Dashboard with made-up runs, to show or test: `uv run harness --dashboard --fake`. It replaces what is in `demo.db`. Without `--fake` it
   shows Om's real data: never run or open that yourself
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`

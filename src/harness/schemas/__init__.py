@@ -18,6 +18,13 @@ from harness.schemas.email import (
     ReportItem,
     SenderKind,
 )
+from harness.schemas.github import (
+    FailedRun,
+    GitHubThread,
+    GitHubUpdate,
+    ThreadKind,
+    ThreadState,
+)
 from harness.schemas.history import (
     CallEntry,
     CallKind,
@@ -68,8 +75,11 @@ __all__ = [
     "EmailSearchResult",
     "EmailSource",
     "EmailView",
+    "FailedRun",
     "FlagEntry",
     "FoundEmails",
+    "GitHubThread",
+    "GitHubUpdate",
     "Headline",
     "HeadlineList",
     "HistoryPage",
@@ -91,6 +101,8 @@ __all__ = [
     "Specialist",
     "Task",
     "TaskStatus",
+    "ThreadKind",
+    "ThreadState",
     "ToolCallRecord",
     "ToolCallStatus",
     "Topic",
