@@ -188,6 +188,7 @@ def test_only_the_page_and_the_commands_read_the_notes() -> None:
         "memory/__init__.py",
         "memory/notes.py",
         "agents/reply.py",
+        "agents/unconcerned.py",
         "api/home/app.py",
         "api/home/desk.py",
         "api/home/memory.py",

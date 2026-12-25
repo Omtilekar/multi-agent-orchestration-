@@ -45,6 +45,18 @@ class Note(_NoteModel):
         return self
 
 
+class Unconcerned(_NoteModel):
+    email: int = Field(description="The number of the email.")
+    topic: str = Field(repr=False, description="What it is about, in at most eight words.")
+    note: int = Field(description="The number of the note that says the user does not care, or 0.")
+
+
+class UnconcernedReport(_NoteModel):
+    """What the relevance agent must return."""
+
+    emails: list[Unconcerned] = Field(description="One entry for each email.")
+
+
 class NoteReport(_NoteModel):
     """What the memory agent must return."""
 

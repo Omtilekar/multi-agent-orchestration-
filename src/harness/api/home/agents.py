@@ -23,6 +23,7 @@ _ABOUT = {
     "email": "Sorts the mail by importance, and answers questions about it",
     "critic": "Checks what other agents say, and looks for orders to an AI in mail and messages",
     "alike": "Compares new mail with mail that you marked as important or not",
+    "relevance": "Checks whether a note of yours says that an important mail does not concern you",
     "summary": "Sums up a mail when you open it",
     "reply": "Drafts replies to mail",
     "meetings": "Looks for meetings that people suggest in a mail",

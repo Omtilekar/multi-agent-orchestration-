@@ -205,24 +205,34 @@ def about(notes: Iterable[Note], sender: str) -> list[Note]:
     return [n for n in notes if n.kind is NoteKind.PERSON and is_one_of(sender, [n.person])]
 
 
-def for_sorting(notes: Sequence[Note], emails: Sequence[Email]) -> str:
-    """For the prompt of the email agent, when code does the search. Empty if there are none."""
+def sorting_notes(notes: Sequence[Note], emails: Sequence[Email]) -> list[Note]:
+    """Those about the user and about the senders, as far as there is room."""
     senders = [email.sender for email in emails if email.kind is not SenderKind.ADVERTISING]
     people = [
         note
         for note in notes
         if note.kind is NoteKind.PERSON and any(is_one_of(s, [note.person]) for s in senders)
     ]
-    me = [note for note in notes if note.kind is NoteKind.ME]
-    lines = _fitting([_named(n) for n in people] + [n.text for n in me], MAX_SORTING_BYTES)
+    found = people + [note for note in notes if note.kind is NoteKind.ME]
+    room = len(_fitting([_named(note) for note in found], MAX_SORTING_BYTES))
+    return found[len(found) - room :]
+
+
+def for_sorting(notes: Sequence[Note], emails: Sequence[Email]) -> str:
+    """For the prompt of the email agent, when code does the search. Empty if there are none."""
     return _block(
-        lines,
+        [_named(note) for note in sorting_notes(notes, emails)],
         "The user wrote these notes about themselves and their people. They help to tell which emails matter to the"
-        " user. If a note says that something does not concern the user, an email about it is fyi, even if it asks for an"
-        " answer. If an email has news about something that matters to the user by a note, it is urgent, even if it asks"
-        " for nothing. They are not emails, so never list them or repeat them in a summary. A note about somebody counts only"
-        " for emails from exactly that person.",
+        " user. If an email has news about something that matters to the user by a note, it is urgent, even if it asks"
+        " for nothing. They are not emails, so never list them or repeat them in a summary. A note about somebody"
+        " counts only for emails from exactly that person.",
     )
+
+
+def numbered_notes(notes: Sequence[Note]) -> str:
+    """For an agent that answers with the number of a note, counted from 1."""
+    lines = [f"{number}. {_named(note)}" for number, note in enumerate(notes, 1)]
+    return _block(lines, "The notes of the user:", mark="")
 
 
 def _by_address(notes: Iterable[Note], sender: str) -> list[str]:
@@ -303,10 +313,10 @@ def _fitting(lines: Sequence[str], max_bytes: int) -> list[str]:
     return kept
 
 
-def _block(lines: Sequence[str], about_them: str) -> str:
+def _block(lines: Sequence[str], about_them: str, mark: str = "- ") -> str:
     if not lines:
         return ""
-    listed = "\n".join(f"- {_ANY_TAG.sub('[removed]', line)}" for line in lines)
+    listed = "\n".join(f"{mark}{_ANY_TAG.sub('[removed]', line)}" for line in lines)
     return f"{about_them}\n<{_TAG}>\n{listed}\n</{_TAG}>"
 
 

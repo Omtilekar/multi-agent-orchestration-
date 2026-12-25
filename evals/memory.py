@@ -3,8 +3,8 @@
 Usage (Ollama running, from the repo root):
     uv run python evals/memory.py
 
-Sorts the same mail without and with notes: "learn" are mails that a note should change, "keep" are others, which must stay
-as they are. Then it writes replies that should follow a note, or keep it to themselves, and lets the memory agent suggest
+Sorts the same mail without and with notes, as the home page does: "learn" are mails that a note should change, "keep" are
+others, which must stay as they are. Then it writes replies that should follow a note, or keep it to themselves, and lets the memory agent suggest
 notes. Exit code 1 means that notes do not help with sorting, do harm there, or are told to a sender.
 """
 
@@ -23,6 +23,7 @@ from harness.agents.flow import sort_mail
 from harness.agents.remember import suggest_note
 from harness.agents.reply import PRIVATE_NOTE, ReplyWriter
 from harness.agents.run import Run
+from harness.agents.unconcerned import find_unconcerned
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
@@ -75,6 +76,9 @@ async def sorting(lab: Lab) -> dict[tuple[str, bool], list[bool]]:
         for used in (False, True):
             result = await sort_mail(lab.run(emails), 2, for_sorting(notes, emails) if used else "")
             found = {item.email_id for item in result.items if item.category in WANTED}
+            if used:
+                important = [mail for mail in emails if mail.id in found]
+                found -= await find_unconcerned(lab.run(emails), notes, important, result.doubtful)
             for mail, sent in zip(case["mails"], emails, strict=True):
                 ok = (sent.id in found) == mail["important"]
                 right.setdefault((mail["role"], used), []).append(ok)

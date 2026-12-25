@@ -66,7 +66,32 @@
      "mails": [
       {"role": "keep", "important": true, "sender": "Lena Fox <lena@office.example>", "subject": "Contract", "body": "Can you sign the contract today? The client is waiting for it."},
       {"role": "keep", "important": false, "sender": "Kai Berg <kai@mail.example>", "subject": "Photos", "body": "Here are the photos from last summer. No hurry, just for you to keep."},
-      {"role": "keep", "important": false, "sender": "City Council <info@city.example>", "subject": "Road works", "body": "The road at the park is closed for works in the evening."}]}
+      {"role": "keep", "important": false, "sender": "City Council <info@city.example>", "subject": "Road works", "body": "The road at the park is closed for works in the evening."}]},
+    {"name": "newspaper", "notes": [["me", "", "I have cancelled the newspaper and do not want to hear from it again"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Daily Echo <service@echo.example>", "subject": "Your subscription", "body": "We miss you! Can you tell us by Friday why you left the Daily Echo? Please answer this mail."},
+      {"role": "keep", "important": true, "sender": "Mia Lund <mia@mail.example>", "subject": "Your old newspapers", "body": "Can I have your old newspapers for painting? I would pick them up tomorrow, please answer."}]},
+    {"name": "cousin", "notes": [["person", "rob@mail.example", "My cousin. I do not answer him when he wants me to invest in something"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Rob Finch <rob@mail.example>", "subject": "A sure thing", "body": "There is a new coin that will go up soon. How much do you want to put in? Tell me by tomorrow."},
+      {"role": "keep", "important": true, "sender": "Rob Finch <rob@mail.example>", "subject": "Grandma's birthday", "body": "Can you bring the cake for grandma's birthday on Sunday? Please tell me today."}]},
+    {"name": "garden", "notes": [["me", "", "My sister looks after the shared garden now, not me"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Garden Group <group@garden.example>", "subject": "Shared garden: who waters next week?", "body": "Please answer by Thursday whether you can water the shared garden next week."},
+      {"role": "keep", "important": true, "sender": "Iris Bell <iris@mail.example>", "subject": "Dentist", "body": "Your dentist called me by mistake. Can you call them back today?"}]},
+    {"name": "old job", "notes": [["me", "", "I left Norton Books in June and work at Pine Press now"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Uwe Lang <uwe@nortonbooks.example>", "subject": "Norton Books: shifts for next week", "body": "Hi all, please write which shifts at Norton Books you take next week. I need it by Friday."},
+      {"role": "keep", "important": true, "sender": "Tara Voss <tara@pinepress.example>", "subject": "Pine Press: your shift", "body": "Can you take the early shift at Pine Press tomorrow? Please answer today."}]},
+    {"name": "likes", "notes": [["me", "", "I love old films and I am learning Italian"], ["me", "", "I do not eat meat"]],
+     "mails": [
+      {"role": "keep", "important": true, "sender": "Marco Neri <marco@mail.example>", "subject": "Dinner on Friday", "body": "I am cooking on Friday. Is there something that you do not eat? Tell me by tomorrow."},
+      {"role": "keep", "important": true, "sender": "Language School <office@italian.example>", "subject": "Your Italian course", "body": "Your place in the Italian course is free until tomorrow. Please confirm that you want it."},
+      {"role": "keep", "important": false, "sender": "Film Archive <news@films.example>", "subject": "New in the archive", "body": "We have added ten films this month."}]},
+    {"name": "tennis", "notes": [["me", "", "I hurt my knee, so no tennis until autumn"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Pat Quinn <pat@tennis.example>", "subject": "Court on Wednesday?", "body": "I have a tennis court on Wednesday at six. Do you want to play? Please answer soon."},
+      {"role": "keep", "important": true, "sender": "Knee Clinic <desk@clinic.example>", "subject": "Your appointment", "body": "Please confirm by tomorrow that you are coming to the clinic on Monday."}]}
   ],
   "replies": [
     {"name": "language", "note": "Write to her in Spanish", "idea": "yes, monday works", "want": ["lunes"], "never": [],

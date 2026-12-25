@@ -354,7 +354,7 @@ class ReplyWriter:
         if not kept:
             return "", [], False
         mixed_up = not how and any(_mixes_up(part, report.who or "") for part in kept)
-        body = " ".join(dict.fromkeys(" ".join(part.sentence.split()) for part in kept))
+        body = " ".join(_without_repeats([" ".join(part.sentence.split()) for part in kept]))
         greeting, closing = outline.greeting, outline.closing
         if how:  # perhaps another language
             greeting, closing = report.greeting or greeting, _signed(report.closing, closing)
@@ -413,6 +413,17 @@ def _named(greeting: str, email: Email) -> str:
     if not re.match(rf"\s*\w+ {re.escape(copied[2])}\b", email.body, re.IGNORECASE):
         return greeting
     return f"{copied[1]} {short_header(names[0])},"
+
+
+def _without_repeats(sentences: list[str]) -> list[str]:
+    """The model can say "Yes, Monday works. Monday works.", one sentence for each part of the idea."""
+    kept: list[str] = []
+    for sentence in dict.fromkeys(sentences):
+        said = _words(sentence)
+        if any(said in _words(other) for other in kept):
+            continue
+        kept = [*(other for other in kept if _words(other) not in said), sentence]
+    return kept
 
 
 def _words(text: str) -> str:

@@ -53,6 +53,24 @@ def test_a_note_about_a_sender_reaches_the_agents(page: Page, ollama: StubOllama
     assert "Sofi" not in ollama.asked("You sum up")[-1] + ollama.asked("You turn")[-1]
 
 
+def test_a_note_takes_a_mail_off_the_important_ones(page: Page, ollama: StubOllama) -> None:
+    address = contract(page)
+    assert "3 important" in page.settled("/") and not ollama.asked("You get notes")
+    page.desk.notes.save("I no longer handle contracts", NoteKind.ME)
+    page.desk.notes_changed()
+    emails = page.desk.mails.value.emails  # type: ignore[union-attr]
+    ollama.answers["You get notes"] = {
+        "emails": [{"email": n, "topic": "x", "note": 1} for n in range(1, len(emails))]
+    }
+    sort_again(page)
+    assert ollama.asked("You get notes")
+    assert "because of what the AI remembers" in page.settled(address)
+    page.post(f"{address}/mark", important="yes")
+    assert "Important: " in page.settled(address), "the user has the last word"
+    page.post(f"{MEMORY}/forget")
+    assert page.desk.unconcerned == frozenset()
+
+
 def test_the_ai_suggests_and_only_the_user_saves(page: Page, ollama: StubOllama) -> None:
     ollama.answers["You read one email that the user got. Write"] = {"note": SUGGESTED}
     address = contract(page)

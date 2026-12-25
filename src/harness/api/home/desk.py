@@ -34,6 +34,7 @@ from harness.agents.remember import suggest_note
 from harness.agents.reply import ReplyWriter, is_withheld
 from harness.agents.run import Run
 from harness.agents.summary import CUT_NOTE, NUMBER_NOTE, summarize_email
+from harness.agents.unconcerned import find_unconcerned
 from harness.api.home.accounts import Account, SavedButFailedError
 from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
@@ -96,6 +97,7 @@ _NOT_CONNECTED = {
     "CalendarSignInNeededError",
 }
 MAX_CHANGE_BYTES = 4000
+IMPORTANT = frozenset({EmailCategory.URGENT, EmailCategory.REPLY})
 """Of a draft that the model changes. A longer one would push its instructions out of the context."""
 
 
@@ -225,6 +227,8 @@ class Desk:
         self.notes = NoteBook(sources.database)
         self._notes_version = 0
         self._alike: dict[str, Verdict] = {}
+        self.unconcerned: frozenset[str] = frozenset()
+        """The IDs of mails that would be important, but a note says that the user does not care."""
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
@@ -575,6 +579,18 @@ class Desk:
             logger.warning("new mail was not compared: %s", type(error).__name__)
             return {}
 
+    def _leave_out(self, result: EmailResult, emails: FoundEmails) -> frozenset[str]:
+        """Without it, a mail that a note rules out can still be shown as important."""
+        ids = {item.email_id for item in result.items if item.category in IMPORTANT}
+        mails = [email for email in emails.emails if email.id in ids]
+        try:
+            run = self._sources.new_run()
+            found = find_unconcerned(run, self.notes.in_use(), mails, result.doubtful)
+            return frozenset(asyncio.run(found))
+        except Exception as error:
+            logger.warning("mail was not compared with the notes: %s", type(error).__name__)
+            return frozenset()
+
     def _learn(
         self, email: Email, verdict: Verdict, ai_text: str = "", user_text: str = ""
     ) -> bool:
@@ -742,6 +758,7 @@ class Desk:
     def forget_notes(self) -> bool:
         with self._lock:
             self._memos = {i: memo for i, memo in self._memos.items() if memo.slot.busy}
+        self.unconcerned = frozenset()
         self.notes_changed()
         return self.notes.forget_all()
 
@@ -914,9 +931,10 @@ class Desk:
                 notes = for_sorting(self.notes.in_use(), emails.emails)
                 result = asyncio.run(sort_mail(run, days, notes))
                 alike = self._compare(result, emails)
+                unconcerned = self._leave_out(result, emails)
                 if self.sorting is not slot:
                     return result
-                self._alike = alike
+                self._alike, self.unconcerned = alike, unconcerned
                 self._sorted = state
                 # A refresh in the meantime may have brought new mail, or the user may have changed a note.
                 if self.mails.value is None or self._state(self.mails.value) == self._sorted:

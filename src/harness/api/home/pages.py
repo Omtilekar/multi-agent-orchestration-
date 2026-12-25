@@ -510,6 +510,7 @@ def important_mails(desk: Desk) -> dict[str, EmailItem]:
     there = {email.id for email in found.emails}
     marked = {**desk.alike, **desk.marks}
     there -= {i for i, said in marked.items() if said is Verdict.NOT_IMPORTANT}
+    there -= desk.unconcerned - marked.keys()
     return {
         item.email_id: item
         for item in result.items
@@ -689,7 +690,11 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     marked = email.id in desk.marks
     by_user = _by_user(desk, email) or "From a person you chose"
     why = _lower(tag(item, email, frame.now) if item else by_user)
-    below = "Not important, like one you marked" if desk.alike.get(email.id) else None
+    below = None
+    if desk.alike.get(email.id):
+        below = "Not important, like one you marked"
+    elif email.id in desk.unconcerned and not marked:
+        below = "Not important, because of what the AI remembers about you"
     content: list[Child] = [
         element(
             "div",
