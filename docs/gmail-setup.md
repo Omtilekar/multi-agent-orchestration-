@@ -9,7 +9,8 @@ delete, label or change anything. It supports one account.
    you do not have to sign in again every 7 days.
 2. Create a new project there, and choose **Desktop app** as the application type.
 3. Click **Continue**, then **Download JSON**. Google shows this file only once.
-4. Move the file into the `secrets/` folder of this project. Keep its name, `client_secret_....json`.
+4. Move the file into the `secrets/` folder of this project. Its name must start with `client_secret` and end with
+   `.json`; rename it if needed.
 5. [Switch on the Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) for the same project.
 
 Do not paste the file or its contents into a chat.
@@ -25,6 +26,7 @@ The sign-in is saved in Windows Credential Manager as `local-harness/gmail`. You
 
 ## 3. Ask
 ```powershell
+uv run harness --check                             # counts only, no email text
 uv run harness "What needs my attention?"
 uv run harness --fake "What needs my attention?"   # the made-up inbox
 ```
@@ -35,6 +37,7 @@ uv run harness --fake "What needs my attention?"   # the made-up inbox
 ## If it does not work
 | Message | What to do |
 | --- | --- |
+| Google sent an answer that the harness does not understand | Run `uv run harness --check`. Its output holds only counts and error codes, so you can share it |
 | `accessNotConfigured` | The Gmail API is not switched on in this project: step 1.5. Wait a few minutes after that |
 | `client_user_mismatch` in the browser | You chose another account than the one that created the project |
 | The browser says an administrator blocks the app | A school or work account may not allow this. Use a private account, or ask the administrator |

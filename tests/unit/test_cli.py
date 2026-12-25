@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from harness import cli
-from harness.schemas import Confidence, EmailCategory, EmailItem, EmailResult, EmailSource
+from harness.schemas import (
+    Confidence,
+    Email,
+    EmailCategory,
+    EmailItem,
+    EmailResult,
+    EmailSource,
+    FoundEmails,
+)
 
 NOW = datetime(2027, 3, 9, 9, 30, tzinfo=UTC)
 
@@ -114,3 +123,25 @@ def test_login_explains_a_missing_client_file(
     monkeypatch.setenv("HARNESS_SECRETS_DIR", str(tmp_path))
     assert cli.main(["--login"]) == 1
     assert "docs/gmail-setup.md" in capsys.readouterr().err
+
+
+def test_check_shows_counts_but_no_email_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Inbox:
+        def __init__(self) -> None:
+            self.problems = Counter({"email, id: missing": 1})
+
+        def search(self, words: list[str], since: datetime, unread_only: bool) -> FoundEmails:
+            private = Email(
+                id="a", sender="Raj", subject="Raj", received_at=NOW, unread=True, body="Raj"
+            )
+            return FoundEmails(emails=[] if words else [private], not_loaded=["b"])
+
+    monkeypatch.setattr(cli, "GmailInbox", lambda token: Inbox())
+    assert cli.main(["--check"]) == 0
+    out = capsys.readouterr().out
+    assert "1 emails read (0 without text), 1 not read" in out
+    assert "Unreadable: 1 x email, id: missing" in out
+    assert "Gmail works." in out
+    assert "Raj" not in out
