@@ -26,10 +26,13 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `uv run harness --dashboard` shows past runs in the browser (`harness.api.dashboard`, ADR 0010). Tried with made-up data
   on Linux, not yet on Om's PC.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
+  `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- The search through older chats is not tried yet with the real `nomic-embed-text`: it is not on Om's PC. The limit
+  `MIN_SIMILARITY` in `harness.memory.chat` is a guess until `evals/chat.py` has measured it. M4 stays open until then.
 - In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.
 - The chat runs in the terminal. A chat page in the browser needs FastAPI, which Om has not approved yet.
 - The routing only just meets its target. Questions about work that do not mention email can go to nobody (ADR 0009).

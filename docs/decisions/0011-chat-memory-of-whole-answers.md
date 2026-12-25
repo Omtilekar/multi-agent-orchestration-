@@ -34,6 +34,10 @@ for the chat, and `nomic-embed-text` with `sqlite-vec` for the memory.
   package, would gain nothing. The embedding model runs on the processor, so that it does not push the big model out of the graphics card.
 - Without the embedding model the chat still works, but only the last turns are used. The missing vectors are made later.
 
+## Result
+Measured on 2026-12-25 with `bonsai-2:9b`, one run: 20 of 20 follow-ups went to the right agent, and 20 of 20 on the tuning questions. The
+chat agent passed on 11 of 12 questions correctly. Not measured yet: finding older chats, because `nomic-embed-text` was not installed.
+
 ## Consequences
 - Memories are as short-lived as everything else: `HARNESS_RETENTION_DAYS`. "Remember that my sister is called Ana" is gone after 30 days.
 - `/forget` deletes all saved chats at once.

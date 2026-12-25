@@ -12,7 +12,7 @@ Each milestone ends in something runnable, on fake data first. Full plan:
 - [x] **M2. Planner routing:** coordinator picks specialists per request.
       *Done when* the planner routes 30 eval questions correctly at least 90% of the time.
 - [x] **M3. Critic loop:** schema checks, prompt-injection flags, bounded retry (max 2).
-- [x] **M4. Chat and memory:** local chat, `nomic-embed-text` memory in SQLite.
+- [ ] **M4. Chat and memory:** local chat, `nomic-embed-text` memory in SQLite.
 - [x] **M5. Dashboard:** task board, runs, audit log, critic flags.
 - [ ] **M6. MCP:** AI news (task 011, done early at Om's request). Gmail (and Slack) as local MCP servers through `McpToolset` with `tool_filter`.
 - [ ] **M7. Packaging:** Tauri desktop app, Ollama check on start, scheduled morning briefing.

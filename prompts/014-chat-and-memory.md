@@ -23,11 +23,18 @@ refers to an earlier chat, and the memory survives a restart.
 - Changed: `cli.py`, `agents/` (planner, dispatch, flow, email, news), `llm/`, `storage/database.py`, `core/retention.py`, docs
 
 ## Acceptance
-- [ ] A follow-up is answered with what was said before, tried with the real model on made-up mail
+- [x] A follow-up is answered with what was said before, tried with the real model on made-up mail
 - [ ] A new start of the command still knows earlier chats, tried with the real models
 - [x] No email content from a chat reaches the planner, the news agent or a log
 - [x] Old chats are deleted with all other old records, and `/forget` deletes them at once
 - [x] Without the embedding model the chat still works and says what is missing
-- [ ] ruff, mypy, pytest green
+- [x] ruff, mypy, pytest green
 
 ## Completion report
+- **Changed:** the files listed above, and `evals/chat_handover.json`. No new packages. Database schema 4.
+- **Tested:** ruff, mypy and pytest (fakes, a stub Ollama and a real MCP server process). On Om's PC with `bonsai-2:9b` and made-up
+  mail: 20 of 20 follow-ups routed right, 11 of 12 questions passed on correctly, and two whole chats.
+- **Reviewed:** code-reviewer and security-auditor, no critical findings. Fixed: answers were kept although the critic's check had not
+  finished, a saved answer could pose as something the user said, and a chat left open did not delete old rows.
+- **Changed on the way:** the first two ways to route follow-ups got at most 16 of 20 right (ADR 0011).
+- **Open:** finding older chats with the real `nomic-embed-text`, which is not on Om's PC yet.
