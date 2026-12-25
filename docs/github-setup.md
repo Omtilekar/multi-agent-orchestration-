@@ -1,5 +1,8 @@
 # Get GitHub updates every morning
 
+To see GitHub on the home page, use `uv run harness --home`, then **Profile**, then **Connect** next to GitHub. This page is for the terminal and the
+daily page.
+
 One time, about 3 minutes. The harness gets a token that can only read. It cannot comment, merge, close or change anything.
 
 ## 1. Connect

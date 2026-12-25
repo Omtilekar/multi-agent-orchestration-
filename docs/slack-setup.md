@@ -1,5 +1,7 @@
 # Connect your Slack
 
+The easier way: `uv run harness --home`, then **Profile**, then **Connect** next to Slack. This page is for the terminal.
+
 One time, about 5 minutes. The harness gets nine permissions that only read. It cannot post, react, delete or change
 anything. It reads what you can read as a member: your direct messages, and the channels that you have joined.
 

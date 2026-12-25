@@ -48,7 +48,10 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. The link to GitHub does not tell that site where the visitor came from. A browser extension can still read the pages |
 | The home page shows mail and messages | It uses the server of the dashboard: only this PC, a new key at every start, no scripts, all text escaped. Addresses hold only a code that is new at every start, so the browser history holds no subjects. Links to articles and GitHub open without telling the site where the visitor came from |
 | An email that steers its own summary | The summary agent has no tools and sees only that email. One with a known order to an AI is not summed up, and the critic agent looks for others and adds a note |
-| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change anything outside this PC |
+| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change mail, messages or repositories: the ones on the Profile page only start a sign-in or end one |
+| A secret typed or uploaded on the Profile page | It goes only to the harness on the same PC, from there to Windows Credential Manager, and to the service that it belongs to. It is never shown again, logged, or written to the database. The fields are no password fields, because browsers offer to copy those to a cloud account. Google's downloaded file stays where the browser saved it: the user can delete it |
+| Another website starting a sign-in or disconnecting an account | The same rule as for all forms of the home page. A sign-in still needs the user at Google or Slack, and its answer needs a random state |
+| Content of an account after it is disconnected | It is taken off the page, with summaries and drafts. Briefings, chats and records in the database stay until they are too old, and so does a `client_secret` file in `secrets/`. What is still being fetched ends in a place that no page shows |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -57,10 +60,12 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 
 ## What the database holds
 Reply drafts and the ideas for them are never stored. The home page keeps emails, messages, summaries and drafts in memory until it is closed,
-and forgets an email older than three days at the next refresh, unless you drafted a reply to it.
+and forgets an email older than the chosen number of days at the next refresh, unless you drafted a reply to it.
 
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
 `--fake` delete its old rows, and `harness --dashboard --fake` empties it.
+
+The settings of the home page are kept until they are changed: a name for the greeting, how often to update, how many days to show, the cards, and the Client ID of the Slack app, which is not a secret.
 
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not
@@ -68,7 +73,7 @@ the text of an email. So are chats: your questions, the answers with senders, su
 `HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
 nothing is deleted. Backups and the drive itself can still hold older copies.
 `github-update.html` in the same folder is the last GitHub page, with titles from private repositories. The next one replaces it,
-`--github-logout` deletes it, and so does a start of the harness once it is older than `HARNESS_RETENTION_DAYS`. The database holds no titles from GitHub.
+`--github-logout` and disconnecting GitHub on the Profile page delete it, and so does a start of the harness once it is older than `HARNESS_RETENTION_DAYS`. The database holds no titles from GitHub.
 
 A result hash is not anonymous: a short result can be guessed from it.
 

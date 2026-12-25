@@ -1,5 +1,7 @@
 # Connect your Gmail
 
+The easier way: `uv run harness --home`, then **Profile**, then **Connect** next to Gmail. This page is for the terminal.
+
 One time, about 10 minutes. The harness gets one permission, `gmail.readonly`: it can read mail, and cannot send,
 delete, label or change anything. It supports one account.
 

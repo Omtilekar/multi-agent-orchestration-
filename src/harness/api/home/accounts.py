@@ -1,0 +1,226 @@
+"""Connecting Gmail, Slack and GitHub from the Profile page, with the sign-ins of the connectors."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+from threading import Event
+
+from harness.connectors.github import NEW_TOKEN_URL, TokenStore
+from harness.connectors.github import log_in as log_in_to_github
+from harness.connectors.gmail import AccessToken
+from harness.connectors.gmail import log_in as log_in_to_gmail
+from harness.connectors.gmail import log_out as log_out_of_gmail
+from harness.connectors.gmail.auth import has_client_file, read_client
+from harness.connectors.gmail.credentials import SignInStore
+from harness.connectors.slack import SlackError, client_id
+from harness.connectors.slack import log_in as log_in_to_slack
+from harness.connectors.slack import log_out as log_out_of_slack
+from harness.connectors.slack.auth import CLIENT_ID, NEW_APP_URL, SlackSignInStore
+from harness.schemas import Card
+from harness.storage import SettingsRepository
+
+SLACK_CLIENT = "slack_client_id"
+
+type OpenBrowser = Callable[[str], object]
+
+
+class SavedButFailedError(Exception):
+    """The new sign-in is saved, but something after that failed. `__cause__` says what."""
+
+
+@dataclass(frozen=True)
+class Step:
+    text: str
+    link: str | None = None
+    url: str = ""
+
+
+@dataclass(frozen=True)
+class Account:
+    card: Card
+    address: str
+    """Of its page, below /profile/."""
+    name: str
+    about: str
+    button: str
+    is_connected: Callable[[], bool]
+    needs_setup: Callable[[], bool]
+    """Whether the user has to do the steps first."""
+    connect: Callable[[Mapping[str, str], OpenBrowser, Event], str]
+    """Gets what the user filled in, and an event that ends the waiting. Returns the name of the account."""
+    disconnect: Callable[[], bool]
+    """Returns False if the other side could not be told."""
+    steps: tuple[Step, ...]
+    field: str
+    """The name of what the user fills in, such as "Client ID"."""
+    is_file: bool = False
+    is_secret: bool = False
+    end_url: str = ""
+    """Where the user can end the access on the other side."""
+
+
+_GMAIL = (
+    Step(
+        "Open Google's setup page with the Gmail account that you want to see here. Create a project with any"
+        " name. If Google asks for the kind, choose Desktop app.",
+        "Open Google's setup page",
+        "https://console.cloud.google.com/auth/overview/personal?clientType=desktop",
+    ),
+    Step("Click Continue, then Download JSON. Google shows this file only once."),
+    Step(
+        "Switch on the Gmail API for the same project.",
+        "Open the Gmail API page",
+        "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
+    ),
+    Step("Choose the downloaded file here. Then sign in with the same account."),
+)
+_SLACK = (
+    Step(
+        "Open Slack's page for a new app. Everything is filled in: pick your workspace and create the app.",
+        "Open Slack's page",
+        NEW_APP_URL,
+    ),
+    Step("On the page Basic Information, copy the Client ID. You do not need the Client Secret."),
+    Step("Paste the Client ID here. Then choose your workspace and allow the app."),
+)
+_GITHUB = (
+    Step(
+        "Open GitHub's page for a new token. The name and the permissions are filled in, and all of them only"
+        " read.",
+        "Open GitHub's page",
+        NEW_TOKEN_URL,
+    ),
+    Step("Under Repository access, choose All repositories."),
+    Step("Click Generate token, copy the token and paste it here."),
+)
+
+
+def real_accounts(
+    *,
+    gmail: SignInStore,
+    token: AccessToken,
+    secrets: Path,
+    slack: SlackSignInStore,
+    github: TokenStore,
+    settings: SettingsRepository,
+    forget_github_page: Callable[[], None] = lambda: None,
+) -> dict[Card, Account]:
+    """`token` is the one that reads mail: it must not go on with the account from before.
+    `forget_github_page` deletes the last page of the daily GitHub update."""
+
+    def known_slack_app() -> str | None:
+        try:
+            return settings.get(SLACK_CLIENT) or client_id()
+        except SlackError:
+            return None
+
+    def connect_gmail(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
+        saved = gmail.load()
+        client = read_client(form["value"]) if form.get("value", "").strip() else saved
+        try:
+            return log_in_to_gmail(secrets, gmail, open_browser, client=client, cancelled=cancelled)
+        except Exception as error:  # such as when the Gmail API is not switched on
+            if gmail.load() != saved:
+                raise SavedButFailedError from error
+            raise
+        finally:
+            token.forget()
+
+    def disconnect_gmail() -> bool:
+        try:
+            return log_out_of_gmail(gmail)
+        finally:
+            token.forget()
+
+    def connect_slack(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
+        app = client_id({CLIENT_ID: form.get("value", "").strip() or known_slack_app() or ""})
+        workspace = log_in_to_slack(app, slack, open_browser, cancelled=cancelled)
+        settings.set(SLACK_CLIENT, app)  # now that it is known to work
+        return workspace
+
+    def disconnect_slack() -> bool:
+        told = log_out_of_slack(slack)
+        settings.delete(SLACK_CLIENT)  # so that another app can be used
+        return told
+
+    def disconnect_github() -> bool:
+        github.delete()
+        forget_github_page()
+        return False  # GitHub has no way to end this kind of token from here
+
+    return _by_card(
+        Account(
+            Card.MAILS,
+            "gmail",
+            "Gmail",
+            "Reads your mail. It cannot send, delete or change anything.",
+            "Sign in with Google",
+            lambda: gmail.load() is not None,
+            lambda: gmail.load() is None and not has_client_file(secrets),
+            connect_gmail,
+            disconnect_gmail,
+            _GMAIL,
+            "The downloaded file",
+            is_file=True,
+            end_url="https://myaccount.google.com/connections",
+        ),
+        Account(
+            Card.SLACK,
+            "slack",
+            "Slack",
+            "Reads the channels and direct messages that you can read. It cannot post or change anything.",
+            "Sign in with Slack",
+            lambda: slack.load() is not None,
+            lambda: known_slack_app() is None,
+            connect_slack,
+            disconnect_slack,
+            _SLACK,
+            "Client ID",
+            end_url="https://slack.com/apps/manage",
+        ),
+        Account(
+            Card.GITHUB,
+            "github",
+            "GitHub",
+            "Reads issues, pull requests and checks. It cannot comment, merge or change anything.",
+            "Connect GitHub",
+            lambda: github.load() is not None,
+            lambda: True,  # there is nothing to sign in with but a new token
+            lambda form, _, __: log_in_to_github(form.get("value", "").strip(), github),
+            disconnect_github,
+            _GITHUB,
+            "Token",
+            is_secret=True,
+            end_url="https://github.com/settings/personal-access-tokens",
+        ),
+    )
+
+
+def fake_accounts(accounts: Mapping[Card, Account]) -> dict[Card, Account]:
+    """For `--fake`: the same pages, but nothing is opened, sent or saved."""
+    connected = set(accounts)
+
+    def fake(card: Card, account: Account) -> Account:
+        def connect(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
+            connected.add(card)
+            return "a made-up account"
+
+        def disconnect() -> bool:
+            connected.discard(card)
+            return True
+
+        return replace(
+            account,
+            is_connected=lambda: card in connected,
+            needs_setup=lambda: True,
+            connect=connect,
+            disconnect=disconnect,
+        )
+
+    return {card: fake(card, account) for card, account in accounts.items()}
+
+
+def _by_card(*accounts: Account) -> dict[Card, Account]:
+    return {account.card: account for account in accounts}
