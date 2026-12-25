@@ -1,0 +1,14 @@
+[
+  {"earlier": [], "question": "What does Sofia want?", "email": true},
+  {"earlier": [], "question": "Has Raj finished the budget sheet?", "email": true},
+  {"earlier": [], "question": "Is my parcel on its way?", "email": true},
+  {"earlier": [], "question": "When is my next dentist appointment?", "email": true},
+  {"earlier": [], "question": "Did the plumber confirm for Monday?", "email": true},
+  {"earlier": [["Remember that my sister is called Ana", "I will remember that your sister is called Ana."]], "question": "What is my sister called?", "email": false},
+  {"earlier": [["What did the garage write?", "The repair of your car costs 240 euros."]], "question": "How much is the car repair?", "email": false},
+  {"earlier": [], "question": "What is the capital of Chile?", "email": false},
+  {"earlier": [], "question": "Will it rain tomorrow?", "email": false},
+  {"earlier": [], "question": "Remember that I am allergic to nuts", "email": false},
+  {"earlier": [], "question": "Thank you", "email": false},
+  {"earlier": [], "question": "Write a short poem about autumn", "email": false}
+]

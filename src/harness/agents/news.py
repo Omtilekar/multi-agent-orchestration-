@@ -103,13 +103,16 @@ async def summarize_article(
     return result
 
 
-async def answer_from_news(run: Run, news: NewsClient, question: str) -> NewsAnswer:
-    """Pick the headlines that fit, and summarize the articles that the question is about."""
+async def answer_from_news(
+    run: Run, news: NewsClient, question: str, background: str = ""
+) -> NewsAnswer:
+    """Pick the headlines that fit, and summarize the articles that the question is about. `background` is
+    what this agent answered before in the chat, and nothing else of the chat."""
     found = await news.list_headlines()
     chosen, to_read = found.headlines, list[Headline]()
     warnings = []
     if found.headlines:
-        choice = await _choose(run, question, found.headlines)
+        choice = await _choose(run, question, found.headlines, background)
         if choice:
             by_number = dict(enumerate(found.headlines, 1))
             # A number that is not in the list is left out, and one to summarize also fits.
@@ -147,7 +150,9 @@ async def answer_from_news(run: Run, news: NewsClient, question: str) -> NewsAns
     )
 
 
-async def _choose(run: Run, question: str, headlines: list[Headline]) -> NewsChoice | None:
+async def _choose(
+    run: Run, question: str, headlines: list[Headline], background: str
+) -> NewsChoice | None:
     """None if the model gave no usable answer."""
     agent = run.agent(AGENT_NAME, _CHOICE_INSTRUCTION, NewsChoice, MAX_CHOICE_TOKENS)
     listed = "\n".join(
@@ -156,6 +161,11 @@ async def _choose(run: Run, question: str, headlines: list[Headline]) -> NewsCho
         for number, item in enumerate(headlines, 1)
     )
     message = f"Question: {question}\n\n<{_LIST_TAG}>\n{listed}\n</{_LIST_TAG}>"
+    if background:
+        message = (
+            "What you answered before, only to understand what the question refers to. Its numbers are not"
+            f" the numbers of the list.\n<{_LIST_TAG}>\n{_clean(background)}\n</{_LIST_TAG}>\n\n{message}"
+        )
     for _ in range(MAX_ATTEMPTS):
         try:
             return NewsChoice.model_validate_json(await run.ask(agent, message))

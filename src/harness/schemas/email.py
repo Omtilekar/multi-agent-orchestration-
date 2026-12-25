@@ -171,6 +171,8 @@ class EmailResult(_EmailModel):
     """Emails from people and programs that the agent read but did not list, or called junk."""
     doubtful: list[str] = []
     """IDs of emails in which the critic saw orders to an AI, after the agent had read them."""
+    unchecked: bool = False
+    """The search for orders to an AI did not finish, so any email may hold some."""
     warnings: list[str] = []
     """For the user, in our own words: no email text."""
 

@@ -40,6 +40,9 @@ uv run harness --fake "What does the school want, and is there news about Quillm
 The last two commands need Ollama and the model in `.env`. They use a made-up inbox, so no real email is read.
 `--briefing` writes the daily briefing as Markdown. To use your own Gmail, read-only, follow [docs/gmail-setup.md](docs/gmail-setup.md).
 
+To ask several questions, run `uv run harness --chat` (`--fake` for the made-up inbox). It understands follow-ups and remembers
+earlier chats for 30 days. For the memory, run `ollama pull nomic-embed-text` once.
+
 For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
 
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this

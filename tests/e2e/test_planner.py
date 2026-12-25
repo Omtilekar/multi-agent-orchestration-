@@ -189,7 +189,7 @@ def test_a_news_question_needs_no_gmail(
     real = cli.carry_out
     monkeypatch.setattr(cli, "AccessToken", NoToken)
     monkeypatch.setattr(
-        cli, "carry_out", lambda run, made, fake: real(run, made, fake or cli.FAKE_NEWS)
+        cli, "carry_out", lambda run, made, fake, _: real(run, made, fake or cli.FAKE_NEWS)
     )
     ollama.replies["planner"] = [plan(("ai_news", NEWS_PART))]
     assert cli.main([NEWS_PART]) == 0

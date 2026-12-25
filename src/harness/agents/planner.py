@@ -9,8 +9,10 @@ from pydantic import ValidationError
 
 from harness.agents.run import Run
 from harness.llm import run_context
+from harness.memory import refers_back
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    ChatContext,
     Plan,
     PlanReport,
     PlanStep,
@@ -27,6 +29,13 @@ MAX_NOT_COVERED_CHARS = 200
 # "What did Nvidia email me, and what did they announce?": the second part has lost the name.
 _POINTS_BACK = re.compile(
     r"\b(?:he|him|his|she|her|they|them|their|it|its|this|that|these|those)\b", re.IGNORECASE
+)
+# About the chat itself, so another agent has nothing to look up.
+_CONVERSATION = re.compile(
+    r"\b(?:thanks|thank you|remember|shorter|simply|simpler|did i (?:ask|say|tell)|"
+    r"you (?:say|said|tell|told|mean|meant)|put (?:that|this|it)|in (?:one|a) (?:short )?sentence)\b"
+    r"|^(?:say|repeat|hello|hi|great|ok|okay)\b",
+    re.IGNORECASE,
 )
 _AGENTS = {Topic.INBOX: Specialist.EMAIL, Topic.AI_NEWS: Specialist.NEWS}
 
@@ -60,11 +69,15 @@ inbox, "What time is it in Tokyo?" is other
 """
 
 
-async def make_plan(run: Run, question: str) -> Plan:
+async def make_plan(run: Run, question: str, context: ChatContext | None = None) -> Plan:
+    """With a `context`, the question is part of a chat. The model gets the question alone also then: told
+    about earlier ones, Bonsai sorted follow-ups worse."""
     run.begin(AGENT_NAME, question)
     try:
         with run_context(run.run_id):
             plan = await _ask(run, question)
+            if context is not None and not plan.fallback:
+                plan = _for_chat(plan, question, context)
     except asyncio.CancelledError:
         run.end_all(TaskStatus.CANCELLED)
         raise
@@ -73,6 +86,24 @@ async def make_plan(run: Run, question: str) -> Plan:
         raise
     run.end(AGENT_NAME, TaskStatus.PARTIAL if plan.fallback else TaskStatus.DONE)
     return plan
+
+
+def _for_chat(plan: Plan, question: str, context: ChatContext) -> Plan:
+    """Who gets what the model could not place. A follow-up such as "And Raj?" goes to the agents that
+    answered before, and anything else to the chat agent."""
+    if plan.steps:
+        if not plan.not_covered:
+            return plan
+        rest = PlanStep(agent=Specialist.CHAT, question=plan.not_covered)
+        return Plan(steps=[*plan.steps, rest])
+    agents = []
+    if context.recent and refers_back(question) and not _CONVERSATION.search(question):
+        last = context.recent[-1]
+        agents += [Specialist.EMAIL] if last.email else []
+        agents += [Specialist.NEWS] if last.news else []
+    return Plan(
+        steps=[PlanStep(agent=agent, question=question) for agent in agents or [Specialist.CHAT]]
+    )
 
 
 async def _ask(run: Run, question: str) -> Plan:

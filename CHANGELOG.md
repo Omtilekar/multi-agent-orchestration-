@@ -6,6 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `harness --chat`: follow-up questions, and a memory of earlier chats that survives a restart. `/forget` deletes it (task 014).
 - `harness --dashboard`: runs, tasks, audit log and critic flags in the browser, with search. For this PC only (task 013).
 - What the critic flags is kept in the database, without email text (task 013).
 - Planner: a typed question goes to the email agent, the news agent, both, or nobody. The news agent can now answer a

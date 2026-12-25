@@ -1,0 +1,30 @@
+{
+  "turns": [
+    ["What does the garage say about my car?", "The brakes need new pads. It costs 240 euros and takes one day."],
+    ["Did the dentist write?", "Your appointment moved to 14 April at nine."],
+    ["What does Lena want?", "Lena asks if you can bring a salad to her birthday on Saturday."],
+    ["Is my parcel on its way?", "The shop sent your running shoes on Monday."],
+    ["What did the landlord write?", "The heating is checked next week. Somebody must be at home."],
+    ["Remember that my sister is called Ana", "I will remember that your sister is called Ana."],
+    ["Any mail about the budget?", "Raj finished the budget sheet and asks you to look at the travel costs."],
+    ["Is there news about robots?", "A small robot that folds laundry was shown at a fair."],
+    ["What did the bank write?", "Your card ends in May. A new one comes by post."],
+    ["When is the parents' evening?", "The school invites you on 3 June at seven in the evening."]
+  ],
+  "questions": [
+    ["How much was the car repair?", 0],
+    ["When do I have to see the dentist?", 1],
+    ["What should I bring to the birthday party?", 2],
+    ["Have my shoes been sent?", 3],
+    ["When do I have to be at home for the heating?", 4],
+    ["What is the name of my sister?", 5],
+    ["What did Raj ask me to check?", 6],
+    ["Which machine can fold my laundry?", 7],
+    ["When do I get a new card?", 8],
+    ["What did the school invite me to?", 9],
+    ["How tall is Mount Everest?", null],
+    ["Write a poem about the sea", null],
+    ["Has the plumber answered?", null],
+    ["What is Nvidia planning with AI?", null]
+  ]
+}

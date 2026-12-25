@@ -8,7 +8,13 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from harness.storage import AuditRepository, BriefingRepository, Database, TaskRepository
+from harness.storage import (
+    AuditRepository,
+    BriefingRepository,
+    ChatRepository,
+    Database,
+    TaskRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +37,7 @@ def delete_old_records(database: Database, days: int) -> int:
     deleted = AuditRepository(database).delete_before(cutoff)
     deleted += TaskRepository(database).delete_before(cutoff)
     deleted += BriefingRepository(database).delete_before(cutoff)
+    deleted += ChatRepository(database).delete_before(cutoff)
     database.compact()  # always, in case an earlier start stopped before it got here
     logger.info("deleted %d records older than %d days", deleted, days)
     return deleted

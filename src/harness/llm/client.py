@@ -66,7 +66,7 @@ class ModelCallError(Exception):
 
     def __init__(self, cause: Exception) -> None:
         self.error_type = type(cause).__name__
-        status = getattr(cause, "status_code", None)
+        status = getattr(cause, "status_code", None) or getattr(cause, "code", None)
         self.status_code = status if isinstance(status, int) else None
         super().__init__(f"model call failed: {self.error_type} (status {self.status_code})")
 
@@ -75,6 +75,14 @@ class ModelCallRecorder(Protocol):
     """Where call records go. In the harness this is `harness.storage.AuditRepository`."""
 
     def record(self, call: ModelCallRecord) -> None: ...
+
+
+def record_call(recorder: ModelCallRecorder, call: ModelCallRecord) -> None:
+    """A broken recorder must not lose a good answer or hide the real error."""
+    try:
+        recorder.record(call)
+    except Exception as error:
+        logger.error("model_call record failed: %s", type(error).__name__)
 
 
 class _NoRedirectClient(LiteLLMClient):
@@ -247,7 +255,8 @@ class LocalLlm(LiteLlm):
             raise
         finally:
             ended_at = time.perf_counter()
-            self._record(
+            record_call(
+                self._recorder,
                 ModelCallRecord(
                     run_id=current_run_id(),
                     model=model,
@@ -257,14 +266,7 @@ class LocalLlm(LiteLlm):
                     prompt_tokens=prompt_tokens,
                     output_tokens=output_tokens,
                     error_type=error_type,
-                )
+                ),
             )
         for reply in complete:
             yield reply
-
-    def _record(self, call: ModelCallRecord) -> None:
-        """A broken recorder must not lose a good answer or hide the real error."""
-        try:
-            self._recorder.record(call)
-        except Exception as error:
-            logger.error("model_call record failed: %s", type(error).__name__)

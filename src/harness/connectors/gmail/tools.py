@@ -133,7 +133,7 @@ class EmailTools:
         ]
 
     def _view(self, number: int, email: Email) -> EmailView:
-        body = _visible(email.body)
+        body = visible(email.body)
         limit = MAX_ADVERT_CHARS if email.kind is SenderKind.ADVERTISING else MAX_BODY_CHARS
         text = (
             f"From: {short_header(email.sender)}\n"
@@ -152,14 +152,14 @@ class EmailTools:
 
 def short_header(text: str) -> str:
     """A sender or subject as a model may see it."""
-    return _visible(text)[:MAX_HEADER_CHARS]
+    return visible(text)[:MAX_HEADER_CHARS]
 
 
 def _gives_orders(email: Email) -> bool:
     return gives_orders_to_an_ai(f"{email.sender}\n{email.subject}\n{email.body}")
 
 
-def _visible(text: str) -> str:
+def visible(text: str) -> str:
     """Without control and invisible characters, which waste the budget and can hide a closing tag."""
     return "".join(
         c for c in text if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf", "Cs"}

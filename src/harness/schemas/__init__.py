@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from harness.schemas.briefing import Briefing, BriefingDraft, CriticReport
+from harness.schemas.chat import ChatAnswer, ChatContext, ChatReport, ChatTurn
 from harness.schemas.email import (
     Confidence,
     Email,
@@ -48,6 +49,10 @@ __all__ = [
     "BriefingDraft",
     "CallEntry",
     "CallKind",
+    "ChatAnswer",
+    "ChatContext",
+    "ChatReport",
+    "ChatTurn",
     "Confidence",
     "CriticFlag",
     "CriticFlagKind",
