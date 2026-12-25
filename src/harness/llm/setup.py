@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 OLLAMA_PAGE = "https://ollama.com/download/windows"
 _INSTALL_S = 30 * 60
 _START_S = 90
+_LOOK_AGAIN_S = 15
 _SILENCE_S = 5 * 60
 """Ollama says nothing while it checks a large download."""
 
@@ -144,36 +145,56 @@ class ModelSetup:
         settings: LlmSettings,
         ollama: Ollama | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        on_ready: Callable[[], None] = lambda: None,
     ) -> None:
+        """`on_ready` is called after the model was missing and is there now."""
         self.model = settings.model.removeprefix("ollama_chat/")
         self._url = settings.api_base.rstrip("/")
         self._ollama = ollama or WindowsOllama()
         self._sleep = sleep
+        self._on_ready = on_ready
         self._lock = Lock()
         self._busy = False
+        self._looking = False
+        self._looked_at = float("-inf")
         self.state = State()
 
-    def check(self) -> State:
-        """Look again, unless something is being installed. Takes a few seconds if Ollama is not running."""
+    def look(self) -> State:
+        """What is known now. Looks again in the background if that is old, because Windows needs seconds to
+        find out that Ollama is not running."""
         with self._lock:
+            old = time.monotonic() - self._looked_at > _LOOK_AGAIN_S
+            if old and not self._busy and not self._looking:
+                self._looking = True
+                Thread(target=self.check, daemon=True).start()
+            return self.state
+
+    def check(self) -> State:
+        """Look again now, unless something is being installed."""
+        stage = self._stage()
+        with self._lock:
+            self._looking, self._looked_at = False, time.monotonic()
             if self._busy:
                 return self.state
-        found = State(self._stage(), problem=self.state.problem)
-        with self._lock:
-            if not self._busy:
-                self.state = State(Stage.READY) if found.stage is Stage.READY else found
-            return self.state
+            problem = None if stage is Stage.READY else self.state.problem
+            before, self.state = self.state.stage, State(stage, problem=problem)
+        self._tell_if_ready(before)
+        return self.state
+
+    def _tell_if_ready(self, before: Stage) -> None:
+        if self.state.stage is Stage.READY and before not in (Stage.READY, Stage.CHECKING):
+            self._on_ready()
 
     def begin(self) -> None:
         """Do all that is missing, one step after the other. A second call meanwhile does nothing."""
         with self._lock:
             if self._busy:
                 return
-            self._busy = True
+            self._busy, before = True, self.state.stage
             self.state = State(self.state.stage, "Looking what is missing")
-        Thread(target=self._run, daemon=True).start()
+        Thread(target=self._run, args=(before,), daemon=True).start()
 
-    def _run(self) -> None:
+    def _run(self, before: Stage) -> None:
         problem = None
         try:
             self._get_all()
@@ -186,6 +207,7 @@ class ModelSetup:
         with self._lock:
             self._busy = False
             self.state = State(stage, problem=None if stage is Stage.READY else problem)
+        self._tell_if_ready(before)
 
     def _get_all(self) -> None:
         stage = self._stage()

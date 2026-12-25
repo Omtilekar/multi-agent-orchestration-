@@ -23,13 +23,13 @@ _BUTTON = {
 def engine_note(state: State) -> Markup | None:
     """None if all is well, or not known yet."""
     if state.doing:
-        text, link = f"{state.doing}...", "Show progress"
+        text, link = "The AI is being installed.", "Show progress"
     elif state.stage in _MISSING:
         text = f"{_MISSING[state.stage]} Until then there are no summaries and replies."
         link = "Set it up"
     else:
         return None
-    return element("p", f"{text} ", element("a", link, href=PATH), class_="working", role="status")
+    return element("p", f"{text} ", element("a", link, href=PATH), class_="notice", role="status")
 
 
 def engine_page(frame: Frame, state: State, model: str) -> str:
@@ -61,6 +61,14 @@ def engine_page(frame: Frame, state: State, model: str) -> str:
         element("section", *content, class_="card engine"),
         reload_after=RELOAD_WHILE_BUSY_S if waits else None,
     )
+
+
+def closed_page() -> str:
+    """Stands alone: the app answers nothing after it, not even the style sheet."""
+    head = element("head", element("meta", charset="utf-8"), element("title", "Closed · My day"))
+    text = "My day is closed. You can close this tab. The icon on the desktop opens it again."
+    body = element("body", element("h1", "Closed"), element("p", text))
+    return "<!doctype html>\n" + element("html", head, body, lang="en")
 
 
 def _about(stage: Stage, model: str) -> list[Child]:

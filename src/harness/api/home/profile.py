@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 
@@ -34,31 +35,73 @@ def read_settings(form: Mapping[str, str]) -> HomeSettings | None:
         return None
 
 
-def profile_page(frame: Frame, *, saved: bool = False) -> str:
+@dataclass(frozen=True)
+class Startup:
+    """The choice to open the app when Windows starts. Windows keeps it, not our settings."""
+
+    is_on: Callable[[], bool]
+    set: Callable[[bool], None]
+
+
+def profile_page(
+    frame: Frame, *, saved: bool = False, startup: Startup | None = None, can_close: bool = False
+) -> str:
+    accounts = element(
+        "section",
+        element("h2", "Your accounts"),
+        *(_account_row(frame, account) for account in frame.desk.accounts.values()),
+        element(
+            "p",
+            "This app only reads. Your mail and messages stay on this PC, and so do your sign-ins.",
+            class_="quiet",
+        ),
+        class_="card",
+    )
     return frame.page(
         "Profile",
         title("Profile"),
         element(
             "div",
             element(
-                "section",
-                element("h2", "Your accounts"),
-                *(_account_row(frame, account) for account in frame.desk.accounts.values()),
-                element(
-                    "p",
-                    "This app only reads. Your mail and messages stay on this PC, and so do your sign-ins.",
-                    class_="quiet",
-                ),
-                class_="card",
-            )
-            if frame.desk.accounts
-            else None,
+                "div",
+                accounts if frame.desk.accounts else None,
+                _app_card(startup, can_close) if startup or can_close else None,
+                class_="column",
+            ),
             element(
                 "section", element("h2", "Settings"), _settings_form(frame, saved), class_="card"
             ),
             class_="profile",
         ),
     )
+
+
+def _app_card(startup: Startup | None, can_close: bool) -> Markup:
+    content: list[Child] = []
+    if startup:
+        on = startup.is_on()
+        button = "Don't open with Windows" if on else "Open with Windows"
+        content.append(
+            element(
+                "form",
+                element("p", f"My day {'opens' if on else 'does not open'} when Windows starts."),
+                None if on else element("input", type="hidden", name="on", value="on"),
+                element("button", button, type="submit"),
+                method="post",
+                action="/profile/startup",
+            )
+        )
+    if can_close:
+        content.append(
+            element(
+                "form",
+                element("p", "It keeps running when you close this tab. The icon opens it again."),
+                element("button", "Quit My day", type="submit"),
+                method="post",
+                action="/quit",
+            )
+        )
+    return element("section", element("h2", "This app"), *content, class_="card this-app")
 
 
 def _account_row(frame: Frame, account: Account) -> Markup:

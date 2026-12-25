@@ -57,13 +57,19 @@ Assert 'the news server works without a terminal' ((Invoke-WebRequest "${home_pa
 Open-App
 Wait-Until 'a second click opens the page again' 30 { @(Get-Content $links).Count -eq 2 }
 Assert 'with the same link' (@(Get-Content $links)[1] -eq $link)
+Wait-Until 'the page offers to install the AI' 30 { (Invoke-WebRequest "${home_page}ai" -WebSession $browser).Content -like '*Install the AI*' }
+$bye = Invoke-WebRequest "${home_page}quit" -Method Post -Body @{} -WebSession $browser
+Assert 'the Quit button says goodbye' ($bye.Content -like '*My day is closed*')
+Wait-Until 'and closes the app' 30 { (Get-Processes).Count -eq 0 }
+Open-App
+Wait-Until 'it opens with a new link' 60 { @(Get-Content $links).Count -eq 3 -and @(Get-Content $links)[2] -ne $link }
 Start-Process "$app\python\pythonw.exe" '-m harness.start --quit --fake' -Wait
-Wait-Until 'it can be closed' 30 { (Get-Processes).Count -eq 0 }
+Wait-Until 'the setup can close it too' 30 { (Get-Processes).Count -eq 0 }
 
 Set-Content "$app\data\keep.txt" 'mine'
 Add-Content "$app\.env" '# mine'
 Open-App
-Wait-Until 'it opens again' 60 { @(Get-Content $links).Count -eq 3 }
+Wait-Until 'it opens again' 60 { @(Get-Content $links).Count -eq 4 }
 $setup = Start-Process "$root\dist\My-day-setup.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
 Assert 'an update works while the app is open' ($setup.ExitCode -eq 0)
 Assert 'an update keeps data and settings' ((Test-Path "$app\data\keep.txt") -and ((Get-Content "$app\.env")[-1] -eq '# mine'))

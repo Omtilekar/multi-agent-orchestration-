@@ -154,3 +154,17 @@ def test_a_failed_download_is_explained_in_our_words(server: Server) -> None:
     assert "free space" in state.problem and "Users" not in state.problem
     server.steps = DOWNLOAD[:2]  # it just stops
     assert "goes on where it was" in (finish(setup).problem or "")
+
+
+def test_looking_does_not_wait_and_tells_when_the_model_arrives(server: Server) -> None:
+    setup, _ = make(server, FakeOllama(server, installed=True))
+    ready = threading.Event()
+    setup._on_ready = ready.set
+    assert setup.look().stage is Stage.CHECKING
+    deadline = time.monotonic() + 10
+    while setup.look().stage is Stage.CHECKING:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    assert setup.look().stage is Stage.NO_MODEL and not ready.is_set()
+    server.models.append(setup.model)  # the user got it without us
+    assert setup.check().stage is Stage.READY and ready.is_set()

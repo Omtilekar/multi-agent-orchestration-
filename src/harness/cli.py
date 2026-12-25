@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import _thread
 import argparse
 import asyncio
 import getpass
@@ -18,6 +19,7 @@ from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from threading import Timer
 from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
@@ -45,6 +47,7 @@ from harness.api.github_page import error_page, to_page, to_text
 from harness.api.home import Desk, Home, serve_home
 from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
+from harness.api.home.profile import Startup
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.github import (
     NEW_TOKEN_URL,
@@ -95,11 +98,18 @@ from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
+from harness.core.windows_start import (
+    can_start_with_windows,
+    set_start_with_windows,
+    starts_with_windows,
+)
 from harness.env import load_env
 from harness.llm import LlmSettings, LocalEmbedder, ModelCallError
+from harness.llm.setup import ModelSetup
 from harness.memory import ChatMemory
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    Card,
     ChatAnswer,
     ChatContext,
     ChatTurn,
@@ -1032,7 +1042,18 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
             )
             desk.refresh()
             desk.keep_updated()
-            home = Home(desk, copy=copy if can_copy() else None, made_up=fake)
+            # Sorting the mail failed without the model, so it is done as soon as that is there.
+            ai = ModelSetup(settings, on_ready=lambda: desk.refresh(Card.MAILS))
+            startup = Startup(starts_with_windows, set_start_with_windows)
+            home = Home(
+                desk,
+                copy=copy if can_copy() else None,
+                made_up=fake,
+                ai=ai,
+                # Windows would start the real app, so made-up data does not offer it.
+                startup=startup if can_start_with_windows() and not fake else None,
+                close=_close_soon,
+            )
             serve_home(home, opened or partial(_open_home, fake=fake))
     # Out here: an exception makes the portal stop the news server instead of waiting for it.
     except KeyboardInterrupt:
@@ -1040,6 +1061,11 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     except Exception as error:
         return _fail(f"The home page could not start: {type(error).__name__}")
     return 0
+
+
+def _close_soon() -> None:
+    """Like Ctrl+C, but after the browser got its last page."""
+    Timer(1, _thread.interrupt_main).start()
 
 
 def _clean(database: Database) -> None:
