@@ -45,6 +45,9 @@ from harness.api.github_page import error_page, to_page, to_text
 from harness.api.home import Desk, Home, serve_home
 from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError, can_copy, copy
+from harness.connectors.calendar import CalendarError, GoogleCalendar, calendar_store
+from harness.connectors.calendar import log_in as log_in_to_calendar
+from harness.connectors.calendar import log_out as log_out_of_calendar
 from harness.connectors.github import (
     NEW_TOKEN_URL,
     FakeGitHub,
@@ -208,12 +211,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="your day in the browser: mail with summaries and reply drafts, AI news, GitHub and Slack",
     )
     for flag, about in (
-        ("--login", "sign in to Gmail, or to Slack"),
+        ("--login", "sign in to Gmail, Slack or Google Calendar"),
         ("--logout", "forget the sign-in"),
         ("--check", "test the connection; shows no email or message text"),
     ):
         mode.add_argument(
-            flag, nargs="?", const="gmail", choices=["gmail", "slack"], help=f"{about} (gmail)"
+            flag,
+            nargs="?",
+            const="gmail",
+            choices=["gmail", "slack", "calendar"],
+            help=f"{about} (gmail)",
         )
     mode.add_argument(
         "--github", action="store_true", help="show what is new on GitHub and what waits for you"
@@ -261,6 +268,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--news takes no question")
         with _quiet_adk():
             return _news(FAKE_NEWS if args.fake else None)
+    if "calendar" in (args.login, args.logout, args.check):
+        if args.check:
+            return _check_calendar()
+        return _sign_in_to_calendar() if args.login else _sign_out_of_calendar()
     if args.check:
         return _check_slack() if args.check == "slack" else _check_gmail()
     if args.login or args.logout:
@@ -366,6 +377,51 @@ def _check_slack() -> int:
     if found.not_read:
         print(f"Not read, or only in part: {found.not_read} conversations")
     print("Slack works.")
+    return 0
+
+
+def _sign_in_to_calendar() -> int:
+    try:
+        load_env()
+        log_in_to_calendar(secrets_dir(), calendar_store(), WindowsSignInStore(), _open_browser)
+    except ValueError as error:  # from load_env, which never quotes a value
+        return _fail(f"Settings problem: {error}")
+    except CalendarError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    print(
+        "Signed in to Google Calendar. The harness reads your events, and adds one only when you click Add."
+    )
+    return _check_calendar()  # shows right away whether the Calendar API is switched on
+
+
+def _sign_out_of_calendar() -> int:
+    try:
+        told_google = log_out_of_calendar(calendar_store(), WindowsSignInStore())
+    except CalendarError as error:
+        return _fail(f"{error}.")
+    print("Signed out. The Google Calendar sign-in is deleted from this computer.")
+    if not told_google:
+        print(
+            "Google was not told, because that could sign you out of Gmail too. To end both at Google, go to"
+            " https://myaccount.google.com/connections"
+        )
+    return 0
+
+
+def _check_calendar() -> int:
+    """Prints only a count, so the user can share the output."""
+    now = datetime.now().astimezone()
+    try:
+        found = GoogleCalendar(calendar_store()).read(now, now + timedelta(days=7))
+    except CalendarError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:  # the message could quote an event
+        return _fail(f"The check failed: {type(error).__name__}")
+    print(f"Next 7 days: {len(found.events)} events\nGoogle Calendar works.")
     return 0
 
 
