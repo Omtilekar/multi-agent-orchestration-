@@ -7,7 +7,9 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
+from datetime import datetime, timedelta
 from functools import partial
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,13 +24,16 @@ from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
 from harness.api.dashboard.server import LocalServer
 from harness.api.home import Desk, Home
+from harness.api.home.accounts import Account, SavedButFailedError, fake_accounts, real_accounts
 from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError
-from harness.connectors.github import FakeGitHub
-from harness.connectors.github.api import GitHubSignInNeededError
-from harness.connectors.gmail.google import GmailUnreachableError
-from harness.schemas import FoundEmails, GitHubUpdate
-from harness.storage import Database
+from harness.connectors.github import FakeGitHub, WindowsTokenStore
+from harness.connectors.github.api import GitHubSignInNeededError, GitHubUnreachableError
+from harness.connectors.gmail import AccessToken, WindowsSignInStore
+from harness.connectors.gmail.google import GmailRefusedError, GmailUnreachableError
+from harness.connectors.slack import WindowsSlackStore
+from harness.schemas import Card, FoundEmails, GitHubUpdate, HomeSettings
+from harness.storage import Database, SettingsRepository
 
 SUMMARY = (
     "Sofia Marin needs your signature on the vendor contract by Friday noon. The slides can wait."
@@ -194,6 +199,20 @@ class Page:
         return str(url)
 
 
+def made_up_accounts(database: Database) -> dict[Card, Account]:
+    gmail = WindowsSignInStore()
+    return fake_accounts(
+        real_accounts(
+            gmail=gmail,
+            token=AccessToken(gmail),
+            secrets=Path("nowhere"),
+            slack=WindowsSlackStore(),
+            github=WindowsTokenStore(),
+            settings=SettingsRepository(database),
+        )
+    )
+
+
 type Open = Callable[..., Page]
 
 
@@ -212,6 +231,8 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
             "portal": portal,
             "explain": cli._explain,
             "fake_news": cli.FAKE_NEWS,
+            "accounts": made_up_accounts(database),
+            "first_settings": HomeSettings(name="Om"),
         }
         copied: list[str] = []
         copy = changes.pop("copy", copied.append)
@@ -295,7 +316,7 @@ def test_a_failed_draft_keeps_what_was_typed(page: Page, ollama: StubOllama) -> 
     assert "Is Ollama running" in text and f'value="{IDEA}"' in text
     ollama.down = False
     text = page.post(f"{address}/reply", wish=IDEA)
-    assert BODY in text and "value=" not in text
+    assert BODY in text and f'value="{IDEA}"' not in text
 
 
 def test_a_draft_that_is_too_long_for_the_model_is_kept(page: Page, ollama: StubOllama) -> None:
@@ -342,7 +363,7 @@ def test_a_draft_outlives_the_mail_in_the_list(page: Page) -> None:
         return run
 
     object.__setattr__(page.desk._sources, "new_run", empty)
-    assert "No mail in 3 days." in page.post("/refresh")
+    assert "No mail: the last 3 days." in page.post("/refresh")
     assert BODY in page.get(address)
     assert page.send("GET", other)[0] == 404
 
@@ -438,7 +459,7 @@ def test_one_broken_app_does_not_hide_the_others(open_page: Open) -> None:
 
     page = open_page(github=NotConnected())
     text = page.settled("/")
-    assert "uv run harness --github-login" in text
+    assert "Connect GitHub" in text and 'href="/profile/github"' in text
     assert "Quillmind" in text and "3 important" in text
 
 
@@ -460,7 +481,7 @@ def test_old_mail_stays_when_a_refresh_fails(page: Page) -> None:
     text = page.post("/refresh")
     assert "Cannot reach Google" in text and "What you see is from before." in text
     assert "Re: Vendor contract" in text
-    assert "uv run harness --login slack" in text
+    assert 'href="/profile/slack"' in text and "sign-in to Slack has ended" in text
 
 
 def test_the_same_mail_is_sorted_only_once(page: Page, ollama: StubOllama) -> None:
@@ -530,3 +551,169 @@ def test_the_command_opens_the_page_and_stops_on_ctrl_c(
     assert opened[0] in out and "made up" in out and "Home page closed." in out
     with pytest.raises(SystemExit):
         cli.main(["--home", "What?"])
+
+
+def test_each_tab_can_be_refreshed_alone(page: Page) -> None:
+    page.settled("/")
+    before = {card: page.desk.slot(card).updated_at for card in Card}
+    text = page.settled("/slack")
+    assert "Refresh Slack" in text and "Refresh all" in text and "updated " in text
+    status, _, location = page.send("POST", "/refresh", {"card": "slack", "back": "/slack"})
+    assert (status, location) == (303, "/slack")
+    page.settled("/slack")
+    after = {card: page.desk.slot(card).updated_at for card in Card}
+    assert {card for card in Card if before[card] != after[card]} == {Card.SLACK}
+
+
+def test_refresh_never_leads_to_another_site(page: Page) -> None:
+    for back in ("//evil.example", "https://evil.example", "/profile", "mail/x"):
+        assert page.send("POST", "/refresh", {"back": back})[2] == "/"
+
+
+def test_it_updates_by_itself_when_an_hour_is_over(page: Page) -> None:
+    page.settled("/")
+    desk = page.desk
+    before = desk.updated_at
+    assert before
+    desk.updated_at = before - timedelta(minutes=59)
+    desk.update_if_due()
+    assert desk.updated_at == before - timedelta(minutes=59)
+    desk.updated_at = before - timedelta(minutes=60)
+    desk.update_if_due()
+    assert desk.updated_at >= before
+
+    page.settled("/")
+    page.post("/profile", name="Om", update="0", days="3", card_mails="on")
+    desk.updated_at = before - timedelta(days=2)
+    desk.update_if_due()
+    assert desk.updated_at == before - timedelta(days=2), "only when the user asks"
+
+
+def test_a_part_that_failed_is_tried_again_soon(open_page: Open) -> None:
+    calls: list[object] = []
+
+    class Offline:
+        def read_updates(self, since: object, until: object) -> GitHubUpdate:
+            calls.append(since)
+            raise GitHubUnreachableError
+
+    page = open_page(github=Offline())
+    for _ in range(6):
+        page.settled("/")
+        page.desk.update_if_due()
+        page.desk._tried_at = datetime.now().astimezone() - timedelta(minutes=5)
+    page.settled("/")
+    assert len(calls) == 4, "three more times, and then not before the next update"
+
+
+def test_settings_are_saved_and_used(page: Page, open_page: Open) -> None:
+    page.settled("/")
+    text = page.get("/profile")
+    assert '<option value="60" selected="">Every hour</option>' in text
+    text = page.post(
+        "/profile", name=" Ada  L ", update="15", days="7", card_mails="on", card_news="on"
+    )
+    assert "Saved." in text and 'value="Ada L"' in text
+    text = page.settled("/")
+    assert ", Ada L</h1>" in text
+    assert 'href="/slack"' not in text and "Raj Patel" not in text
+    assert page.desk.slack.value is None, "not kept either"
+    assert "The last 7 days" in page.settled("/mails")
+    assert "switched off" in page.get("/slack")
+    assert open_page().desk.settings == page.desk.settings, "after the next start too"
+
+
+def test_settings_that_the_page_does_not_offer_are_refused(page: Page) -> None:
+    good = {"name": "x", "update": "60", "days": "3"}
+    for wrong in ({"update": "1"}, {"days": "400"}, {"update": "x"}, {"name": "x" * 41}):
+        assert page.send("POST", "/profile", {**good, **wrong})[0] == 400
+    assert page.desk.settings == HomeSettings(name="Om")
+
+
+def test_an_account_is_disconnected_and_connected_again(page: Page) -> None:
+    address = page.mail("Re: Vendor contract")
+    page.settled(address)
+    text = page.post("/profile/gmail/disconnect")
+    assert "is disconnected" in text and "Download JSON" in text
+    assert "Vendor" not in page.settled("/") and "Gmail is not connected." in page.get("/")
+    assert page.send("GET", address)[0] == 404, "no summary or draft is left"
+    assert "Not connected" in page.get("/profile")
+    text = page.post("/profile/gmail/connect", value="{}")
+    assert "Connected as a made-up account." in text
+    assert "3 important" in page.settled("/")
+
+
+def test_a_file_is_read_from_the_form(page: Page) -> None:
+    got: list[str] = []
+    account = page.desk.accounts[Card.MAILS]
+
+    def connect(form: Mapping[str, str], open_browser: object, cancelled: object) -> str:
+        got.append(form["value"])
+        return "x"
+
+    page.desk.accounts = {Card.MAILS: replace(account, connect=connect)}
+    body = (
+        '--b\r\nContent-Disposition: form-data; name="value"; filename="c.json"\r\n'
+        'Content-Type: application/json\r\n\r\n{"installed": 1}\r\n--b--\r\n'
+    )
+    connection = http.client.HTTPConnection(page.server.server_name, page.server.server_port)
+    cookie = f"{page.server.cookie}={page.server.key}"
+    headers = {"Cookie": cookie, "Content-Type": "multipart/form-data; boundary=b"}
+    connection.request("POST", "/profile/gmail/connect", body, headers)
+    assert connection.getresponse().status == 303
+    connection.close()
+    page.settled("/profile/gmail")
+    assert got == ['{"installed": 1}']
+
+
+def test_while_the_user_signs_in_the_page_waits(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+
+    def connect(
+        form: Mapping[str, str], open_browser: Callable[[str], object], cancelled: threading.Event
+    ) -> str:
+        open_browser("https://accounts.example/consent")
+        assert cancelled.wait(10)
+        raise SavedButFailedError from GmailRefusedError("accessNotConfigured")
+
+    account = page.desk.accounts[Card.MAILS]
+    page.desk.accounts = {**page.desk.accounts, Card.MAILS: replace(account, connect=connect)}
+    page.send("POST", "/profile/gmail/connect", {})
+    while "accounts.example" not in (text := page.get("/profile/gmail")):
+        time.sleep(0.01)
+    assert "Sign in, in the tab" in text and 'content="2"' in text
+    text = page.post("/profile/gmail/cancel")
+    assert "the Gmail API is not switched on yet" in text and "accounts.example" not in text
+    page.settled("/")
+    assert BODY not in page.settled(address), "a draft for the account from before"
+
+
+def test_old_records_are_deleted_once_a_day_even_without_updates(open_page: Open) -> None:
+    calls: list[int] = []
+
+    def clean() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError
+
+    desk = open_page(clean=clean).desk
+    desk.clean_if_due()
+    assert not calls
+    desk._cleaned -= timedelta(days=1)
+    for _ in range(3):
+        desk.clean_if_due()
+    assert len(calls) == 2, "again after a failure, then not before tomorrow"
+
+
+def test_mail_is_sorted_once_the_model_is_there(page: Page, ollama: StubOllama) -> None:
+    page.settled("/")
+    page.desk._empty(Card.MAILS)
+    ollama.down = True
+    page.desk.refresh(Card.MAILS)
+    assert "Not sorted by importance." in page.settled("/")
+    ollama.down = False
+    page.desk._tried_at = datetime.now().astimezone() - timedelta(minutes=5)
+    page.desk.update_if_due()
+    assert "3 important" in page.settled("/")

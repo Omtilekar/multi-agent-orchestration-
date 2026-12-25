@@ -48,13 +48,15 @@ class _GoogleModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
 
 
-class _DesktopClient(_GoogleModel):
+class DesktopClient(_GoogleModel):
+    """The user's own access at Google. `SignIn` keeps the same two for later."""
+
     client_id: str = Field(min_length=1)
     client_secret: str = Field(min_length=1, repr=False)
 
 
 class _ClientFile(_GoogleModel):
-    installed: _DesktopClient  # the addresses in the file are ignored
+    installed: DesktopClient  # the addresses in the file are ignored
 
 
 class _Tokens(_GoogleModel):
@@ -84,6 +86,11 @@ class AccessToken:
                 self._renew()
             return self._token
 
+    def forget(self) -> None:
+        """Start with the saved sign-in again, because it has changed."""
+        with self._lock:
+            self._token, self._good_until = "", 0.0
+
     def _renew(self) -> None:
         sign_in = self._store.load()
         if sign_in is None:
@@ -108,15 +115,22 @@ def secrets_dir(env: Mapping[str, str] | None = None) -> Path:
 
 
 def log_in(
-    folder: Path, store: SignInStore, open_browser: Callable[[str], object], send: Send = send
+    folder: Path,
+    store: SignInStore,
+    open_browser: Callable[[str], object],
+    send: Send = send,
+    *,
+    client: DesktopClient | SignIn | None = None,
+    cancelled: threading.Event | None = None,
 ) -> str:
-    """Let the user sign in, store the result and return the address of the account."""
-    client = _read_client(folder)
+    """Let the user sign in, store the result and return the address of the account. Without a `client`, the
+    file in `folder` is used."""
+    client = client or _read_client_file(folder)
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(32)
     with Loopback(state) as loopback:
         open_browser(_consent_url(client, loopback.url, verifier, state))
-        code = loopback.wait()
+        code = loopback.wait(cancelled)
     tokens = _request_tokens(
         send,
         {
@@ -170,7 +184,11 @@ def _revoke(send: Send, token: str) -> bool:
     return True
 
 
-def _read_client(folder: Path) -> _DesktopClient:
+def has_client_file(folder: Path) -> bool:
+    return len(list(folder.glob("client_secret*.json"))) == 1
+
+
+def _read_client_file(folder: Path) -> DesktopClient:
     files = list(folder.glob("client_secret*.json"))
     if len(files) != 1:
         raise SignInError(
@@ -178,14 +196,22 @@ def _read_client(folder: Path) -> _DesktopClient:
             " See docs/gmail-setup.md"
         )
     try:
-        return _ClientFile.model_validate_json(files[0].read_bytes()).installed
-    except (OSError, ValidationError):
+        return read_client(files[0].read_bytes())
+    except OSError:
+        raise SignInError("The client_secret file cannot be read") from None
+
+
+def read_client(content: str | bytes) -> DesktopClient:
+    """From the text of the file that Google offers for download."""
+    try:
+        return _ClientFile.model_validate_json(content).installed
+    except ValidationError:
         raise SignInError(
             "The client_secret file is not the one of a 'Desktop app' client. See docs/gmail-setup.md"
         ) from None
 
 
-def _consent_url(client: _DesktopClient, redirect: str, verifier: str, state: str) -> str:
+def _consent_url(client: DesktopClient | SignIn, redirect: str, verifier: str, state: str) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     query = {
         "client_id": client.client_id,
@@ -226,9 +252,11 @@ class Loopback:
         self._server.shutdown()
         self._server.server_close()
 
-    def wait(self) -> str:
+    def wait(self, cancelled: threading.Event | None = None) -> str:
         deadline = time.monotonic() + _WAIT_FOR_USER_S
         while time.monotonic() < deadline:
+            if cancelled and cancelled.is_set():
+                raise SignInError("The sign-in was cancelled")
             try:
                 code = self._answers.get(timeout=0.5)  # short, else Windows ignores Ctrl+C
             except Empty:
@@ -255,7 +283,7 @@ def _handler(state: str, answers: Queue[str | None]) -> type[BaseHTTPRequestHand
                 self.send_error(404)  # a favicon, or another program that guesses
                 return
             code = query.get("code", [None])[0]
-            page = b"Signed in. You can close this tab and go back to the terminal."
+            page = b"Signed in. You can close this tab."
             if code is None:
                 page = b"The sign-in was cancelled. You can close this tab."
             self.send_response(200)

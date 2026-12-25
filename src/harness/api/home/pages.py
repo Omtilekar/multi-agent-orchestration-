@@ -13,9 +13,10 @@ from harness.agents.reply import WITHHELD_NOTE, draft_notes
 from harness.agents.sorting import due_day
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.github_page import describe, sections
-from harness.api.home.desk import DAYS, Desk, Reply, Slot
+from harness.api.home.desk import Desk, Reply, Slot
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    Card,
     ConversationKind,
     Email,
     EmailCategory,
@@ -40,7 +41,12 @@ MAX_SHOWN_MESSAGES = 5
 MAX_MESSAGE_CHARS = 600
 MAX_TAG_CHARS = 18
 
-_MENU = {"/": "Home", "/mails": "Mails", "/news": "AI news", "/github": "GitHub", "/slack": "Slack"}
+CARD_NAMES = {
+    Card.MAILS: "Mails",
+    Card.NEWS: "AI news",
+    Card.GITHUB: "GitHub",
+    Card.SLACK: "Slack",
+}
 _IMPORTANT = {EmailCategory.URGENT: "Urgent", EmailCategory.REPLY: "Needs a reply"}
 _ICONS = {
     "mail": "M5 4.500h14a2.5 2.5 0 0 1 2.5 2.500v10a2.5 2.5 0 0 1-2.5 2.500H5A2.5 2.5 0 0 1 2.5 17V7A2.5 2.5 0 0 1 5 4.500zM3 6.500l9 7 9-7",
@@ -76,7 +82,8 @@ class Frame:
         on top of the page, and a click beside it leads to `close`."""
         important = len(important_mails(self.desk))
         links = []
-        for url, name in _MENU.items():
+        cards = {f"/{card}": CARD_NAMES[card] for card in self.desk.settings.cards}
+        for url, name in {"/": "Home", **cards, "/profile": "Profile"}.items():
             count = element("b", str(important), class_="count") if important else None
             links.append(
                 element(
@@ -88,14 +95,14 @@ class Frame:
                 )
             )
         updated = self.desk.updated_at
-        button = element("button", "Refresh", type="submit", class_="plain")
+        here = self.current if self.current in ("/", *cards) else "/"
         menu = element(
             "header",
             element("a", "My day", href="/", class_="brand"),
             element("nav", *links, aria_label="Pages"),
             element("span", "Made-up data", class_="made-up") if self.made_up else None,
             element("span", f"Updated {clock(updated)}", class_="quiet") if updated else None,
-            element("form", button, method="post", action="/refresh"),
+            refresh_button("Refresh all", here),
         )
         # While something lies on top, the page below cannot be clicked or read out.
         page = element("div", menu, element("main", *content), inert="" if over else None)
@@ -183,8 +190,8 @@ def news_page(frame: Frame, opened: Headline | None = None) -> str:
     count = f"{len(found.headlines)} from the last 7 days" if found else None
     return frame.page(
         "AI news",
-        _title("AI news", count),
-        _state(desk.headlines, "Getting the headlines...", "No AI news found.", bool(content)),
+        _tab_title(frame, Card.NEWS, count),
+        _state(frame, Card.NEWS, "Getting the headlines...", "No AI news found.", bool(content)),
         element("div", *content, class_="stories"),
         _failed_sources(frame),
         reload_after=reload_after,
@@ -198,22 +205,22 @@ def github_page(frame: Frame) -> str:
         for name, items in sections(slot.value):
             rows = []
             for item in items:
-                title, details = describe(item, frame.now)
-                rows.append(_row(title, details, item.url))
+                subject, details = describe(item, frame.now)
+                rows.append(_row(subject, details, item.url))
             content.append(element("section", element("h2", name), *rows, class_="card"))
         content += [element("p", f"{text}.", class_="problem") for text in slot.value.problems]
     since = f"Since {_lower(moment(slot.value.since, frame.now))}" if slot.value else None
     return frame.page(
         "GitHub",
-        _title("GitHub", since),
-        _state(slot, "Asking GitHub...", "Nothing new on GitHub.", bool(content)),
+        _tab_title(frame, Card.GITHUB, since),
+        _state(frame, Card.GITHUB, "Asking GitHub...", "Nothing new on GitHub.", bool(content)),
         element("div", *content, class_="columns"),
         reload_after=reload_after,
     )
 
 
 def slack_page(frame: Frame) -> str:
-    slot, content = frame.desk.slack, list[Child]()
+    slot, content, days = frame.desk.slack, list[Child](), frame.desk.settings.days
     reload_after = _reload([slot])
     for conversation in _conversations(frame):
         messages = [
@@ -238,8 +245,14 @@ def slack_page(frame: Frame) -> str:
         content.append(element("p", text, class_="problem"))
     return frame.page(
         "Slack",
-        _title("Slack", f"The last {DAYS} days"),
-        _state(slot, "Reading Slack...", f"No messages in the last {DAYS} days.", bool(content)),
+        _tab_title(frame, Card.SLACK, period(days)),
+        _state(
+            frame,
+            Card.SLACK,
+            "Reading Slack...",
+            f"No messages: {_lower(period(days))}.",
+            bool(content),
+        ),
         element("div", *content, class_="columns"),
         reload_after=reload_after,
     )
@@ -258,24 +271,22 @@ LISTS: dict[str, Callable[[Frame], str]] = {
 
 
 def _home(frame: Frame) -> list[Child]:
-    hour = frame.now.hour
+    hour, cards = frame.now.hour, frame.desk.settings.cards
     part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
+    name = f", {frame.desk.settings.name}" if frame.desk.settings.name else ""
     today = f"{frame.now:%A, %B} {frame.now.day}"
     return [
-        _title(f"Good {part}, Om", today),
+        title(f"Good {part}{name}", today),
         element(
             "div",
-            _mail_card(frame),
-            _news_card(frame),
-            _github_card(frame),
-            _slack_card(frame),
+            *(_CARDS[card](frame) for card in cards),
             element(
                 "section",
                 _icon("plus"),
                 element("div", element("b", "Card 5"), element("small", "Not decided yet")),
                 class_="card free",
             ),
-            class_="home",
+            class_="home" if len(cards) == len(Card) else "home some",
         ),
     ]
 
@@ -289,7 +300,13 @@ def _mail_card(frame: Frame) -> Markup:
     return element(
         "section",
         _card_title("mail", "Mails", "/mails", badge),
-        _state(desk.mails, "Getting your mail...", f"No mail in {DAYS} days.", bool(mails)),
+        _state(
+            frame,
+            Card.MAILS,
+            "Getting your mail...",
+            f"No mail: {_lower(period(desk.settings.days))}.",
+            bool(mails),
+        ),
         *(_mail_row(frame, email, "") for email in mails[:MAX_HOME_MAILS]),
         _sorting_note(desk),
         element("a", "See all mails", href="/mails", class_="more") if more > 0 else None,
@@ -305,7 +322,7 @@ def _news_card(frame: Frame) -> Markup:
     return element(
         "section",
         _card_title("news", "AI news", "/news", count),
-        _state(slot, "Getting the headlines...", "No AI news found.", bool(found)),
+        _state(frame, Card.NEWS, "Getting the headlines...", "No AI news found.", bool(found)),
         *(
             _row(item.title, item.source, f"/news/{frame.desk.key(item.id)}")
             for item in found[:MAX_HOME_NEWS]
@@ -320,13 +337,13 @@ def _github_card(frame: Frame) -> Markup:
     rows = []
     for name, items in sections(slot.value) if slot.value else []:
         for item in items:
-            title, _ = describe(item, frame.now)
-            rows.append(_row(title, f"{name}, {item.repo.split('/')[-1]}", item.url))
+            text, _ = describe(item, frame.now)
+            rows.append(_row(text, f"{name}, {item.repo.split('/')[-1]}", item.url))
     more = len(rows) > MAX_HOME_GITHUB
     return element(
         "section",
         _card_title("github", "GitHub", "/github"),
-        _state(slot, "Asking GitHub...", "Nothing new.", bool(rows)),
+        _state(frame, Card.GITHUB, "Asking GitHub...", "Nothing new.", bool(rows)),
         *rows[:MAX_HOME_GITHUB],
         element("a", f"See all {len(rows)}", href="/github", class_="more") if more else None,
         class_="card github",
@@ -334,7 +351,6 @@ def _github_card(frame: Frame) -> Markup:
 
 
 def _slack_card(frame: Frame) -> Markup:
-    slot = frame.desk.slack
     found = _conversations(frame)
     rows = [
         _row(_message_text(_main_message(item)), _name(item), "/slack")
@@ -343,10 +359,24 @@ def _slack_card(frame: Frame) -> Markup:
     return element(
         "section",
         _card_title("slack", "Slack", "/slack"),
-        _state(slot, "Reading Slack...", f"No messages in {DAYS} days.", bool(rows)),
+        _state(
+            frame,
+            Card.SLACK,
+            "Reading Slack...",
+            f"No messages: {_lower(period(frame.desk.settings.days))}.",
+            bool(rows),
+        ),
         *rows,
         class_="card slack",
     )
+
+
+_CARDS: dict[Card, Callable[[Frame], Markup]] = {
+    Card.MAILS: _mail_card,
+    Card.NEWS: _news_card,
+    Card.GITHUB: _github_card,
+    Card.SLACK: _slack_card,
+}
 
 
 # ---------------------------------------------------------------- mail
@@ -388,9 +418,13 @@ def _mails(frame: Frame) -> list[Child]:
     mails, others = _mails_in_order(desk)
     missed = len(desk.mails.value.not_loaded) if desk.mails.value else 0
     return [
-        _title("Mails", f"The last {DAYS} days"),
+        _tab_title(frame, Card.MAILS, period(desk.settings.days)),
         _state(
-            desk.mails, "Getting your mail...", f"No mail in {DAYS} days.", bool(mails or others)
+            frame,
+            Card.MAILS,
+            "Getting your mail...",
+            f"No mail: {_lower(period(desk.settings.days))}.",
+            bool(mails or others),
         ),
         _sorting_note(desk),
         element("section", *(_mail_row(frame, e, "?from=mails") for e in mails), class_="card")
@@ -623,7 +657,7 @@ def _open_headline(frame: Frame, item: Headline, slot: Slot[NewsSummary]) -> Mar
         button = element("button", "Try again", type="submit")
         action = f"/news/{frame.desk.key(item.id)}/again"
         again = element("form", button, method="post", action=action)
-    opened = _outside(item.url, "Open article", class_="button primary")
+    opened = outside(item.url, "Open article", class_="button primary")
     closing = element("a", "Close summary", href="/news", class_="button")
     content.append(element("div", opened, again, closing, class_="end"))
     return element("article", *content, class_="card open")
@@ -675,9 +709,39 @@ def _message_text(message: SlackMessage) -> str:
 # ---------------------------------------------------------------- small parts
 
 
-def _title(title: str, about: str | None = None) -> Markup:
+def title(name: str, about: str | None = None) -> Markup:
     small = element("span", about, class_="quiet") if about else None
-    return element("div", element("h1", title), small, class_="title")
+    return element("div", element("h1", name), small, class_="title")
+
+
+def _tab_title(frame: Frame, card: Card, about: str | None = None) -> Markup:
+    """With a button that gets only this part again."""
+    updated = frame.desk.slot(card).updated_at
+    parts = [about, f"updated {clock(updated)}" if updated else None]
+    text = ", ".join(part for part in parts if part)
+    return element(
+        "div",
+        element("h1", CARD_NAMES[card]),
+        element("span", text[:1].upper() + text[1:], class_="quiet") if text else None,
+        refresh_button(f"Refresh {CARD_NAMES[card]}", f"/{card}", card),
+        class_="title tab",
+    )
+
+
+def refresh_button(text: str, back: str, card: Card | None = None) -> Markup:
+    """Leads back to the page that it is on."""
+    return element(
+        "form",
+        element("input", type="hidden", name="back", value=back),
+        element("input", type="hidden", name="card", value=card) if card else None,
+        element("button", text, type="submit", class_="plain"),
+        method="post",
+        action="/refresh",
+    )
+
+
+def period(days: int) -> str:
+    return "Today" if days == 1 else f"The last {days} days"
 
 
 def _card_title(icon: str, name: str, url: str, end: Markup | None = None) -> Markup:
@@ -688,10 +752,10 @@ def _row(title: str, details: str, url: str) -> Markup:
     text = element("span", element("b", title), element("small", details))
     if url.startswith("/"):
         return element("a", text, href=url, class_="row")
-    return _outside(url, text, class_="row")
+    return outside(url, text, class_="row")
 
 
-def _outside(url: str, content: Child, class_: str) -> Markup:
+def outside(url: str, content: Child, class_: str) -> Markup:
     """A link that leaves this PC, in a new tab. The site is not told where the visitor came from."""
     if not url.startswith("https://"):
         return element("span", content, class_=class_)
@@ -700,8 +764,24 @@ def _outside(url: str, content: Child, class_: str) -> Markup:
     )
 
 
-def _state(slot: AnySlot, waiting: str, nothing: str, has_content: bool) -> Markup | None:
+def _state(
+    frame: Frame, card: Card, waiting: str, nothing: str, has_content: bool
+) -> Markup | None:
     """Says why a part is empty or old. None if there is nothing to say."""
+    slot, account = frame.desk.slot(card), frame.desk.accounts.get(card)
+    if slot.needs_sign_in and account:
+        text = f"The sign-in to {account.name} has ended." if has_content else str(slot.problem)
+        return element(
+            "div",
+            element("p", text),
+            element(
+                "a",
+                f"Connect {account.name}",
+                href=f"/profile/{account.address}",
+                class_="button primary",
+            ),
+            class_="connect",
+        )
     if slot.problem:
         old = " What you see is from before." if has_content else ""
         return element("p", f"{slot.problem}{old}", class_="problem")

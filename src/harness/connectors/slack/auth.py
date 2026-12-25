@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import secrets
+import threading
 from collections.abc import Callable, Mapping
 from typing import Protocol
 from urllib.parse import urlencode
@@ -39,6 +41,29 @@ SCOPES = (
 PORT = 21823
 REDIRECT_URL = f"http://localhost:{PORT}"
 """Slack only comes back to the exact address in the app's settings: docs/slack-setup.md has it too."""
+
+MANIFEST = {
+    "display_information": {
+        "name": "local-harness",
+        "description": "Reads my messages on my own PC. Cannot post.",
+    },
+    "oauth_config": {
+        "redirect_urls": [REDIRECT_URL],
+        "scopes": {"user": list(SCOPES)},
+        "pkce_enabled": True,
+    },
+    "settings": {
+        "org_deploy_enabled": False,
+        "socket_mode_enabled": False,
+        "token_rotation_enabled": False,
+    },
+}
+"""The settings of the user's own Slack app. docs/slack-setup.md has them too."""
+
+NEW_APP_URL = "https://api.slack.com/apps?" + urlencode(
+    {"new_app": 1, "manifest_json": json.dumps(MANIFEST)}
+)
+"""Slack's own form for a new app, with these settings filled in."""
 
 ENTRY = "local-harness/slack"
 CLIENT_ID = "HARNESS_SLACK_CLIENT_ID"
@@ -120,7 +145,12 @@ def client_id(env: Mapping[str, str] | None = None) -> str:
 
 
 def log_in(
-    client: str, store: SlackSignInStore, open_browser: Callable[[str], object], send: Send = send
+    client: str,
+    store: SlackSignInStore,
+    open_browser: Callable[[str], object],
+    send: Send = send,
+    *,
+    cancelled: threading.Event | None = None,
 ) -> str:
     """Let the user sign in, store the result and return the name of the workspace."""
     store.load()  # if that fails, the sign-in could not be saved either
@@ -129,7 +159,7 @@ def log_in(
     try:
         with Loopback(state, PORT) as loopback:
             open_browser(_consent_url(client, verifier, state))
-            code = loopback.wait()
+            code = loopback.wait(cancelled)
     except InboxError as error:  # cancelled, or nobody came
         raise SlackSignInError(str(error)) from None
     except OSError:

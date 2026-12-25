@@ -43,6 +43,7 @@ from harness.agents.summary import SummaryOutputError
 from harness.api.dashboard import serve
 from harness.api.github_page import error_page, to_page, to_text
 from harness.api.home import Desk, Home, serve_home
+from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.github import (
@@ -107,6 +108,7 @@ from harness.schemas import (
     EmailResult,
     Headline,
     HeadlineList,
+    HomeSettings,
     NewsAnswer,
     NewsSummary,
     Plan,
@@ -120,6 +122,7 @@ from harness.storage import (
     BriefingRepository,
     ChatRepository,
     Database,
+    SettingsRepository,
     TaskRepository,
     database_path,
 )
@@ -999,21 +1002,36 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     if (ready := _prepare(fake=fake)) is None:
         return 1
     settings, database = ready
-    token = None if fake else AccessToken(WindowsSignInStore())
+    gmail, github = WindowsSignInStore(), WindowsTokenStore()
+    gmail_token = AccessToken(gmail)
+    token = None if fake else gmail_token
+    accounts = real_accounts(
+        gmail=gmail,
+        token=gmail_token,
+        secrets=secrets_dir(),
+        slack=WindowsSlackStore(),
+        github=github,
+        settings=SettingsRepository(database),
+        forget_github_page=lambda: _github_page_path(fake=False).unlink(missing_ok=True),
+    )
     try:
         with start_blocking_portal() as portal:
             desk = Desk(
                 Sources(
                     new_run=partial(_new_run, settings, database, token),
-                    github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(WindowsTokenStore()),
+                    github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
                     database=database,
                     portal=portal,
                     explain=_explain,
                     fake_news=FAKE_NEWS if fake else None,
                     clean=lambda: _clean(database),
+                    accounts=fake_accounts(accounts) if fake else accounts,
+                    open_browser=webbrowser.open,
+                    first_settings=HomeSettings(name="Om") if fake else HomeSettings(),
                 )
             )
             desk.refresh()
+            desk.keep_updated()
             home = Home(desk, copy=copy if can_copy() else None, made_up=fake)
             serve_home(home, opened or partial(_open_home, fake=fake))
     # Out here: an exception makes the portal stop the news server instead of waiting for it.
