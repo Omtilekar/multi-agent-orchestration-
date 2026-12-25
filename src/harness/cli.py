@@ -302,6 +302,18 @@ def _quiet_adk() -> Iterator[None]:
         adk.removeHandler(silence)
 
 
+def forget_sign_ins() -> None:
+    """Before the app is uninstalled. One that fails does not stop the others, and nobody reads why."""
+    for sign_out in (
+        lambda: log_out(WindowsSignInStore()),
+        lambda: log_out_of_slack(WindowsSlackStore()),
+        WindowsTokenStore().delete,
+        stop_daily,
+    ):
+        with suppress(InboxError, SlackError, GitHubError, DailyError):
+            sign_out()
+
+
 def _sign_in() -> int:
     try:
         load_env()
@@ -977,7 +989,13 @@ def _open_dashboard(url: str, *, fake: bool) -> None:
     webbrowser.open(url)
 
 
-def _home(*, fake: bool) -> int:
+def home_without_terminal(opened: Callable[[str], None], *, fake: bool) -> int:
+    """For the desktop icon. `opened` gets the link, which holds the key. Problems go to stderr."""
+    with _quiet_adk():
+        return _home(fake=fake, opened=opened)
+
+
+def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     if (ready := _prepare(fake=fake)) is None:
         return 1
     settings, database = ready
@@ -997,7 +1015,7 @@ def _home(*, fake: bool) -> int:
             )
             desk.refresh()
             home = Home(desk, copy=copy if can_copy() else None, made_up=fake)
-            serve_home(home, partial(_open_home, fake=fake))
+            serve_home(home, opened or partial(_open_home, fake=fake))
     # Out here: an exception makes the portal stop the news server instead of waiting for it.
     except KeyboardInterrupt:
         print("Home page closed.")
