@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections and 027 memory (measuring both with Bonsai is open)
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, and 027 memory (measuring it with Bonsai is open)
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -42,7 +42,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The Profile page can connect the AI of another company with an API key, for the summaries of public news only (task 025, ADR 0021, `docs/outside-ai.md`).
   Tried with made-up data only: no provider has been asked with a real key.
 - The home page learns from corrections: marked mails, rated summaries and copied replies (task 026, ADR 0022, `harness.agents.lessons`). The model itself is
-  not changed. Tried with made-up data and a stub model: `evals/feedback.py` has not been run with Bonsai yet. Retraining at night is being tried separately.
+  not changed. `evals/feedback.py` with Bonsai: 12 of 12 mails like marked ones right (4 to 5 without marks),
+  33 of 36 others (34 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
 - The agents remember notes that the user saves (task 027, `harness.memory.notes`, ADR 0023): Memory page, a field in each open mail, and "Remember that ..." in the chat.
   Tried with made-up data and a stub model: `evals/memory.py` has not been run with Bonsai yet.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
