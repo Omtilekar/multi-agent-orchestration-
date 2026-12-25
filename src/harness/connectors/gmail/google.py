@@ -1,4 +1,4 @@
-"""The only place that talks to Google. It can reach three addresses, and only reads from Gmail."""
+"""The only place that talks to Gmail. `send` can reach three addresses, and only reads from Gmail."""
 
 from __future__ import annotations
 
@@ -84,13 +84,18 @@ Send = Callable[[Request], bytes]
 
 
 def send(request: Request) -> bytes:
-    """Send one request and return the body. Raises only the errors above.
-
-    They are raised outside the `except` blocks, so that no address with search words is attached.
-    """
+    """Send one request and return the body. Raises only the errors above."""
     reads_mail = request.get_method() == "GET" and request.full_url.startswith(GMAIL_URL)
     if not reads_mail and request.full_url not in (TOKEN_URL, REVOKE_URL):
         raise ValueError("not a request the Gmail connector may send")
+    return transmit(request)
+
+
+def transmit(request: Request) -> bytes:
+    """Without a check of the address: only for a `send` that has one. Tries again if Google is busy.
+
+    Errors are raised outside the `except` blocks, so that no address with search words is attached.
+    """
     failure: InboxError = GmailBusyError()
     for wait in (*_RETRY_AFTER_S, None):
         try:

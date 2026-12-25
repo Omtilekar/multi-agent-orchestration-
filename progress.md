@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 024 simple and technical modes
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -35,6 +35,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   made-up accounts only: no real sign-in through the page yet.
 - The Profile page also has important people, pop-ups with quiet hours, dark colors, tone of replies, order of the cards, and deleting records
   (task 021, ADR 0017). No pop-up has been seen on a real screen yet, and the tones have not been tried with Bonsai.
+- The home page shows Google Calendar, and offers to add meetings found in mail with a reminder 10 minutes before (task 023, ADR 0019, `docs/calendar-setup.md`).
+  `tests/integration/test_meetings_ollama.py` with Bonsai: 16 of 16 made-up mails right. Not yet tried with a real calendar.
 - The home page starts in a simple mode. The technical mode, switched on in Profile, adds an Agents tab and options for the AI (task 024, ADR 0020). Tried with
   made-up data and a stub model: the options have not been tried with Bonsai.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
@@ -55,7 +57,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
 - A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.
-- The fifth card of the home page is empty: Om has not decided what it shows.
+- Meetings are found only if a mail names the day and the time in English or as a date. "Next week, afternoon" is not. A mail without a time zone counts as local time.
+- Only the main Google calendar is read, not others such as a school or family calendar. The planner and the chat cannot answer questions about it yet.
 - The home page shows Slack and GitHub without summaries.
 - The planner and the chat cannot answer questions about GitHub yet.
 - In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.

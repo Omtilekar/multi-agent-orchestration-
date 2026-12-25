@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - The home page has a simple and a technical mode. The technical one adds an Agents tab (what each agent does, runs, tasks, audit log, critic flags) and
   options for the AI. The simple one, which it starts in, explains problems without technical words (task 024).
+- Google Calendar on the home page: the next 30 days, and meetings that people suggest in a mail. One click adds such a meeting to the calendar, with a
+  reminder 10 minutes before. `harness --login calendar`, or Profile on the page. Setup: docs/calendar-setup.md (task 023).
 - A checkbox on every mail of the home page to mark it as read, which highlights it, and a star on every important mail.
 - Profile page: people who are always important, Windows pop-ups for important mail and Slack messages with quiet hours, dark colors, the
   tone of reply drafts, the order of the cards, and deleting what is saved (task 021).

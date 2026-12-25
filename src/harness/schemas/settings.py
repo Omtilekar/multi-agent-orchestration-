@@ -20,6 +20,7 @@ class Card(StrEnum):
     NEWS = "news"
     GITHUB = "github"
     SLACK = "slack"
+    CALENDAR = "calendar"
 
 
 class Theme(StrEnum):
@@ -48,6 +49,9 @@ class HomeSettings(BaseModel):
     """Of mail and Slack. 1 is today only."""
     cards: tuple[Card, ...] = tuple(Card)
     """In the order of the page."""
+    known_cards: tuple[Card, ...] = (Card.MAILS, Card.NEWS, Card.GITHUB, Card.SLACK)
+    """All that the user could choose from. Settings from before this field had these four."""
+
     theme: Theme = Theme.LIGHT
     tone: Tone = Tone.AS_EMAIL
     important_people: tuple[str, ...] = Field(default=(), max_length=MAX_PEOPLE, repr=False)
@@ -57,6 +61,13 @@ class HomeSettings(BaseModel):
     quiet_from: int = Field(default=22, ge=0, le=23)
     """Full hours without pop-ups. The same as `quiet_to` means that there are none."""
     quiet_to: int = Field(default=7, ge=0, le=23)
+
+    def with_new_cards(self) -> HomeSettings:
+        """Cards that did not exist when the user chose are switched on."""
+        new = [card for card in Card if card not in self.known_cards]
+        return self.model_copy(
+            update={"cards": (*self.cards, *new), "known_cards": tuple(Card)} if new else {}
+        )
 
     @field_validator("update_every_minutes")
     @classmethod

@@ -18,8 +18,8 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   repositories. Never run `--github-daily`: it changes the Windows Task Scheduler of the PC
 - Dashboard with made-up runs, to show or test: `uv run harness --dashboard --fake`. It replaces what is in `demo.db`. Without `--fake` it
   shows Om's real data: never run or open that yourself
-- Home page (mail, news, GitHub and Slack as cards, needs Ollama): `uv run harness --home --fake`. Never without `--fake`: it shows Om's
-  real mail and messages
+- Home page (mail, news, GitHub, Slack and calendar as cards, needs Ollama): `uv run harness --home --fake`. Never without `--fake`: it shows Om's
+  real mail, messages and calendar. Never add an event to a real calendar yourself
 - What the desktop icon starts: `uv run python -m harness.start --fake`. Never without `--fake`. Never run `packaging/windows/try-setup.ps1` or the
   setup file on Om's PC
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
@@ -45,7 +45,8 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 ## Ask Om before
 - Adding any dependency not already in pyproject.toml.
 - Moving or renaming modules, or any refactor across more than one package.
-- Anything that sends, deletes, labels or posts (V1 is read-only everywhere).
+- Anything that sends, deletes, labels or posts (V1 is read-only everywhere, except the one meeting that the user adds to their calendar
+  with a click, ADR 0019).
 - Requesting a new OAuth scope or adding a cloud model call.
 
 ## Conventions

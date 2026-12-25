@@ -33,7 +33,7 @@ from harness.connectors.gmail.inbox import InboxError
 from harness.storage.database import PROJECT_ROOT
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
-"""The only permission the harness asks for. Never add another."""
+"""The only permission for mail. Never add another."""
 
 _CONSENT_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _WAIT_FOR_USER_S = 300
@@ -59,7 +59,7 @@ class _ClientFile(_GoogleModel):
     installed: DesktopClient  # the addresses in the file are ignored
 
 
-class _Tokens(_GoogleModel):
+class Tokens(_GoogleModel):
     access_token: str = Field(min_length=1, repr=False)
     expires_in: float
     refresh_token: str | None = Field(default=None, repr=False)
@@ -122,28 +122,15 @@ def log_in(
     *,
     client: DesktopClient | SignIn | None = None,
     cancelled: threading.Event | None = None,
+    shared: bool = False,
 ) -> str:
     """Let the user sign in, store the result and return the address of the account. Without a `client`, the
-    file in `folder` is used."""
-    client = client or _read_client_file(folder)
-    verifier = secrets.token_urlsafe(64)
-    state = secrets.token_urlsafe(32)
-    with Loopback(state) as loopback:
-        open_browser(_consent_url(client, loopback.url, verifier, state))
-        code = loopback.wait(cancelled)
-    tokens = _request_tokens(
-        send,
-        {
-            "grant_type": "authorization_code",
-            "client_id": client.client_id,
-            "client_secret": client.client_secret,
-            "code": code,
-            "code_verifier": verifier,
-            "redirect_uri": loopback.url,
-        },
-    )
+    file in `folder` is used. For `shared`, see `log_out`."""
+    client = client or read_client_file(folder)
+    tokens = ask_user(client, SCOPE, open_browser, send, cancelled)
     if tokens.scope.split() != [SCOPE]:
-        _revoke(send, tokens.access_token)
+        if not shared:
+            revoke(send, tokens.access_token)
         raise SignInError(
             "Google did not grant exactly 'read your email'. Sign in again and allow that box"
         )
@@ -164,16 +151,43 @@ def log_in(
         raise GmailAnswerUnreadableError from None
 
 
-def log_out(store: SignInStore, send: Send = send) -> bool:
-    """Forget the sign-in here and at Google. Returns False if Google could not be told."""
+def ask_user(
+    client: DesktopClient | SignIn,
+    scope: str,
+    open_browser: Callable[[str], object],
+    send: Send,
+    cancelled: threading.Event | None = None,
+) -> Tokens:
+    """Google's page for one permission. The caller must check which one was granted."""
+    verifier = secrets.token_urlsafe(64)
+    state = secrets.token_urlsafe(32)
+    with Loopback(state) as loopback:
+        open_browser(_consent_url(client, scope, loopback.url, verifier, state))
+        code = loopback.wait(cancelled)
+    return _request_tokens(
+        send,
+        {
+            "grant_type": "authorization_code",
+            "client_id": client.client_id,
+            "client_secret": client.client_secret,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": loopback.url,
+        },
+    )
+
+
+def log_out(store: SignInStore, send: Send = send, *, shared: bool = False) -> bool:
+    """Forget the sign-in here and at Google. Returns False if Google was not told. If the calendar is connected
+    too (`shared`), it is not: Google ends all permissions of an app together."""
     sign_in = store.load()
     store.delete()
     if sign_in is None:
         return True
-    return _revoke(send, sign_in.refresh_token)
+    return not shared and revoke(send, sign_in.refresh_token)
 
 
-def _revoke(send: Send, token: str) -> bool:
+def revoke(send: Send, token: str) -> bool:
     """End the access at Google. Returns False if that is not certain."""
     try:
         post_form(send, REVOKE_URL, {"token": token})
@@ -188,7 +202,7 @@ def has_client_file(folder: Path) -> bool:
     return len(list(folder.glob("client_secret*.json"))) == 1
 
 
-def _read_client_file(folder: Path) -> DesktopClient:
+def read_client_file(folder: Path) -> DesktopClient:
     files = list(folder.glob("client_secret*.json"))
     if len(files) != 1:
         raise SignInError(
@@ -211,13 +225,15 @@ def read_client(content: str | bytes) -> DesktopClient:
         ) from None
 
 
-def _consent_url(client: DesktopClient | SignIn, redirect: str, verifier: str, state: str) -> str:
+def _consent_url(
+    client: DesktopClient | SignIn, scope: str, redirect: str, verifier: str, state: str
+) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     query = {
         "client_id": client.client_id,
         "redirect_uri": redirect,
         "response_type": "code",
-        "scope": SCOPE,
+        "scope": scope,
         "state": state,
         "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
         "code_challenge_method": "S256",
@@ -227,10 +243,10 @@ def _consent_url(client: DesktopClient | SignIn, redirect: str, verifier: str, s
     return f"{_CONSENT_URL}?{urlencode(query)}"
 
 
-def _request_tokens(send: Send, fields: Mapping[str, str]) -> _Tokens:
+def _request_tokens(send: Send, fields: Mapping[str, str]) -> Tokens:
     answer = post_form(send, TOKEN_URL, fields)
     try:
-        return _Tokens.model_validate_json(answer)
+        return Tokens.model_validate_json(answer)
     except ValidationError:
         raise GmailAnswerUnreadableError from None
 

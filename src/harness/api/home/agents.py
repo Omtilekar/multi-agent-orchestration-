@@ -24,6 +24,7 @@ _ABOUT = {
     "critic": "Checks what other agents say, and looks for orders to an AI in mail and messages",
     "summary": "Sums up a mail when you open it",
     "reply": "Drafts replies to mail",
+    "meetings": "Looks for meetings that people suggest in a mail",
     "news": "Reads the AI news and sums up articles",
     "slack": "Answers questions about Slack in the terminal",
     "github": "Collects what is new on GitHub. Code only, no AI",

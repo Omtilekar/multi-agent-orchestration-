@@ -3,6 +3,15 @@
 from __future__ import annotations
 
 from harness.schemas.briefing import Briefing, BriefingDraft, CriticReport
+from harness.schemas.calendar import (
+    MAX_TITLE_CHARS,
+    Agenda,
+    CalendarEvent,
+    FoundMeetings,
+    MeetingReport,
+    NewEvent,
+    ProposedTime,
+)
 from harness.schemas.chat import ChatAnswer, ChatContext, ChatReport, ChatTurn
 from harness.schemas.email import (
     Confidence,
@@ -90,11 +99,14 @@ __all__ = [
     "CONTEXT_CHOICES",
     "DAY_CHOICES",
     "MAX_GOAL_CHARS",
+    "MAX_TITLE_CHARS",
     "UPDATE_CHOICES",
+    "Agenda",
     "AgentActivity",
     "Article",
     "Briefing",
     "BriefingDraft",
+    "CalendarEvent",
     "CallEntry",
     "CallKind",
     "Card",
@@ -123,6 +135,7 @@ __all__ = [
     "FlagEntry",
     "FoundConversations",
     "FoundEmails",
+    "FoundMeetings",
     "GitHubThread",
     "GitHubUpdate",
     "Headline",
@@ -130,8 +143,10 @@ __all__ = [
     "HistoryPage",
     "HistoryTotals",
     "HomeSettings",
+    "MeetingReport",
     "ModelCallRecord",
     "ModelCallStatus",
+    "NewEvent",
     "NewsAnswer",
     "NewsChoice",
     "NewsReport",
@@ -142,6 +157,7 @@ __all__ = [
     "PlanReport",
     "PlanReportWithSlack",
     "PlanStep",
+    "ProposedTime",
     "ReplyDraft",
     "ReplyReport",
     "ReplySentence",

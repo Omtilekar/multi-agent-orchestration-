@@ -13,6 +13,7 @@ import pytest
 
 from harness.api.home import accounts as accounts_module
 from harness.api.home.accounts import SLACK_CLIENT, Account, SavedButFailedError, real_accounts
+from harness.connectors.calendar.google import CalendarRefusedError
 from harness.connectors.gmail import AccessToken
 from harness.connectors.gmail.auth import SignInError
 from harness.connectors.gmail.credentials import SignIn
@@ -47,6 +48,11 @@ def gmail() -> Store[SignIn]:
 
 
 @pytest.fixture
+def calendar() -> Store[SignIn]:
+    return Store()
+
+
+@pytest.fixture
 def slack() -> Store[SlackSignIn]:
     return Store()
 
@@ -60,6 +66,7 @@ def settings(tmp_path: Path) -> SettingsRepository:
 def accounts(
     tmp_path: Path,
     gmail: Store[SignIn],
+    calendar: Store[SignIn],
     slack: Store[SlackSignIn],
     settings: SettingsRepository,
     monkeypatch: pytest.MonkeyPatch,
@@ -68,6 +75,8 @@ def accounts(
     return real_accounts(
         gmail=gmail,
         token=AccessToken(gmail),
+        calendar=calendar,
+        calendar_token=AccessToken(calendar),
         secrets=tmp_path,
         slack=slack,
         github=Store[str](),
@@ -91,6 +100,7 @@ def test_gmail_uses_the_chosen_file_or_the_client_from_before(
         *,
         client: SignIn,
         cancelled: Event,
+        shared: bool,
     ) -> str:
         used.append(client.client_id)
         return "om@home.example"
@@ -147,3 +157,70 @@ def test_a_sign_in_that_was_saved_before_it_failed_is_told_apart(
         accounts[Card.MAILS].connect({"value": CLIENT}, nothing, Event())
     with pytest.raises(SignInError):  # the same as before: nothing new was saved
         accounts[Card.MAILS].connect({}, nothing, Event())
+
+
+def test_calendar_needs_no_file_once_gmail_is_connected(
+    accounts: dict[Card, Account], gmail: Store[SignIn], calendar: Store[SignIn]
+) -> None:
+    account = accounts[Card.CALENDAR]
+    assert account.needs_setup() and "calendar-json" in account.steps[2].url
+    gmail.saved = SAVED
+    assert not account.needs_setup() and "calendar-json" in account.short_steps[0].url
+    calendar.saved = SAVED
+    assert not account.disconnect(), "ending it at Google would end Gmail too"
+    assert calendar.saved is None and gmail.saved == SAVED and "together" in account.not_told
+
+
+def test_a_calendar_that_cannot_be_read_yet_stays_signed_in(
+    accounts: dict[Card, Account], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Off:
+        def __init__(self, store: object, token: object) -> None: ...
+
+        def read(self, since: object, until: object) -> None:
+            raise CalendarRefusedError("accessNotConfigured")
+
+    asked: list[object] = []
+    monkeypatch.setattr(
+        accounts_module, "log_in_to_calendar", lambda *args, client, cancelled: asked.append(client)
+    )
+    monkeypatch.setattr(accounts_module, "GoogleCalendar", Off)
+    with pytest.raises(SavedButFailedError) as caught:
+        accounts[Card.CALENDAR].connect({"value": CLIENT}, lambda url: None, Event())
+    assert getattr(caught.value.__cause__, "reason", "") == "accessNotConfigured"
+    assert getattr(asked[0], "client_id", "") == "id-1"
+
+
+def test_gmail_is_not_ended_at_google_while_the_calendar_needs_it(
+    accounts: dict[Card, Account], gmail: Store[SignIn], calendar: Store[SignIn]
+) -> None:
+    gmail.saved = calendar.saved = SAVED
+    assert not accounts[Card.MAILS].disconnect()
+    assert gmail.saved is None and calendar.saved == SAVED
+
+
+def test_the_calendar_forgets_the_account_from_before(
+    tmp_path: Path, gmail: Store[SignIn], calendar: Store[SignIn], settings: SettingsRepository
+) -> None:
+    class Token(AccessToken):
+        forgotten = 0
+
+        def forget(self) -> None:
+            self.forgotten += 1
+
+    token = Token(calendar)
+    account = real_accounts(
+        gmail=gmail,
+        token=AccessToken(gmail),
+        calendar=calendar,
+        calendar_token=token,
+        secrets=tmp_path,
+        slack=Store[SlackSignIn](),
+        github=Store[str](),
+        settings=settings,
+    )[Card.CALENDAR]
+    account.disconnect()
+    assert token.forgotten == 1
+    with pytest.raises(Exception, match="client"):
+        account.connect({}, nothing, Event())
+    assert token.forgotten == 2

@@ -12,6 +12,7 @@ from harness import cli
 from harness.api.dashboard.server import LocalServer
 from harness.api.home.desk import TECHNICAL
 from harness.api.home.technical import with_options
+from harness.connectors.calendar.google import CalendarSignInNeededError
 from harness.connectors.gmail.google import GmailRefusedError
 from harness.connectors.slack.api import SlackBusyError
 from harness.core.errors import ToolError
@@ -80,7 +81,7 @@ def test_all_links_of_the_agent_pages_stay_there(page: Page) -> None:
     page.post("/profile/mode", on="on")
     _, _, found = page.send("POST", "/agents/search", {"view": "flags", "words": "orders"})
     assert found.startswith("/agents/flags?search="), "the words are not in the address"
-    menu = {"/", "/mails", "/news", "/github", "/slack", "/profile", "/refresh"}
+    menu = {"/", "/mails", "/news", "/github", "/slack", "/calendar", "/profile", "/refresh"}
     for path in ["/agents", *(f"/agents/{name}" for name in LISTS), found]:
         text = page.get(path)
         links = set(re.findall(r'<a [^>]*href="([^"]*)"|action="([^"]*)"', text))
@@ -148,6 +149,7 @@ def test_other_options_are_refused(page: Page, length: str) -> None:
         ToolError("search_emails", KeyError()),
         ToolError("read_slack", SlackBusyError()),
         GmailRefusedError("HTTP 403"),
+        CalendarSignInNeededError(),
         ValueError("a secret subject"),
     ],
 )

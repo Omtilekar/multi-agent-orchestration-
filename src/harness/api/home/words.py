@@ -8,7 +8,13 @@ from harness.connectors.news import NewsError
 from harness.core.errors import ToolError
 from harness.llm import ModelCallError
 
-_SERVICES = ("Gmail", "Slack", "GitHub")
+_SERVICES = {
+    "Gmail": "Gmail",
+    "Slack": "Slack",
+    "GitHub": "GitHub",
+    "Calendar": "Google Calendar",
+}
+"""By what the names of its errors start with."""
 _WHAT_TO_DO = {
     "AnswerUnreadableError": "{} sent something that this app does not understand. Try again later.",
     "BusyError": "{} is busy. Try again in a few minutes.",
@@ -22,8 +28,8 @@ def explain_simply(error: Exception, technical: str) -> str:
     """`technical` is what the technical mode says. It is used for the errors of a sign-in, because those
     tell the user what to do."""
     name = error.error_type if isinstance(error, ToolError) else type(error).__name__
-    for service in _SERVICES:
-        if text := _WHAT_TO_DO.get(name.removeprefix(service)):
+    for start, service in _SERVICES.items():
+        if text := _WHAT_TO_DO.get(name.removeprefix(start)):
             return text.format(service)
     if isinstance(error, ModelCallError) and error.status_code == 404:
         return "The AI on this PC is not set up yet: its model is missing."

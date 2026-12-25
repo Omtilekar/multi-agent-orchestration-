@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 from harness import cli, start
+from harness.connectors.gmail.credentials import SignIn
 from harness.core.one_copy import Ask, copies
 from harness.core.windows_start import (
     StartupError,
@@ -156,16 +157,66 @@ def test_forgetting_goes_on_when_one_sign_out_fails(monkeypatch: pytest.MonkeyPa
         def delete(self) -> None:
             done.append("github")
 
+    class Empty:
+        def load(self) -> None:
+            return None
+
+        def delete(self) -> None:
+            done.append("calendar")
+
+    monkeypatch.setattr(cli, "calendar_store", Empty)
+    monkeypatch.setattr(cli, "WindowsSignInStore", Empty)
     monkeypatch.setattr(cli, "log_out", fails)
     monkeypatch.setattr(cli, "log_out_of_slack", lambda store: not done.append("slack"))
     monkeypatch.setattr(cli, "WindowsTokenStore", Store)
     monkeypatch.setattr(cli, "stop_daily", lambda: done.append("daily"))
     assert start.main(["--forget"]) == 1
-    assert done == ["slack", "github", "daily"]
+    assert done == ["calendar", "slack", "github", "daily"]
     monkeypatch.setattr(cli, "log_out", lambda store: True)
     assert start.main(["--forget"]) == 1, "the token has to be deleted at GitHub"
     saved = None
     assert start.main(["--forget"]) == 0
+
+
+@pytest.mark.parametrize(("app", "all_ended"), [("id-1", True), ("id-2", False)])
+def test_google_is_told_once_for_gmail_and_the_calendar(
+    app: str, all_ended: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Store:
+        def __init__(self, client_id: str) -> None:
+            self.saved: SignIn | None = SignIn(
+                client_id=client_id,
+                client_secret="hush",  # noqa: S106
+                refresh_token="refresh-1",  # noqa: S106
+            )
+
+        def load(self) -> SignIn | None:
+            return self.saved
+
+        def delete(self) -> None:
+            self.saved = None
+
+    class NoToken:
+        def load(self) -> None: ...
+        def delete(self) -> None: ...
+
+    calendar, gmail = Store(app), Store("id-1")
+    told: list[Store] = []
+
+    def log_out(store: Store) -> bool:
+        assert calendar.saved is None, "the calendar goes first"
+        store.delete()
+        told.append(store)
+        return True
+
+    monkeypatch.setattr(cli, "calendar_store", lambda: calendar)
+    monkeypatch.setattr(cli, "WindowsSignInStore", lambda: gmail)
+    monkeypatch.setattr(cli, "log_out", log_out)
+    monkeypatch.setattr(cli, "log_out_of_slack", lambda store: True)
+    monkeypatch.setattr(cli, "WindowsTokenStore", NoToken)
+    monkeypatch.setattr(cli, "stop_daily", lambda: None)
+    assert cli.forget_sign_ins() is all_ended
+    assert calendar.saved is None and gmail.saved is None and told == [gmail]
 
 
 def test_the_command_runs_without_a_window_if_it_can(tmp_path: Path) -> None:

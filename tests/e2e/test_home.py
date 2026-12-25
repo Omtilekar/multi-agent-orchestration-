@@ -26,15 +26,26 @@ from harness.agents.summary import NUMBER_NOTE
 from harness.api.dashboard.server import LocalServer
 from harness.api.home import Desk, Home
 from harness.api.home.accounts import Account, SavedButFailedError, fake_accounts, real_accounts
+from harness.api.home.app import read_event
 from harness.api.home.desk import Sources
 from harness.api.home.notices import Notices
 from harness.clipboard import ClipboardError
+from harness.connectors.calendar import CalendarError, FakeCalendar, calendar_store
+from harness.connectors.calendar.google import CalendarSignInNeededError
 from harness.connectors.github import FakeGitHub, WindowsTokenStore
 from harness.connectors.github.api import GitHubSignInNeededError, GitHubUnreachableError
 from harness.connectors.gmail import AccessToken, WindowsSignInStore
 from harness.connectors.gmail.google import GmailRefusedError, GmailUnreachableError
 from harness.connectors.slack import WindowsSlackStore
-from harness.schemas import Card, FoundEmails, GitHubUpdate, HomeSettings, SlackMessage
+from harness.schemas import (
+    Agenda,
+    Card,
+    FoundEmails,
+    GitHubUpdate,
+    HomeSettings,
+    NewEvent,
+    SlackMessage,
+)
 from harness.storage import Database, SettingsRepository
 
 SUMMARY = (
@@ -118,7 +129,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.requests.append(request)
             self.server.wait.wait(10)
             starts = [start for start in self.server.answers if prompt.startswith(start)]
-            answer = self.server.answers[starts[0]] if starts else _sorted(prompt)
+            answer = self.server.answers[starts[0]] if starts else _other(prompt)
             content = json.dumps(answer)
         reply = {
             "model": "fake",
@@ -135,6 +146,13 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+
+def _other(prompt: str) -> dict[str, object]:
+    if prompt.startswith("You read one email"):
+        listed = re.findall(r'^(\d)\. "(.*?)", which is', prompt, re.MULTILINE)
+        return {"meetings": [int(number) for number, quote in listed if "14:00" in quote]}
+    return _sorted(prompt)
 
 
 def _sorted(prompt: str) -> dict[str, object]:
@@ -226,6 +244,8 @@ def made_up_accounts(database: Database) -> dict[Card, Account]:
     return fake_accounts(
         real_accounts(
             gmail=gmail,
+            calendar=calendar_store(),
+            calendar_token=AccessToken(calendar_store()),
             token=AccessToken(gmail),
             secrets=Path("nowhere"),
             slack=WindowsSlackStore(),
@@ -250,6 +270,7 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
         sources = {
             "new_run": partial(cli._new_run, settings, database, None),
             "github": FakeGitHub(cli.FAKE_GITHUB),
+            "calendar": FakeCalendar(cli.FAKE_CALENDAR, datetime.now().astimezone()),
             "database": database,
             "portal": portal,
             "explain": cli._explain,
@@ -274,7 +295,7 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
     # Else the next tests wait for its model calls, which take long on Windows once the stub is gone.
     ollama.wait.set()
     deadline = time.monotonic() + 30
-    while any(slot.busy for desk in desks for slot in (desk.mails, desk.sorting)):
+    while any(slot.busy for desk in desks for slot in (desk.mails, desk.sorting, desk.looking)):
         assert time.monotonic() < deadline
         time.sleep(0.02)
 
@@ -295,7 +316,7 @@ def test_home_shows_every_app_with_the_important_mail_first(page: Page) -> None:
     assert "Quillmind" in text
     assert "Sort recipes by season" in text and "Waiting for your review, recipes" in text
     assert "Can you send me the login for the demo account" in text
-    assert "Card 5" in text and "Made-up data" in text
+    assert "Dentist" in text and "Made-up data" in text
     assert 'content="300"' in text, "it reloads by itself"
 
 
@@ -784,6 +805,197 @@ def test_mail_is_sorted_once_the_model_is_there(page: Page, ollama: StubOllama) 
     page.desk._tried_at = datetime.now().astimezone() - timedelta(minutes=5)
     page.desk.update_if_due()
     assert "3 important" in page.settled("/")
+
+
+MEETING = "Invitation: Pilot review"
+TITLE = "Pilot review with Tom Becker"
+
+
+def meeting_form(text: str) -> dict[str, str]:
+    """What the browser would send for the first meeting on the page."""
+    form = text.split('class="meeting"')[1].split("</form>")[0]
+    return {
+        name: unescape(value)
+        for tag in re.findall(r"<input[^>]*>", form)
+        for name in re.findall(r' name="([^"]*)"', tag)
+        for value in re.findall(r' value="([^"]*)"', tag)
+    }
+
+
+def test_a_meeting_in_a_mail_is_added_with_one_click(page: Page) -> None:
+    text = page.settled("/")
+    assert f"<b>{TITLE}</b>" in text and "Add?" in text
+    address = page.link(text, TITLE)
+    text = page.settled(address)
+    assert "Meeting in this mail" in text and "next Thursday from 14:00 to 14:30" in text
+    form = meeting_form(text)
+    day = datetime.fromisoformat(form["day"])
+    assert day.weekday() == 3 and day > datetime.now()
+    assert (form["title"], form["starts"], form["ends"]) == (TITLE, "14:00", "14:30")
+
+    text = page.post(f"{address}/meeting", **{**form, "title": "Pilot, with Tom", "ends": "15:00"})
+    assert "In your calendar: " in text and "10 minutes before" in text
+    assert "Add to Google Calendar" not in text
+    agenda = page.desk.agenda.value
+    assert agenda
+    [added] = [event for event in agenda.events if event.title == "Pilot, with Tom"]
+    assert added.starts_at == day.replace(hour=14).astimezone()
+    assert added.ends_at - added.starts_at == timedelta(hours=1)
+    assert "Add?" not in page.settled("/") and "Pilot, with Tom" in page.settled("/calendar")
+
+    page.post(f"{address}/meeting", **form)
+    assert page.desk.agenda.value and len(page.desk.agenda.value.events) == len(agenda.events)
+
+
+def test_nothing_is_added_without_a_click(page: Page) -> None:
+    before = page.desk._sources.calendar.read(
+        datetime.now().astimezone(), datetime.now().astimezone() + timedelta(days=30)
+    )
+    page.settled("/")
+    page.settled(page.mail(MEETING))
+    page.settled("/calendar")
+    after = page.desk._sources.calendar.read(
+        datetime.now().astimezone(), datetime.now().astimezone() + timedelta(days=30)
+    )
+    assert len(before.events) == len(after.events)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"day": "2020-01-01"},
+        {"day": "x"},
+        {"starts": "15:00"},
+        {"ends": ""},
+        {"title": " "},
+        {"title": "x" * 300},
+    ],
+)
+def test_a_wrong_time_is_not_added_and_what_was_typed_stays(
+    page: Page, changes: dict[str, str]
+) -> None:
+    address = page.mail(MEETING).split("?")[0]
+    form = {**meeting_form(page.settled(address)), "title": "My words", **changes}
+    text = page.post(f"{address}/meeting", **form)
+    assert "Not added. Check" in text
+    if "title" not in changes:
+        assert 'value="My words"' in text
+
+
+def test_only_a_time_from_that_mail_can_be_added(page: Page) -> None:
+    address = page.mail(MEETING).split("?")[0]
+    form = meeting_form(page.settled(address))
+    other = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(other)
+    page.post(f"{other}/meeting", **form)
+    page.post(f"{address}/meeting", **{**form, "key": "abcdef"})
+    assert "Add?" in page.settled("/")
+
+
+def test_a_deadline_is_no_meeting(page: Page, ollama: StubOllama) -> None:
+    text = page.settled(page.mail("Re: Vendor contract"))
+    assert "Meeting" not in text and "Add to Google Calendar" not in text
+    assert any("Friday noon" in prompt for prompt in ollama.asked("You read one email"))
+    assert not any("archive@partner" in prompt for prompt in ollama.prompts), "withheld"
+
+
+def test_adding_that_fails_is_explained_and_can_be_repeated(open_page: Open) -> None:
+    class Broken(FakeCalendar):
+        works = False
+
+        def add(self, event: NewEvent) -> bool:
+            if not self.works:
+                raise CalendarError("Google said no")
+            return super().add(event)
+
+    calendar = Broken(cli.FAKE_CALENDAR, datetime.now().astimezone())
+    page = open_page(calendar=calendar)
+    address = page.mail(MEETING).split("?")[0]
+    form = {**meeting_form(page.settled(address)), "title": "My words"}
+    text = page.post(f"{address}/meeting", **form)
+    assert "Google said no." in text and 'value="My words"' in text
+    calendar.works = True
+    assert "In your calendar" in page.post(f"{address}/meeting", **form)
+
+
+def test_a_meeting_deleted_in_the_calendar_can_be_added_again(open_page: Open) -> None:
+    calendar = FakeCalendar(cli.FAKE_CALENDAR, datetime.now().astimezone())
+    before = calendar.read
+    page = open_page(calendar=calendar)
+    address = page.mail(MEETING).split("?")[0]
+    form = meeting_form(page.settled(address))
+    assert "In your calendar" in page.post(f"{address}/meeting", **form)
+
+    def without(since: datetime, until: datetime) -> Agenda:
+        agenda = before(since, until)
+        kept = [event for event in agenda.events if event.title != TITLE]
+        return agenda.model_copy(update={"events": kept})
+
+    calendar.read = without  # type: ignore[method-assign]
+    page.desk.refresh()
+    assert "Add?" in page.settled("/")
+    assert "Add to Google Calendar" in page.settled(address)
+
+
+def test_a_meeting_may_end_after_midnight() -> None:
+    day = f"{datetime.now() + timedelta(days=3):%Y-%m-%d}"
+    form = {"title": "Late", "day": day, "starts": "23:00", "ends": "01:00"}
+    event = read_event("a" * 40, form)
+    assert event and event.ends_at - event.starts_at == timedelta(hours=2)
+    assert read_event("a" * 40, {**form, "starts": "15:00", "ends": "14:00"}) is None
+
+
+def test_without_a_calendar_no_model_looks_for_meetings(
+    open_page: Open, ollama: StubOllama
+) -> None:
+    class NotConnected:
+        def read(self, since: object, until: object) -> Agenda:
+            raise CalendarSignInNeededError
+
+    page = open_page(calendar=NotConnected())
+    text = page.settled("/")
+    assert "Connect Google Calendar" in text and "3 important" in text
+    assert "Meeting in this mail" not in page.settled(page.mail(MEETING))
+    assert not ollama.asked("You read one email")
+
+
+def test_the_calendar_shows_the_days_to_come(page: Page) -> None:
+    text = page.settled("/calendar")
+    assert text.index("Found in your mail") < text.index("Tomorrow</h2>")
+    assert "9:30 AM to 10:15 AM, 12 Mill Street" in text and "All day" in text
+
+
+def test_what_is_already_planned_is_pointed_out(page: Page) -> None:
+    address = page.mail(MEETING).split("?")[0]
+    form = meeting_form(page.settled(address))
+    start = datetime.fromisoformat(f"{form['day']}T14:15").astimezone()
+    end = start + timedelta(hours=1)
+    page.desk._sources.calendar.add(
+        NewEvent(key="abcdef", title="Gym", starts_at=start, ends_at=end)
+    )
+    page.post("/refresh")
+    assert "You already have then: Gym." in page.settled(address)
+
+
+def test_a_card_that_is_new_shows_up_for_users_who_chose_before(tmp_path: Path) -> None:
+    old = HomeSettings.model_validate_json('{"cards": ["mails"]}').with_new_cards()
+    assert old.cards == (Card.MAILS, Card.CALENDAR)
+    chosen = old.model_copy(update={"cards": (Card.NEWS,)})
+    assert chosen.with_new_cards().cards == (Card.NEWS,)
+
+
+def test_nothing_of_a_meeting_is_stored_or_logged(
+    page: Page, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("DEBUG"):
+        address = page.mail(MEETING).split("?")[0]
+        page.post(f"{address}/meeting", **meeting_form(page.settled(address)))
+    with Database(tmp_path / "demo.db").read() as connection:
+        stored = "\n".join(connection.iterdump())
+    ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("harness"))
+    assert "add_event" in stored and "read_calendar" in stored
+    for text in ("Pilot review", "Becker", "Dentist", "next Thursday"):
+        assert text not in stored and text not in ours
 
 
 def test_cards_are_moved_up(page: Page) -> None:
