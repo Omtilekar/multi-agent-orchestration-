@@ -9,6 +9,7 @@ import pytest
 
 from harness.agents.critic import made_up_number
 from harness.agents.markdown import plain, to_markdown
+from harness.agents.synthesizer import first_sentence
 from harness.cli import briefing_days
 from harness.core.retention import delete_old_records
 from harness.schemas import Briefing
@@ -65,6 +66,18 @@ def test_notes_say_what_was_missed_or_is_in_doubt() -> None:
     assert "- Not read: 2 more matching emails and 9 adverts." in text
     assert 'Read this one yourself: "Budget" from Raj' in text
     assert "- Careful." in text
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("Call the school. The list is from other agents.", "Call the school."),
+        ("Call Dr. Lee at 9 a.m. today. More.", "Call Dr. Lee at 9 a.m. today."),
+        ("Call the school", "Call the school"),
+    ],
+)
+def test_only_the_first_sentence_is_kept(text: str, kept: str) -> None:
+    assert first_sentence(text) == kept
 
 
 def test_junk_is_left_out() -> None:

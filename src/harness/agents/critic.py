@@ -31,7 +31,9 @@ MAX_RETRIES = 2
 MAX_OUTPUT_TOKENS = 128
 MAX_SUMMARY_CHARS = 300  # summaries are saved, so they must not hold a whole email
 WITHHELD_SUMMARY = "Contains text that gives orders to an AI, so its text was not read."
-ONLY_WITHHELD = "What matches gives orders to an AI, so its text was not read. See it below."
+ONLY_WITHHELD = (
+    "The matching email gives orders to an AI, so its text was not read. It is listed below."
+)
 
 _EMAIL_NUMBER = re.compile(r"\bemails? ?(?:#|no\. ?|number )\d", re.IGNORECASE)
 

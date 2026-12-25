@@ -15,6 +15,7 @@ from harness.schemas import BriefingDraft, EmailCategory, EmailResult
 
 AGENT_NAME = "synthesizer"
 MAX_OUTPUT_TOKENS = 256
+MAX_OVERVIEW_CHARS = 300
 MAX_LISTED = 15
 NOTHING = "Nothing in your email needs you right now."
 _NEEDS_ACTION = {EmailCategory.URGENT, EmailCategory.REPLY}
@@ -23,7 +24,7 @@ _INSTRUCTION = """\
 You write the opening of the user's daily briefing, from a list that other agents made of the user's
 email. Today is {today}.
 
-- Write one or two short sentences to the user, as "you". Say what to do first, for whom, and by when.
+- Write one short sentence to the user, as "you". Say what to do first, for whom, and by when.
   Give no reasons and no background.
 - A list with every detail follows. Do not say what can wait.
 - Use only what is in the list. Do not add facts, advice, greetings or dates of your own.
@@ -69,11 +70,14 @@ async def write_overview(run: Run, result: EmailResult) -> tuple[str | None, lis
     for _ in range(1 + MAX_RETRIES):
         try:
             text = await run.ask(agent, message + problem)
-            overview = BriefingDraft.model_validate_json(text).overview
+            overview = first_sentence(BriefingDraft.model_validate_json(text).overview)
         except ModelCallError:
             return None, ["The overview is missing, because the model did not answer."]
         except ValidationError:
-            problem = "\n\n(Your last answer was not accepted: give one to three short sentences.)"
+            problem = "\n\n(Your last answer was not accepted: give one short sentence.)"
+            continue
+        if len(overview) > MAX_OVERVIEW_CHARS:
+            problem = "\n\n(Your last answer was not accepted: give one short sentence.)"
             continue
         if not made_up_number(overview, [listed, f"{run.now.year} {run.now.year + 1}"]):
             return overview, []
@@ -81,3 +85,12 @@ async def write_overview(run: Run, result: EmailResult) -> tuple[str | None, lis
             "\n\n(Your last answer was not accepted: it had a number that is not in the list.)"
         )
     return None, ["The overview was left out, because it did not match the emails."]
+
+
+def first_sentence(text: str) -> str:
+    """Bonsai can go on after its first sentence, and then repeats its own instructions."""
+    text = " ".join(text.split())
+    for end in re.finditer(r"(\S+)[.!?](?=\s)", text):
+        if len(end[1]) > 3 and "." not in end[1]:  # not after "Dr." or "a.m."
+            return text[: end.end()]
+    return text

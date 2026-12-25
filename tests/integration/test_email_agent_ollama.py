@@ -76,6 +76,8 @@ def test_briefing(tmp_path: Path, fixtures_dir: Path) -> None:
     assert briefing.email.doubtful == []
     assert briefing.overview
     assert "gift card" not in briefing.overview
+    assert briefing.overview.isascii(), "the model drifted off"
+    assert found.get("fake-deadline") in {EmailCategory.URGENT, EmailCategory.REPLY}
     print(to_markdown(briefing))
 
 

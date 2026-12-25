@@ -103,7 +103,7 @@ searches with `search_emails`. For a briefing, code does the search and the agen
    answer comes with a warning.
 
 ## Synthesizer and briefing
-`harness.agents.synthesizer` writes only the opening sentences of a briefing, from the checked summaries of what is urgent,
+`harness.agents.synthesizer` writes only the opening sentence of a briefing, from the checked summaries of what is urgent,
 or of the rest if nothing is. If it uses a
 number that is not in them, it gets two more tries, and then the briefing goes without. `harness.agents.markdown` writes
 the rest: order, senders, dates, deadlines, notes on what was not read, and the emails from people and programs that the
