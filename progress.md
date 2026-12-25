@@ -23,7 +23,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 
 ## Known gaps
 - A crash leaves its tasks `running` until they are old enough to be deleted.
-- Real Gmail has not been tried yet. All tests use made-up answers of Google.
+- On real Gmail the sign-in works, but no question has been answered yet. `harness --check` tests the connection
+  without showing mail.
 - White or tiny text in an HTML email still reaches the model.
 - A question takes about 13 s, of which only about 3 s is the model. The rest is not profiled yet.
 - "What needs my attention?" also lists the newsletter, and the summary of a scam email can read like a to-do.

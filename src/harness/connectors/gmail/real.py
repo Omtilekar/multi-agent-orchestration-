@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from harness.connectors.gmail.google import (
     GmailAnswerUnreadableError,
     NotFoundError,
     Send,
+    describe,
     get_json,
     send,
 )
@@ -51,6 +53,8 @@ class GmailInbox:
         self._token = token
         self._send = send
         self._read: dict[str, Email] = {}
+        self.problems: Counter[str] = Counter()
+        """Why emails could not be read, without any of their text."""
 
     def search(self, words: Sequence[str], since: datetime, unread_only: bool) -> FoundEmails:
         ids = self._list(words, since, unread_only)
@@ -59,7 +63,7 @@ class GmailInbox:
         unreadable = [result.id for result in results if isinstance(result, _Unreadable)]
         emails = [result for result in results if isinstance(result, Email)]
         if unreadable and not emails:  # not one odd email, but a change at Google
-            raise GmailAnswerUnreadableError
+            raise GmailAnswerUnreadableError(next(iter(self.problems)))
         emails = [email for email in emails if email.received_at >= since]
         emails.sort(key=lambda email: email.received_at, reverse=True)
         return FoundEmails(emails=emails, not_loaded=unreadable + ids[MAX_LOADED:])
@@ -69,13 +73,16 @@ class GmailInbox:
             "labelIds": ["INBOX", "UNREAD"] if unread_only else ["INBOX"],
             "q": gmail_query(words, since),
             "maxResults": _MAX_LISTED,
-            "fields": "messages/id",
+            # The second one is always there: without it, no match could mean an empty answer.
+            "fields": "messages/id,resultSizeEstimate",
         }
         answer = get_json(self._send, self._token.get(), "messages", params)
+        if not answer.strip():
+            return []
         try:
             return [message.id for message in _ListPage.model_validate_json(answer).messages]
-        except ValidationError:
-            raise GmailAnswerUnreadableError from None
+        except ValidationError as error:
+            raise GmailAnswerUnreadableError(f"list, {describe(error)}") from None
 
     def _get(self, email_id: str) -> Email | _Unreadable | None:
         """None if the email was deleted in the meantime."""
@@ -88,7 +95,8 @@ class GmailInbox:
                 return None
             try:
                 self._read[email_id] = GmailMessage.model_validate_json(answer).to_email()
-            except Exception:  # anyone can send a broken email, and it must not hide the others
+            except Exception as error:  # a broken email must not hide the others
+                self.problems[f"email, {describe(error)}"] += 1
                 return _Unreadable(email_id)
         return self._read[email_id]
 

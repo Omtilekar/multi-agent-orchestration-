@@ -6,6 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `harness --check` tests the Gmail connection and prints only counts and error codes (task 007).
 - Real Gmail, read-only: `harness --login`, `harness --logout`, and answers from the user's own inbox. The sign-in is
   kept in Windows Credential Manager (task 007).
 - Old records are deleted at every start: model calls, tool calls and tasks older than
@@ -36,6 +37,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
 ### Fixed
+- A Gmail search without matches no longer fails if Google sends an empty answer (task 007).
 - Email text can no longer reach the logs through the error message of a tool, or through a tool name the
   model made up (task 006).
 - Nested types in tool parameters reach the model. Ollama dropped them (task 005).

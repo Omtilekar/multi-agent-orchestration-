@@ -41,6 +41,9 @@ kept in Windows Credential Manager.
 - **Reviewed:** code-reviewer and security-auditor. Fixed from the reviews: a crafted subject could break every
   search, old records were not deleted without a sign-in, visible text with a `backface-visibility` style was dropped,
   and `--logout` could claim success after a refusal.
-- **Open:** the first run on the real inbox. The status becomes "done" after that.
+- **First run on the real inbox:** signing in worked, the first question failed with "an answer that the harness does not
+  understand". The likely cause, not confirmed, is an empty answer when nothing matches. That is now read as no matches,
+  and `harness --check` names any other cause without showing mail.
+- **Open:** an answer from the real inbox. The status becomes "done" after that.
 - **Deferred:** more accounts, attachments, and mail outside the inbox. `.claude/rules/security.md` still says that
   credentials live only in `secrets/` and `.env`; Om has to decide on that rule.

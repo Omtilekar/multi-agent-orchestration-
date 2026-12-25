@@ -11,6 +11,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from pydantic import ValidationError
+
 from harness.connectors.gmail.inbox import InboxError
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105  (an address, not a secret)
@@ -50,8 +52,19 @@ class GmailRefusedError(InboxError):
 
 
 class GmailAnswerUnreadableError(InboxError):
-    def __init__(self) -> None:
-        super().__init__("Google sent an answer that the harness does not understand")
+    """`problem` must come from `describe`, so that it holds nothing of the answer."""
+
+    def __init__(self, problem: str = "") -> None:
+        detail = f" ({problem})" if problem else ""
+        super().__init__(f"Google sent an answer that the harness does not understand{detail}")
+
+
+def describe(error: Exception) -> str:
+    """What was wrong with an answer, without quoting it: our own field names and an error code."""
+    if not isinstance(error, ValidationError):
+        return type(error).__name__
+    first = error.errors(include_url=False, include_context=False, include_input=False)[0]
+    return f"{'.'.join(map(str, first['loc'])) or 'answer'}: {first['type']}"
 
 
 class NotFoundError(InboxError):

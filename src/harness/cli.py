@@ -10,7 +10,7 @@ import sys
 import webbrowser
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from harness.agents.email import AgentOutputError, run_email_agent
@@ -46,13 +46,15 @@ from harness.storage.database import PROJECT_ROOT
 _GMAIL_HELP = {
     type(error).__name__: str(error)
     for error in (
-        GmailAnswerUnreadableError(),
         GmailBusyError(),
         GmailRefusedError("reason not known"),
         GmailSignInNeededError(),
         GmailUnreachableError(),
     )
 }
+_GMAIL_HELP[GmailAnswerUnreadableError.__name__] = (
+    f"{GmailAnswerUnreadableError()}. Run: uv run harness --check"
+)
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
 
 
@@ -65,7 +67,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--fake", action="store_true", help="use the made-up inbox")
     mode.add_argument("--login", action="store_true", help="sign in to Gmail")
     mode.add_argument("--logout", action="store_true", help="forget the Gmail sign-in")
+    mode.add_argument(
+        "--check", action="store_true", help="test the Gmail connection; shows no email text"
+    )
     args = parser.parse_args(argv)
+    if args.check:
+        return _check_gmail()
     if args.login or args.logout:
         return _sign_in() if args.login else _sign_out()
     question: str = args.question.strip()
@@ -119,6 +126,31 @@ def _sign_out() -> int:
         print(
             "Google could not be told. Remove the access at https://myaccount.google.com/connections"
         )
+    return 0
+
+
+def _check_gmail() -> int:
+    """Prints only counts and error codes, so the user can share the output."""
+    inbox = GmailInbox(AccessToken(WindowsSignInStore()))
+    week_ago = datetime.now().astimezone() - timedelta(days=7)
+    try:
+        found = inbox.search([], week_ago, False)
+        no_text = sum(not email.body for email in found.emails)
+        print(
+            f"Last 7 days: {len(found.emails)} emails read ({no_text} without text),"
+            f" {len(found.not_loaded)} not read"
+        )
+        for problem, count in inbox.problems.items():
+            print(f"Unreadable: {count} x {problem}")
+        none = inbox.search([uuid4().hex], week_ago, False)
+        print(f"Search without matches: {len(none.emails)} emails")
+    except InboxError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:  # the message could quote an email
+        return _fail(f"The check failed: {type(error).__name__}")
+    print("Gmail works.")
     return 0
 
 

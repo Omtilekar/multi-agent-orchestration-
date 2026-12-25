@@ -116,6 +116,12 @@ def test_an_empty_inbox() -> None:
     assert found(FakeGmail()) == []
 
 
+@pytest.mark.parametrize("answer", [b"", b"{}", b'{"resultSizeEstimate": 0}'])
+def test_no_matches(answer: bytes) -> None:
+    result = GmailInbox(Token(), lambda request: answer).search(["attention"], NOW, False)
+    assert result.emails == []
+
+
 def test_only_the_newest_are_loaded_and_the_rest_is_reported() -> None:
     gmail = FakeGmail(*(message(f"m{n}", timedelta(minutes=n)) for n in range(MAX_LOADED + 2)))
     inbox = GmailInbox(Token(), gmail)
@@ -146,6 +152,18 @@ def test_one_unreadable_email_does_not_hide_the_others() -> None:
     result = GmailInbox(Token(), FakeGmail(broken, message("a"))).search([], NOW, False)
     assert [email.id for email in result.emails] == ["a"]
     assert result.not_loaded == ["broken"]
+
+
+def test_a_problem_is_named_without_quoting_the_answer() -> None:
+    broken = message()
+    broken["payload"]["headers"][0] = {"name": PRIVATE, "value": [PRIVATE]}
+    inbox = GmailInbox(Token(), FakeGmail(broken))
+    with pytest.raises(GmailAnswerUnreadableError) as caught:
+        inbox.search([], NOW, False)
+    assert "(email, payload.headers.0.value: string_type)" in str(caught.value)
+    with pytest.raises(GmailAnswerUnreadableError, match="list, answer: json_invalid") as caught:
+        GmailInbox(Token(), lambda request: PRIVATE.encode()).search([], NOW, False)
+    assert PRIVATE not in str(caught.value)
 
 
 @pytest.mark.parametrize(
