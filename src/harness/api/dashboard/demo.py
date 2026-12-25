@@ -26,7 +26,14 @@ from harness.schemas import (
     ToolCallRecord,
     ToolCallStatus,
 )
-from harness.storage import DEMO_FILE, AuditRepository, BriefingRepository, Database, TaskRepository
+from harness.storage import (
+    DEMO_FILE,
+    AuditRepository,
+    BriefingRepository,
+    Database,
+    SettingsRepository,
+    TaskRepository,
+)
 
 MODEL = "ollama_chat/bonsai-2:9b"
 _HOSTILE = EmailSource(
@@ -223,6 +230,7 @@ class Demo:
     def fill(self) -> None:
         """Start again with sample runs of the last week. Deletes everything else in the database."""
         delete_old_records(self._database, days=-1)  # also what was written just now
+        SettingsRepository(self._database).delete_all()
         chance = random.Random(7)  # noqa: S311  (always the same runs)
         now = datetime.now(UTC)
         for number, minutes in enumerate(_minutes_ago(chance)):

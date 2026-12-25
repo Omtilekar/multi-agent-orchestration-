@@ -994,6 +994,7 @@ def _home(*, fake: bool) -> int:
         slack=WindowsSlackStore(),
         github=github,
         settings=SettingsRepository(database),
+        forget_github_page=lambda: _github_page_path(fake=False).unlink(missing_ok=True),
     )
     try:
         with start_blocking_portal() as portal:

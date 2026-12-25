@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import secrets
+import threading
 from collections.abc import Callable, Mapping
 from typing import Protocol
 from urllib.parse import urlencode
@@ -144,7 +145,12 @@ def client_id(env: Mapping[str, str] | None = None) -> str:
 
 
 def log_in(
-    client: str, store: SlackSignInStore, open_browser: Callable[[str], object], send: Send = send
+    client: str,
+    store: SlackSignInStore,
+    open_browser: Callable[[str], object],
+    send: Send = send,
+    *,
+    cancelled: threading.Event | None = None,
 ) -> str:
     """Let the user sign in, store the result and return the name of the workspace."""
     store.load()  # if that fails, the sign-in could not be saved either
@@ -153,7 +159,7 @@ def log_in(
     try:
         with Loopback(state, PORT) as loopback:
             open_browser(_consent_url(client, verifier, state))
-            code = loopback.wait()
+            code = loopback.wait(cancelled)
     except InboxError as error:  # cancelled, or nobody came
         raise SlackSignInError(str(error)) from None
     except OSError:

@@ -169,10 +169,10 @@ def account_page(frame: Frame, account: Account) -> str:
         connected, needs_setup = account.is_connected(), account.needs_setup()
     except Exception as error:
         problem = problem or desk.explain(error)
-    if connection.slot.value:
+    ended = connected and not busy and desk.slot(account.card).needs_sign_in
+    if connection.slot.value and not ended:
         content.append(element("p", f"Connected as {connection.slot.value}.", class_="note"))
     elif connected and not busy:
-        ended = desk.slot(account.card).needs_sign_in
         text = "The sign-in has ended. Connect again." if ended else "Connected."
         content.append(element("p", text, class_="problem" if ended else "note"))
     if connection.note:
@@ -185,12 +185,22 @@ def account_page(frame: Frame, account: Account) -> str:
             content += [
                 element("p", "Sign in, in the tab that has just opened. Then come back here."),
                 outside(connection.link, "No new tab? Open it here", class_="button"),
+                element(
+                    "form",
+                    element("button", "Cancel", type="submit"),
+                    method="post",
+                    action=f"{address}/cancel",
+                ),
             ]
     elif connected:
         content += [
             element(
                 "details",
-                element("summary", "Connect again, or another account"),
+                element("summary", "Connect again"),
+                element(
+                    "p",
+                    "For another account, disconnect this one first. That also ends its old sign-in.",
+                ),
                 _connect_form(account, address, needs_setup),
             ),
             element(

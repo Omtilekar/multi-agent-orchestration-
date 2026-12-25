@@ -121,6 +121,7 @@ def log_in(
     send: Send = send,
     *,
     client: DesktopClient | SignIn | None = None,
+    cancelled: threading.Event | None = None,
 ) -> str:
     """Let the user sign in, store the result and return the address of the account. Without a `client`, the
     file in `folder` is used."""
@@ -129,7 +130,7 @@ def log_in(
     state = secrets.token_urlsafe(32)
     with Loopback(state) as loopback:
         open_browser(_consent_url(client, loopback.url, verifier, state))
-        code = loopback.wait()
+        code = loopback.wait(cancelled)
     tokens = _request_tokens(
         send,
         {
@@ -251,9 +252,11 @@ class Loopback:
         self._server.shutdown()
         self._server.server_close()
 
-    def wait(self) -> str:
+    def wait(self, cancelled: threading.Event | None = None) -> str:
         deadline = time.monotonic() + _WAIT_FOR_USER_S
         while time.monotonic() < deadline:
+            if cancelled and cancelled.is_set():
+                raise SignInError("The sign-in was cancelled")
             try:
                 code = self._answers.get(timeout=0.5)  # short, else Windows ignores Ctrl+C
             except Empty:

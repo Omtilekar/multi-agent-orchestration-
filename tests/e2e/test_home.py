@@ -24,7 +24,7 @@ from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
 from harness.api.dashboard.server import LocalServer
 from harness.api.home import Desk, Home
-from harness.api.home.accounts import Account, fake_accounts, real_accounts
+from harness.api.home.accounts import Account, SavedButFailedError, fake_accounts, real_accounts
 from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError
 from harness.connectors.github import FakeGitHub, WindowsTokenStore
@@ -647,7 +647,7 @@ def test_a_file_is_read_from_the_form(page: Page) -> None:
     got: list[str] = []
     account = page.desk.accounts[Card.MAILS]
 
-    def connect(form: Mapping[str, str], open_browser: object) -> str:
+    def connect(form: Mapping[str, str], open_browser: object, cancelled: object) -> str:
         got.append(form["value"])
         return "x"
 
@@ -667,12 +667,16 @@ def test_a_file_is_read_from_the_form(page: Page) -> None:
 
 
 def test_while_the_user_signs_in_the_page_waits(page: Page) -> None:
-    done = threading.Event()
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
 
-    def connect(form: Mapping[str, str], open_browser: Callable[[str], object]) -> str:
+    def connect(
+        form: Mapping[str, str], open_browser: Callable[[str], object], cancelled: threading.Event
+    ) -> str:
         open_browser("https://accounts.example/consent")
-        done.wait(10)
-        raise GmailRefusedError("accessNotConfigured")
+        assert cancelled.wait(10)
+        raise SavedButFailedError from GmailRefusedError("accessNotConfigured")
 
     account = page.desk.accounts[Card.MAILS]
     page.desk.accounts = {**page.desk.accounts, Card.MAILS: replace(account, connect=connect)}
@@ -680,6 +684,36 @@ def test_while_the_user_signs_in_the_page_waits(page: Page) -> None:
     while "accounts.example" not in (text := page.get("/profile/gmail")):
         time.sleep(0.01)
     assert "Sign in, in the tab" in text and 'content="2"' in text
-    done.set()
-    text = page.settled("/profile/gmail")
+    text = page.post("/profile/gmail/cancel")
     assert "the Gmail API is not switched on yet" in text and "accounts.example" not in text
+    page.settled("/")
+    assert BODY not in page.settled(address), "a draft for the account from before"
+
+
+def test_old_records_are_deleted_once_a_day_even_without_updates(open_page: Open) -> None:
+    calls: list[int] = []
+
+    def clean() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError
+
+    desk = open_page(clean=clean).desk
+    desk.clean_if_due()
+    assert not calls
+    desk._cleaned -= timedelta(days=1)
+    for _ in range(3):
+        desk.clean_if_due()
+    assert len(calls) == 2, "again after a failure, then not before tomorrow"
+
+
+def test_mail_is_sorted_once_the_model_is_there(page: Page, ollama: StubOllama) -> None:
+    page.settled("/")
+    page.desk._empty(Card.MAILS)
+    ollama.down = True
+    page.desk.refresh(Card.MAILS)
+    assert "Not sorted by importance." in page.settled("/")
+    ollama.down = False
+    page.desk._tried_at = datetime.now().astimezone() - timedelta(minutes=5)
+    page.desk.update_if_due()
+    assert "3 important" in page.settled("/")

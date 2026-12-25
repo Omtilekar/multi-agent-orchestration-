@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import Event
 
 from harness.connectors.github import NEW_TOKEN_URL, TokenStore
 from harness.connectors.github import log_in as log_in_to_github
@@ -25,6 +26,10 @@ SLACK_CLIENT = "slack_client_id"
 type OpenBrowser = Callable[[str], object]
 
 
+class SavedButFailedError(Exception):
+    """The new sign-in is saved, but something after that failed. `__cause__` says what."""
+
+
 @dataclass(frozen=True)
 class Step:
     text: str
@@ -43,8 +48,8 @@ class Account:
     is_connected: Callable[[], bool]
     needs_setup: Callable[[], bool]
     """Whether the user has to do the steps first."""
-    connect: Callable[[Mapping[str, str], OpenBrowser], str]
-    """Gets what the user filled in. Returns the name of the account."""
+    connect: Callable[[Mapping[str, str], OpenBrowser, Event], str]
+    """Gets what the user filled in, and an event that ends the waiting. Returns the name of the account."""
     disconnect: Callable[[], bool]
     """Returns False if the other side could not be told."""
     steps: tuple[Step, ...]
@@ -59,9 +64,9 @@ class Account:
 _GMAIL = (
     Step(
         "Open Google's setup page with the Gmail account that you want to see here. Create a project with any"
-        " name, and choose Desktop app.",
+        " name. If Google asks for the kind, choose Desktop app.",
         "Open Google's setup page",
-        "https://console.cloud.google.com/auth/overview/personal",
+        "https://console.cloud.google.com/auth/overview/personal?clientType=desktop",
     ),
     Step("Click Continue, then Download JSON. Google shows this file only once."),
     Step(
@@ -100,8 +105,10 @@ def real_accounts(
     slack: SlackSignInStore,
     github: TokenStore,
     settings: SettingsRepository,
+    forget_github_page: Callable[[], None] = lambda: None,
 ) -> dict[Card, Account]:
-    """`token` is the one that reads mail: it must not go on with the account from before."""
+    """`token` is the one that reads mail: it must not go on with the account from before.
+    `forget_github_page` deletes the last page of the daily GitHub update."""
 
     def known_slack_app() -> str | None:
         try:
@@ -109,12 +116,16 @@ def real_accounts(
         except SlackError:
             return None
 
-    def connect_gmail(form: Mapping[str, str], open_browser: OpenBrowser) -> str:
+    def connect_gmail(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
         saved = gmail.load()
         client = read_client(form["value"]) if form.get("value", "").strip() else saved
         try:
-            return log_in_to_gmail(secrets, gmail, open_browser, client=client)
-        finally:  # it can be saved even if this fails, such as when the Gmail API is not switched on
+            return log_in_to_gmail(secrets, gmail, open_browser, client=client, cancelled=cancelled)
+        except Exception as error:  # such as when the Gmail API is not switched on
+            if gmail.load() != saved:
+                raise SavedButFailedError from error
+            raise
+        finally:
             token.forget()
 
     def disconnect_gmail() -> bool:
@@ -123,9 +134,9 @@ def real_accounts(
         finally:
             token.forget()
 
-    def connect_slack(form: Mapping[str, str], open_browser: OpenBrowser) -> str:
+    def connect_slack(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
         app = client_id({CLIENT_ID: form.get("value", "").strip() or known_slack_app() or ""})
-        workspace = log_in_to_slack(app, slack, open_browser)
+        workspace = log_in_to_slack(app, slack, open_browser, cancelled=cancelled)
         settings.set(SLACK_CLIENT, app)  # now that it is known to work
         return workspace
 
@@ -136,6 +147,7 @@ def real_accounts(
 
     def disconnect_github() -> bool:
         github.delete()
+        forget_github_page()
         return False  # GitHub has no way to end this kind of token from here
 
     return _by_card(
@@ -176,7 +188,7 @@ def real_accounts(
             "Connect GitHub",
             lambda: github.load() is not None,
             lambda: True,  # there is nothing to sign in with but a new token
-            lambda form, _: log_in_to_github(form.get("value", "").strip(), github),
+            lambda form, _, __: log_in_to_github(form.get("value", "").strip(), github),
             disconnect_github,
             _GITHUB,
             "Token",
@@ -191,7 +203,7 @@ def fake_accounts(accounts: Mapping[Card, Account]) -> dict[Card, Account]:
     connected = set(accounts)
 
     def fake(card: Card, account: Account) -> Account:
-        def connect(form: Mapping[str, str], open_browser: OpenBrowser) -> str:
+        def connect(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
             connected.add(card)
             return "a made-up account"
 

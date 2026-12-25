@@ -16,7 +16,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from typing import Any
 
 from anyio.from_thread import BlockingPortal
@@ -27,7 +27,7 @@ from harness.agents.news import summarize_article
 from harness.agents.reply import ReplyWriter
 from harness.agents.run import Run
 from harness.agents.summary import summarize_email
-from harness.api.home.accounts import Account
+from harness.api.home.accounts import Account, SavedButFailedError
 from harness.connectors.github import GitHub
 from harness.connectors.news import NewsClient, open_news
 from harness.connectors.slack.api import SlackSignInNeededError
@@ -100,6 +100,7 @@ class Connection:
     link: str = field(default="", repr=False)
     """Where the user signs in. Only while the harness waits for that."""
     note: str = ""
+    cancelled: Event = field(default_factory=Event)
 
 
 @dataclass
@@ -157,6 +158,7 @@ class Desk:
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
         self._tried_at: datetime | None = None
+        self._cleaned = datetime.now().date()  # the command has just done it
         self._news_room = _NewsRoom(sources)
         self._secret = secrets.token_bytes(16)
         self._lock = Lock()
@@ -178,16 +180,13 @@ class Desk:
         if card:
             self._get(card)
             return
-        now = datetime.now().astimezone()
         with self._lock:
-            before = self.updated_at
-            self.updated_at = self._tried_at = now
-            self._retries = MAX_RETRIES
-        if before and before.date() != now.date():
-            # First, because it rebuilds the database file, and the others write to it.
-            self._start(Slot(), self._sources.clean, then=self._get_all)
-        else:
-            self._get_all()
+            self._claim(datetime.now().astimezone())
+        self._get_all()
+
+    def _claim(self, now: datetime) -> None:
+        self.updated_at = self._tried_at = now
+        self._retries = MAX_RETRIES
 
     def keep_updated(self) -> None:
         """Update as often as the user chose, also while no page is open. Looks at the clock often instead of
@@ -196,25 +195,42 @@ class Desk:
         def watch() -> None:
             while True:
                 time.sleep(TICK_S)
+                self.clean_if_due()
                 self.update_if_due()
 
         Thread(target=watch, daemon=True).start()
 
+    def clean_if_due(self) -> None:
+        """Before the update, because it rebuilds the database file, and that writes to it."""
+        if self._cleaned == datetime.now().date():
+            return
+        try:
+            self._sources.clean()
+            self._cleaned = datetime.now().date()
+        except Exception as error:  # such as a database that is in use: the next look tries again
+            logger.warning("old records were not deleted: %s", type(error).__name__)
+
     def update_if_due(self) -> None:
         now, every = datetime.now().astimezone(), self.settings.update_every_minutes
         failed: list[Card] = []
+        sort_again = False
         with self._lock:
             if not every or self.updated_at is None or self._tried_at is None:
                 return
             due = now - self.updated_at >= timedelta(minutes=every)
-            if not due and self._retries and now - self._tried_at >= RETRY_AFTER:
+            if due:
+                self._claim(now)
+            elif self._retries and now - self._tried_at >= RETRY_AFTER:
                 slots = {card: self.slot(card) for card in self.settings.cards}
                 failed = [c for c, slot in slots.items() if slot.problem and not slot.needs_sign_in]
-                if failed:
+                sort_again = self.sorting.problem is not None and Card.MAILS not in failed
+                if failed or sort_again:
                     self._retries -= 1
                     self._tried_at = now
         if due:
-            self.refresh()
+            self._get_all()
+        if sort_again:
+            self._sort_if_new()
         for card in failed:
             self._get(card)
 
@@ -271,7 +287,10 @@ class Desk:
         if old.days != new.days:
             stale |= {Card.MAILS, Card.SLACK}
         for card in stale:
-            self._empty(card)
+            if card in new.cards:
+                self._empty(card)  # drafts stay
+            else:
+                self._forget(card)
             self._get(card)
 
     def connect(self, card: Card, form: Mapping[str, str]) -> None:
@@ -284,11 +303,14 @@ class Desk:
 
         def sign_in() -> str:
             connection.note = connection.link = ""
+            connection.cancelled.clear()
             try:
-                return account.connect(form, open_browser)
-            except Exception as error:
+                return account.connect(form, open_browser, connection.cancelled)
+            except SavedButFailedError as saved:
+                show()  # what is there belongs to the account from before
+                error = saved.__cause__ or saved
                 if getattr(error, "reason", "") != "accessNotConfigured":
-                    raise
+                    raise error from None
                 raise HomeError(
                     "You are signed in, but the Gmail API is not switched on yet. Switch it on (step 3), wait a"
                     " few minutes, and press Refresh."
@@ -302,6 +324,9 @@ class Desk:
 
         connection.slot.value = None
         self._start(connection.slot, sign_in, then=show)
+
+    def cancel_connect(self, card: Card) -> None:
+        self.connections[card].cancelled.set()
 
     def disconnect(self, card: Card) -> None:
         account, connection = self.accounts[card], self.connections[card]
@@ -444,6 +469,7 @@ class Desk:
         return str(error) if isinstance(error, HomeError) else self._sources.explain(error)
 
     def _read_mail(self) -> FoundEmails:
+        slot = self.mails
         run = self._sources.new_run()
 
         async def search_emails(days: int) -> FoundEmails:
@@ -454,6 +480,8 @@ class Desk:
                 audited_call(run.audit, "email", search_emails, {"days": self.settings.days})
             )
         with self._lock:  # what is no longer on the page is not kept
+            if self.mails is not slot:  # the account or the settings have changed meanwhile
+                return found
             kept = {email.id for email in found.emails} | self._drafted.keys()
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
@@ -475,13 +503,11 @@ class Desk:
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
                 result = asyncio.run(sort_mail(run, days))
+                if self.sorting is not slot:
+                    return result
                 self._sorted = self._state(emails)
                 # A refresh in the meantime may have brought new mail.
-                if (
-                    self.sorting is not slot
-                    or self.mails.value is None
-                    or self._state(self.mails.value) == self._sorted
-                ):
+                if self.mails.value is None or self._state(self.mails.value) == self._sorted:
                     return result
 
         self._start(slot, sort)

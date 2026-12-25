@@ -27,3 +27,7 @@ class SettingsRepository:
     def delete(self, name: str) -> None:
         with self._database.transaction() as connection:
             connection.execute("DELETE FROM settings WHERE name = ?", (name,))
+
+    def delete_all(self) -> None:
+        with self._database.transaction() as connection:
+            connection.execute("DELETE FROM settings")

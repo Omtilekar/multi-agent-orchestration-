@@ -51,7 +51,7 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", _, "connect" | "disconnect"]
+                | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
                 | ["mail", _, "again" | "reply" | "copy"]
             ):
@@ -132,6 +132,8 @@ class Home:
             case ["profile", address, action] if account := self._account(address):
                 if action == "connect":
                     desk.connect(account.card, form)
+                elif action == "cancel":
+                    desk.cancel_connect(account.card)
                 else:
                     desk.disconnect(account.card)
                 return Response(303, location=f"/profile/{address}")

@@ -6,12 +6,13 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from harness.api.home import accounts as accounts_module
-from harness.api.home.accounts import SLACK_CLIENT, Account, real_accounts
+from harness.api.home.accounts import SLACK_CLIENT, Account, SavedButFailedError, real_accounts
 from harness.connectors.gmail import AccessToken
 from harness.connectors.gmail.auth import SignInError
 from harness.connectors.gmail.credentials import SignIn
@@ -84,7 +85,12 @@ def test_gmail_uses_the_chosen_file_or_the_client_from_before(
     used: list[str] = []
 
     def log_in(
-        folder: Path, store: object, browser: Callable[[str], object], *, client: SignIn
+        folder: Path,
+        store: object,
+        browser: Callable[[str], object],
+        *,
+        client: SignIn,
+        cancelled: Event,
     ) -> str:
         used.append(client.client_id)
         return "om@home.example"
@@ -92,13 +98,13 @@ def test_gmail_uses_the_chosen_file_or_the_client_from_before(
     monkeypatch.setattr(accounts_module, "log_in_to_gmail", log_in)
     account = accounts[Card.MAILS]
     assert account.needs_setup() and not account.is_connected()
-    assert account.connect({"value": CLIENT}, nothing) == "om@home.example"
+    assert account.connect({"value": CLIENT}, nothing, Event()) == "om@home.example"
     gmail.save(SAVED)
     assert account.is_connected() and not account.needs_setup()
-    account.connect({}, nothing)
+    account.connect({}, nothing, Event())
     assert used == ["id-1", "id-2"]
     with pytest.raises(SignInError, match="Desktop app"):
-        account.connect({"value": "hush"}, nothing)
+        account.connect({"value": "hush"}, nothing, Event())
 
 
 def test_slack_remembers_the_client_id_only_if_it_worked(
@@ -106,17 +112,17 @@ def test_slack_remembers_the_client_id_only_if_it_worked(
 ) -> None:
     account = accounts[Card.SLACK]
     with pytest.raises(SlackError):
-        account.connect({"value": "not a number"}, nothing)
+        account.connect({"value": "not a number"}, nothing, Event())
 
-    def fails(*args: object) -> str:
+    def fails(*args: object, **more: object) -> str:
         raise SlackError("no")
 
     monkeypatch.setattr(accounts_module, "log_in_to_slack", fails)
     with pytest.raises(SlackError):
-        account.connect({"value": "12.34"}, nothing)
+        account.connect({"value": "12.34"}, nothing, Event())
     assert account.needs_setup()
-    monkeypatch.setattr(accounts_module, "log_in_to_slack", lambda *args: "Demo")
-    assert account.connect({"value": " 12.34 "}, nothing) == "Demo"
+    monkeypatch.setattr(accounts_module, "log_in_to_slack", lambda *args, **more: "Demo")
+    assert account.connect({"value": " 12.34 "}, nothing, Event()) == "Demo"
     assert settings.get(SLACK_CLIENT) == "12.34" and not account.needs_setup()
     assert account.disconnect() and account.needs_setup()
 
@@ -127,3 +133,17 @@ def test_the_slack_form_has_the_settings_of_the_guide() -> None:
     guide = (PROJECT_ROOT / "docs" / "slack-setup.md").read_text(encoding="utf-8")
     [block] = re.findall(r"```json\n(.*?)```", guide, re.DOTALL)
     assert json.loads(block) == MANIFEST
+
+
+def test_a_sign_in_that_was_saved_before_it_failed_is_told_apart(
+    accounts: dict[Card, Account], gmail: Store[SignIn], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def log_in(*args: object, **more: object) -> str:
+        gmail.save(SAVED)
+        raise SignInError("no answer")
+
+    monkeypatch.setattr(accounts_module, "log_in_to_gmail", log_in)
+    with pytest.raises(SavedButFailedError):
+        accounts[Card.MAILS].connect({"value": CLIENT}, nothing, Event())
+    with pytest.raises(SignInError):  # the same as before: nothing new was saved
+        accounts[Card.MAILS].connect({}, nothing, Event())

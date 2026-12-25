@@ -25,3 +25,9 @@ The home page updates itself every hour, each tab can be refreshed, and a Profil
 - [ ] Each account connected on Om's PC
 
 ## Completion report
+- **Changed:** the files listed above. No new packages, no new permissions. Database schema version 6 (table `settings`).
+- **Tested:** 843 tests, ruff and mypy on Linux with a stub model and made-up accounts, and every new page in Chromium at desktop and phone size.
+- **Reviewed:** code-reviewer and security-auditor. Fixed from the reviews: content of the account from before stayed if a new sign-in was saved but then failed, a
+  waiting sign-in could not be cancelled, disconnecting GitHub left its last page on the disk, mail stayed unsorted if the model was not up yet, and old
+  records were not deleted when automatic updates are off.
+- **Deferred:** the second part (see Scope), and a real sign-in through the page on Windows.
