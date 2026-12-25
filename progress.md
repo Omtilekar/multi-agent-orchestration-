@@ -18,6 +18,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - Rows older than `HARNESS_RETENTION_DAYS` (default 30) are deleted at each start (`harness.core.retention`).
 - `uv run harness "<question>"` (`harness.cli`) runs the only agent so far, `harness.agents.email`, on the
   user's Gmail inbox. `--fake` uses the made-up inbox in `tests/fixtures/emails/`.
+- `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
+  `harness.agents.news` summarizes the one the user picks. Not yet tried on the real sites.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 

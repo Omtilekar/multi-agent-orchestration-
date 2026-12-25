@@ -1,0 +1,53 @@
+"""Messages of the news connector and the news agent. All text in them comes from public websites."""
+
+from __future__ import annotations
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+
+class _NewsModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+class Headline(_NewsModel):
+    id: str
+    title: str
+    source: str
+    """Name of the site, from our own list."""
+    url: str
+    published_at: AwareDatetime
+
+
+class HeadlineList(_NewsModel):
+    headlines: list[Headline]
+    """Newest first."""
+    failed_sources: list[str]
+    """Names of the sites that could not be read."""
+
+
+class Article(_NewsModel):
+    headline: Headline
+    text: str
+    """Empty if the site gave neither the article nor a description of it."""
+    maybe_partial: bool
+    """The text is short: it may be only a description, or the part before a paywall."""
+
+
+class NewsReport(_NewsModel):
+    """What the model must return."""
+
+    summary: str = Field(
+        min_length=1, description="What happened and why it matters, in two to four sentences."
+    )
+    points: list[str] = Field(
+        description="Up to five key facts from the article, one short sentence each. May be empty."
+    )
+
+
+class NewsSummary(_NewsModel):
+    headline: Headline
+    summary: str
+    points: list[str]
+    maybe_partial: bool
+    cut: bool
+    """The article was longer than what the model saw."""
