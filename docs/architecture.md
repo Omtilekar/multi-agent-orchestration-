@@ -127,6 +127,19 @@ briefings are not saved.
   class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
+## Reply agent
+`harness --reply [name or topic]`, or `/reply` in a chat, drafts an answer to one email for the user to copy (`harness.agents.reply`).
+No model picks the email: code lists them and the user types a number. The agent gets that email and the user's rough idea, and
+has no tools. What the email asks and the idea does not answer is listed below the draft.
+
+- **No idea:** the agent only lists the questions of the email, a greeting and a closing, and code writes the reply with a gap in
+  square brackets for each question. Bonsai decided for the user, or asked the questions back, when it had to leave the gaps itself.
+- **Checks:** a draft with a number from nowhere goes back at most twice, then ships with a note. The critic agent looks for orders to an AI in the email first. An email with a known one gets no draft.
+- **Changes:** the agent gets its last draft and the wish, and writes the whole reply again.
+- **Nothing is kept:** the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
+  and the words that the email was searched with.
+- **Copying** (`harness.clipboard`, Windows only) marks the text so that Windows keeps it out of the clipboard history and its cloud copy.
+
 ## Chat and memory
 `harness --chat` answers one question after the other (ADR 0011). Each question is a run of its own: `harness.memory` finds the earlier turns that it
 may refer to, the planner and the agents run as for a single question, and the answers are saved as one `ChatTurn`.

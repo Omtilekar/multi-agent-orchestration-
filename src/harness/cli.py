@@ -582,9 +582,14 @@ def render_draft(draft: ReplyDraft) -> str:
     rule = "-" * 60
     notes = ["Nothing was sent or saved. Read the draft before you send it."]
     if draft.has_gaps:
-        notes.append("Fill in the [gaps] first.")
+        notes.append(
+            "Fill in the [gaps] first, or say what to answer and the draft is written again."
+        )
     if draft.cut:
         notes.append("The email is long: only its first part was read.")
+    if draft.open_questions:
+        notes.append("The email also asks this, and the draft may not answer it:")
+        notes += [f"  - {_line(question)}" for question in draft.open_questions]
     return "\n".join([rule, draft.text, rule, *notes, *draft.warnings])
 
 

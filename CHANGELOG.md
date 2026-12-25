@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- `harness --reply`, and `/reply` in the chat: drafts an answer to an email from a rough idea, to copy into Gmail. Nothing is sent
+  or saved (task 016).
 - `harness --dashboard --fake`: the dashboard with made-up runs only, to show to others. It can play a sample run (task 015).
 - An overview page: architecture, last seven days, safety, results and roadmap (task 015).
 - `harness --chat`: follow-up questions, and a memory of earlier chats that survives a restart. `/forget` deletes it (task 014).

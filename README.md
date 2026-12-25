@@ -45,6 +45,9 @@ The last two commands need Ollama and the model in `.env`. They use a made-up in
 To ask several questions, run `uv run harness --chat` (`--fake` for the made-up inbox). It understands follow-ups and remembers
 earlier chats for 30 days. For the memory, run `ollama pull nomic-embed-text` once.
 
+To answer an email, run `uv run harness --reply`, or `--reply Sofia` to find one by name or topic. Pick the email, type roughly what you want
+to say, ask for changes, and copy the draft into Gmail. The harness cannot send it or save it there.
+
 For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
 
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this

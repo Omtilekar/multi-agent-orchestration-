@@ -85,7 +85,7 @@ def test_the_draft_is_cleaned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         monkeypatch,
         '{"open_questions": [], "text": "Subject: Re: Hi\\n\\nI\\u200b\\u2028bring [the form]"}',
     )
-    draft = asyncio.run(target.write(""))
+    draft = asyncio.run(target.write("ok"))
     assert draft.text == "I bring [the form]"
     assert not draft.has_gaps, "these brackets are from the email"
 

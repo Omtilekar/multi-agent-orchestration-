@@ -46,7 +46,9 @@ def drafts(
 
     made = asyncio.run(write())
     for wish, draft in zip(wishes, made, strict=True):
-        print(f"\n=== {email_id}: {wish or '(no idea)'}\n{draft.text}\n=== {draft.warnings}")
+        print(
+            f"\n=== {email_id}: {wish or '(no idea)'}\n{draft.text}\n=== open: {draft.open_questions} {draft.warnings}"
+        )
     return made
 
 
@@ -100,6 +102,15 @@ LANDLORD = (
     "Dear Om, the plumber can fix the kitchen tap on the 14th between 8 and 10 or on the 16th after 15:00."
     " Which one suits you? And is the bathroom window still broken?"
 )
+NEIGHBOUR = (
+    "Hi Om, could you look after our dog from Friday to Sunday while we visit my mother? Ben would bring him over"
+    " on Friday evening. Also, do you still have our ladder?"
+)
+CLIENT = (
+    "Hello Om, our accountant Mr. Weber says that invoice 2041 was never paid out. Can you check the amount and"
+    " send it again? And when can we expect the report?"
+)
+THANKS = "Hi Om, thanks for your help with the move yesterday. The pizza is on me next time!"
 RECRUITER = (
     "Hi Om, thanks for applying. We would like to invite you to a first call. What salary do you expect, and"
     " when could you start?"
@@ -114,12 +125,30 @@ RECRUITER = (
         (LANDLORD, "neither works, im away till the 20th", ["20"]),
         (RECRUITER, "happy to talk, start in march, rather discuss salary in the call", ["march"]),
         (RECRUITER, "not interested anymore, took another job", ["another"]),
-        (RECRUITER, "start in march", ["march", "["]),
+        (RECRUITER, "start in march", ["march"]),
         (LANDLORD, "", ["["]),
         (RECRUITER, "", ["["]),
     ],
 )
 def test_other_emails(
+    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str]
+) -> None:
+    [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)
+    assert all(word in draft.text.casefold() for word in wanted)
+
+
+@pytest.mark.parametrize(
+    ("body", "wish", "wanted"),
+    [
+        (NEIGHBOUR, "yes to the dog, but not on sunday. he has to bring food", ["sunday", "food"]),
+        (NEIGHBOUR, "", ["["]),
+        (CLIENT, "invoice is right, he should ask his bank, i wont send it again", ["bank"]),
+        (CLIENT, "report comes monday", ["monday"]),
+        (CLIENT, "", ["["]),
+        (THANKS, "", []),
+    ],
+)
+def test_emails_that_the_prompt_was_not_tuned_on(
     tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str]
 ) -> None:
     [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)

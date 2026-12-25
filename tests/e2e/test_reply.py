@@ -14,7 +14,7 @@ import pytest
 
 from harness import cli
 from harness.agents.critic import DOUBTFUL_NOTE
-from harness.agents.reply import GUESS_NOTE, LINK_NOTE, NUMBER_NOTE, WITHHELD_NOTE
+from harness.agents.reply import LINK_NOTE, NUMBER_NOTE, WITHHELD_NOTE
 from harness.schemas import TaskStatus
 
 GOOD = "Hi Sofia,\n\nI will sign the contract on Thursday.\n\nBest,\nOm"
@@ -40,7 +40,11 @@ class StubHandler(BaseHTTPRequestHandler):
         reply: str | int = ""
         if "messages" in request:  # LiteLLM may also ask for model details
             system, *rest = (message["content"] for message in request["messages"])
-            role = "reply" if system.startswith("You write email replies") else "critic"
+            role = (
+                "reply"
+                if system.startswith(("You write email replies", "You prepare the user's reply"))
+                else "critic"
+            )
             self.server.prompts[role].append("\n".join(rest))
             drafts = self.server.drafts
             reply = self.server.critic
@@ -107,21 +111,25 @@ def test_a_draft_from_a_rough_idea(ollama: StubOllama, harness: Any) -> None:
     assert "<untrusted_email>" in prompt and "legal closes the file by Friday noon" in prompt
 
 
-def test_without_an_idea_the_model_is_told_so(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft("Hi Sofia,\n\n[Say if you can sign by Friday.]\n\nBest,\nOm")]
-    out = harness(["--reply", "sofia"], "1", "")
-    assert "The user gave no rough idea." in ollama.prompts["reply"][0]
-    assert "Fill in the [gaps] first." in out and GUESS_NOTE not in out
+def test_without_an_idea_code_leaves_the_gaps(ollama: StubOllama, harness: Any) -> None:
+    outline = {
+        "questions": ["Can you sign [it] by Friday noon?"],
+        "greeting": "Hi Sofia,",
+        "thanks": "Thanks for your message. I will sign it.",
+        "closing": "Best,\nOm",
+    }
+    ollama.drafts = [json.dumps(outline), draft(GOOD)]
+    out = harness(["--reply", "sofia"], "1", "", "yes on thursday")
+    gap = "[Can you sign it by Friday noon?]"
+    assert f"Hi Sofia,\n\nThanks for your message.\n\n{gap}\n\nBest,\nOm" in out
+    assert "Fill in the [gaps] first" in out
+    assert GOOD in out and gap in ollama.prompts["reply"][1]
 
 
-def test_a_guess_without_an_idea_is_sent_back(ollama: StubOllama, harness: Any) -> None:
-    guess, gap = draft(GOOD, "Can the user sign?"), draft("Hi, [say if you can sign]", "Can?")
-    ollama.drafts = [guess, gap]
-    out = harness(["--reply", "sofia"], "1", "")
-    assert GOOD not in out and "[say if you can sign]" in out
-    ollama.drafts = [guess]
-    assert GUESS_NOTE in harness(["--reply", "sofia"], "1", "")
-    assert GUESS_NOTE not in harness(["--reply", "sofia"], "1", "yes")
+def test_what_the_idea_does_not_answer_is_pointed_out(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft(GOOD, "What about the slides?")]
+    out = harness(["--reply", "sofia"], "1", "yes")
+    assert "may not answer it:\n  - What about the slides?" in out
 
 
 def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:

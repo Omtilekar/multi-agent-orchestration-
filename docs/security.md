@@ -26,6 +26,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | An email that steers later chats | An answer about email is not kept if the critic doubted an email in it or did not finish its check, and no answer is kept if it holds a known order to an AI; suspicious emails are left out of it. What is kept sits in a labelled block. In a chat, the email agent also sees earlier news answers; its only tool reads mail, so the worst case is a wrong answer or odd search words sent to Gmail. An order that both the rules and the critic miss can still come back in later chats, until it is deleted |
 | A headline that steers the news agent | The model that picks headlines has no tools and can only answer with numbers from the list. The worst case is a wrong pick |
 | Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline. Which article is opened can depend on the user's question, so a site could guess the topic of interest |
+| An email that steers the reply to it | The reply agent has no tools and sees only that email and the user's words, so the worst case is a bad draft, which the user reads before sending. An email with a known order to an AI gets no draft, and the critic looks for others. Links, and numbers that are in neither text, are pointed out. A wrong detail taken from the email itself, such as an account number, is not |
+| A draft leaking through the clipboard | It is copied only when the user types `c`, and marked so that Windows keeps it out of the clipboard history and its cloud copy. Other clipboard programs may ignore that, and so does selecting the text in the terminal |
 | Terminal codes in an email | Control characters are removed before printing, also for news |
 | OAuth token theft | Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
@@ -41,6 +43,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
+Reply drafts and the ideas for them are never stored.
+
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
 `--fake` delete its old rows, and `harness --dashboard --fake` empties it.
 

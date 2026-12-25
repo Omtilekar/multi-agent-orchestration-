@@ -12,6 +12,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   or `uv run harness --fake --briefing`. Without
   `--fake` it reads Om's real Gmail: never run that yourself, the output is personal data.
 - Chat with memory: `uv run harness --fake --chat`. Never without `--fake`
+- Draft an email reply: `uv run harness --fake --reply sofia`. Never without `--fake`
 - AI news (public sites, needs Ollama for summaries): `uv run harness --news`, or with `--fake`
 - Dashboard with made-up runs, to show or test: `uv run harness --dashboard --fake`. It replaces what is in `demo.db`. Without `--fake` it
   shows Om's real data: never run or open that yourself
