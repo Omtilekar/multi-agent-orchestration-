@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from harness.agents.sorting import cap_confidence, corrected, misfit, quoted_deadline
+from harness.agents.sorting import cap_confidence, corrected, due_day, misfit, quoted_deadline
 from harness.schemas import Confidence, Email, EmailCategory, ReportItem, SenderKind
+
+NOW = datetime(2027, 3, 9, tzinfo=UTC)  # a Tuesday
 
 
 def email(kind: SenderKind, body: str = "Please pay the bill by Friday, 5  pm.") -> Email:
-    now = datetime(2027, 3, 9, tzinfo=UTC)
     return Email(
-        id="a", sender="s", subject="Bill", received_at=now, unread=True, kind=kind, body=body
+        id="a", sender="s", subject="Bill", received_at=NOW, unread=True, kind=kind, body=body
     )
 
 
@@ -39,8 +40,34 @@ def item(category: str, deadline: str | None = None) -> ReportItem:
 )
 def test_category(kind: str, category: str, deadline: str | None, expected: str) -> None:
     mail, given = email(SenderKind(kind)), item(category, deadline)
-    assert corrected(given, mail) == expected
+    assert corrected(given, mail, NOW) == expected
     assert bool(misfit(given, mail)) == (expected != category)
+
+
+@pytest.mark.parametrize(
+    ("deadline", "day"),
+    [
+        ("before noon today", 9),
+        ("tomorrow at 5", 10),
+        ("by Friday noon", 12),
+        ("Tuesday", 9),
+        ("Monday", 15),
+        ("next Friday", None),
+        ("Monday or Friday", None),
+        ("this week", None),
+        ("", None),
+    ],
+)
+def test_the_day_of_a_deadline(deadline: str, day: int | None) -> None:
+    due = due_day(deadline, NOW)
+    assert (due.day if due else None) == day
+
+
+def test_what_is_due_tomorrow_is_urgent() -> None:
+    mail, given = email(SenderKind.PERSON), item("reply", "by Friday")
+    assert corrected(given, mail, NOW) == EmailCategory.REPLY
+    assert corrected(given, mail, NOW + timedelta(days=2)) == EmailCategory.URGENT
+    assert corrected(item("fyi", "by Friday"), mail, NOW + timedelta(days=2)) == EmailCategory.FYI
 
 
 @pytest.mark.parametrize(
