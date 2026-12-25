@@ -40,7 +40,8 @@ Only if the button does not work, or if you prefer it:
 4. Go back to My day and load the page again. It now offers the model.
 
 ## 3. Connect your accounts
-Open **Profile** and choose an app. Each one shows its steps, and can be left out.
+Open **Profile** and choose an app. Each one shows its steps, and can be left out. Start with Gmail: Google Calendar
+uses the same setup, and then needs only one more switch and a sign-in.
 
 ## Every day
 - The icon opens the page. If it is open already, the icon just shows it again.

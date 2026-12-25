@@ -57,12 +57,22 @@ Setup for the user: [github-setup.md](github-setup.md). Why no agent takes part:
 - GitHub's notification list is not used, because it works only with the older kind of token. So releases, and commits
   without a pull request, do not show.
 
+## Google Calendar
+Setup for the user: [calendar-setup.md](calendar-setup.md). Why it may add events: ADR 0019.
+
+- `google.py` is the only module that talks to the calendar. It allows listing events, looking at one, and adding one without telling any guest. Changing
+  and deleting are refused, although the permission covers them.
+- `auth.py` signs in with the flow and the Google client of Gmail, but as a sign-in of its own. Google ends all permissions of an app together, so
+  signing out of Gmail or the calendar tells Google only if the other is not connected.
+- `real.py` reads the main calendar only. Declined events, birthdays and work places are left out. A new event gets an ID made from the email and the time, so
+  that a second click, or a second try after a lost answer, adds nothing twice.
+
 | Connector | Status | Tools | Scope |
 | --- | --- | --- | --- |
 | Gmail | real mail (M1), and a made-up inbox for tests and `--fake` | `search_emails` | `gmail.readonly` |
 | AI news | public websites, and made-up news for tests and `--fake` | `list_headlines`, `read_article` | none |
 | Slack | real workspace, and a made-up one for tests and `--fake` | `search_slack` | nine user scopes that read |
-| Calendar | V2 | | read |
+| Calendar | real Google calendar, and a made-up one for tests and `--fake` | none for agents; code calls `read_calendar`, and `add_event` after a click | `calendar.events.owned` |
 | GitHub | real account, and made-up news for tests and `--fake` | none for agents; code calls `read_updates` | fine-grained token: Actions, Issues, Pull requests, all read-only |
 
 MCP: the news connector is an MCP server already. From M6, the others are also served as local MCP servers and consumed with

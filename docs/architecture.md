@@ -28,8 +28,8 @@ flowchart LR
     SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only four kinds of calls leave the machine (`harness --home` makes all four at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
-the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
+Only five kinds of calls leave the machine (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, the Google Calendar API calls (what the user adds goes there: title, day and times), and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it. Installing the AI from the home page downloads Ollama through winget, and the model through
 Ollama. That happens only after a click, and holds nothing personal.
 
@@ -199,6 +199,9 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Mail:** the last three days, or what the user chose. The email agent and the critic sort it as for a briefing (`flow.sort_mail`), and `urgent` and `reply` count as
   important. The same emails are sorted once a day. `harness.agents.summary` sums up an email when it is opened, and `ReplyWriter` drafts the reply.
 - **News:** headlines first. An article is summed up when its headline is opened.
+- **Calendar** (`calendar_page.py`, ADR 0019): the next 30 days. `harness.core.times` finds the days and times in each mail from a person or a program and works
+  out when they are. `harness.agents.meetings` asks the model only which of them are meetings, by number. The page offers those as a form, and only
+  a click on Add sends one to the calendar, with a reminder 10 minutes before. If no calendar is connected, no model looks for meetings.
 - **GitHub and Slack:** no model takes part. The page does not count as the daily GitHub update.
 - **Profile** (`profile.py`, ADR 0016) changes `HomeSettings`, saved in the table `settings`, and connects accounts through `accounts.py`, which calls the
   sign-ins of the connectors. A new card needs a value in `Card`, a slot in `desk.py`, and a card and a page in `pages.py`.
@@ -270,3 +273,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0016 Settings and sign-ins on the home page](decisions/0016-settings-and-sign-in-on-the-page.md)
 - [0017 Pop-ups through Windows PowerShell](decisions/0017-pop-ups-through-windows-powershell.md)
 - [0018 One setup file for Windows](decisions/0018-setup-file-for-windows.md)
+- [0019 The user can add a meeting to their calendar](decisions/0019-user-adds-meetings-to-the-calendar.md)

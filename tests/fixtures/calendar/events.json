@@ -1,0 +1,7 @@
+[
+  {"id": "fake-standup", "in_days": 0, "at": "23:15", "minutes": 30, "title": "Call with the night shift", "place": "Online"},
+  {"id": "fake-dentist", "in_days": 1, "at": "09:30", "minutes": 45, "title": "Dentist", "place": "12 Mill Street"},
+  {"id": "fake-planning", "in_days": 1, "at": "14:00", "minutes": 60, "title": "Quarter planning"},
+  {"id": "fake-trip", "in_days": 3, "title": "Maya's school trip"},
+  {"id": "fake-lunch", "in_days": 6, "at": "12:30", "minutes": 60, "title": "Lunch with Raj", "place": "Noodle place"}
+]

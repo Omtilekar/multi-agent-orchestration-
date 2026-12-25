@@ -41,6 +41,7 @@ def read_settings(form: Mapping[str, str], old: HomeSettings) -> HomeSettings | 
             update_every_minutes=int(form.get("update", "")),
             days=int(form.get("days", "")),
             cards=tuple(cards),
+            known_cards=tuple(Card),
             theme=Theme(form.get("theme", "")),
             tone=Tone(form.get("tone", "")),
             important_people=tuple(dict.fromkeys(line for line in lines if line)),
@@ -82,7 +83,8 @@ def profile_page(
         *(_account_row(frame, account) for account in frame.desk.accounts.values()),
         element(
             "p",
-            "This app only reads. Your mail and messages stay on this PC, and so do your sign-ins.",
+            "This app only reads, and adds a meeting to your calendar when you click Add. Your mail and messages"
+            " stay on this PC, and so do your sign-ins.",
             class_="quiet",
         ),
         class_="card",
@@ -426,17 +428,18 @@ def account_page(frame: Frame, account: Account) -> str:
 
 def _connect_form(account: Account, address: str, needs_setup: bool) -> Markup:
     fields: list[Child] = []
-    if needs_setup:
+    if to_do := account.steps if needs_setup else account.short_steps:
         steps = [
             element(
                 "li",
                 element("p", step.text),
                 outside(step.url, step.link, class_="button plain") if step.link else None,
             )
-            for step in account.steps
+            for step in to_do
         ]
+        fields.append(element("ol", *steps))
+    if needs_setup:
         fields += [
-            element("ol", *steps),
             element("label", account.field, for_="value"),
             element(
                 "input",

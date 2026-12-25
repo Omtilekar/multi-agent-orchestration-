@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Google Calendar on the home page: the next 30 days, and meetings that people suggest in a mail. One click adds such a meeting to the calendar, with a
+  reminder 10 minutes before. `harness --login calendar`, or Profile on the page. Setup: docs/calendar-setup.md (task 023).
 - A checkbox on every mail of the home page to mark it as read, which highlights it, and a star on every important mail.
 - Profile page: people who are always important, Windows pop-ups for important mail and Slack messages with quiet hours, dark colors, the
   tone of reply drafts, the order of the cards, and deleting what is saved (task 021).

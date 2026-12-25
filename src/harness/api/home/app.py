@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
@@ -20,7 +21,7 @@ from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
 from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup
-from harness.schemas import MAX_GOAL_CHARS, Card, Email
+from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ class Home:
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
-                | ["mail", _, "again" | "reply" | "copy" | "important" | "read"]
+                | ["mail", _, "again" | "reply" | "copy" | "important" | "read" | "meeting"]
             ):
                 return True
         return False
@@ -146,6 +147,7 @@ class Home:
                     email,
                     None if is_withheld(email) else desk.summary(email),
                     desk.reply(email),
+                    None if is_withheld(email) else desk.meetings(email),
                     can_copy=self._copy is not None,
                     slide_in=first,
                 )
@@ -234,6 +236,9 @@ class Home:
         if action == "again":
             self._desk.summary(email, again=True)
             return
+        if action == "meeting":
+            self._add_meeting(email, form)
+            return
         wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
         # Browsers send line breaks as CR LF.
         text = form.get("text", "").replace("\r\n", "\n")[:MAX_REPLY_CHARS]
@@ -249,6 +254,31 @@ class Home:
             reply.note = "Copied. Paste it into your reply in Gmail with Ctrl+V."
         except ClipboardError as error:
             reply.note = f"Not copied: {error}. Select the text and press Ctrl+C instead."
+
+    def _add_meeting(self, email: Email, form: Mapping[str, str]) -> None:
+        """Only a time that the page has offered for this email."""
+        slot, key = self._desk.meetings(email), form.get("key", "")
+        if slot and slot.value and key in {meeting_key(email, t) for t in slot.value.times}:
+            self._desk.add_meeting(key, read_event(key, form), form)
+
+
+def read_event(key: str, form: Mapping[str, str]) -> NewEvent | None:
+    """What the user has checked, in the time of this PC. None if it is no meeting to come."""
+    title = " ".join("".join(c if c.isprintable() else " " for c in form.get("title", "")).split())
+    try:
+        day = date.fromisoformat(form.get("day", ""))
+        starts, ends = (
+            datetime.combine(day, time.fromisoformat(form.get(name, ""))).astimezone()
+            for name in ("starts", "ends")
+        )
+        if ends <= starts and starts.hour >= 12:  # after midnight, not mixed up
+            ends = datetime.combine(day + timedelta(days=1), ends.time()).astimezone()
+            if ends - starts > timedelta(hours=12):
+                return None
+        event = NewEvent(key=key, title=title, starts_at=starts, ends_at=ends)
+    except (ValueError, OverflowError, OSError):  # pydantic's error is a ValueError too
+        return None
+    return event if event.starts_at > datetime.now().astimezone() else None
 
 
 def _behind(query: str) -> str:

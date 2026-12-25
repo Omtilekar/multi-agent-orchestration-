@@ -51,6 +51,15 @@ from harness.api.home.desk import Sources
 from harness.api.home.notices import Notices
 from harness.api.home.profile import Startup
 from harness.clipboard import ClipboardError, can_copy, copy
+from harness.connectors.calendar import (
+    CalendarError,
+    FakeCalendar,
+    GoogleCalendar,
+    calendar_store,
+    calendar_token,
+)
+from harness.connectors.calendar import log_in as log_in_to_calendar
+from harness.connectors.calendar import log_out as log_out_of_calendar
 from harness.connectors.github import (
     NEW_TOKEN_URL,
     FakeGitHub,
@@ -168,6 +177,7 @@ _SLACK_HELP = {
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
 FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
 FAKE_SLACK = PROJECT_ROOT / "tests" / "fixtures" / "slack" / "workspace.json"
+FAKE_CALENDAR = PROJECT_ROOT / "tests" / "fixtures" / "calendar" / "events.json"
 FAKE_GITHUB = PROJECT_ROOT / "tests" / "fixtures" / "github" / "update.json"
 
 DEFAULT_QUESTION = "What needs my attention?"
@@ -224,15 +234,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument(
         "--home",
         action="store_true",
-        help="your day in the browser: mail with summaries and reply drafts, AI news, GitHub and Slack",
+        help="your day in the browser: mail with summaries and reply drafts, AI news, GitHub, Slack and your calendar",
     )
     for flag, about in (
-        ("--login", "sign in to Gmail, or to Slack"),
+        ("--login", "sign in to Gmail, Slack or Google Calendar"),
         ("--logout", "forget the sign-in"),
         ("--check", "test the connection; shows no email or message text"),
     ):
         mode.add_argument(
-            flag, nargs="?", const="gmail", choices=["gmail", "slack"], help=f"{about} (gmail)"
+            flag,
+            nargs="?",
+            const="gmail",
+            choices=["gmail", "slack", "calendar"],
+            help=f"{about} (gmail)",
         )
     mode.add_argument(
         "--github", action="store_true", help="show what is new on GitHub and what waits for you"
@@ -280,6 +294,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--news takes no question")
         with _quiet_adk():
             return _news(FAKE_NEWS if args.fake else None)
+    if "calendar" in (args.login, args.logout, args.check):
+        if args.check:
+            return _check_calendar()
+        return _sign_in_to_calendar() if args.login else _sign_out_of_calendar()
     if args.check:
         return _check_slack() if args.check == "slack" else _check_gmail()
     if args.login or args.logout:
@@ -335,7 +353,15 @@ def forget_sign_ins() -> bool:
         stop_daily()
         return True
 
+    def forget_calendar() -> bool:
+        """Google is told with Gmail, if both use the same app."""
+        calendar, gmail = calendar_store(), WindowsSignInStore()
+        events, mail = calendar.load(), gmail.load()
+        shared = events and mail and events.client_id == mail.client_id
+        return log_out_of_calendar(calendar, gmail) or bool(shared)
+
     steps: tuple[Callable[[], bool], ...] = (
+        forget_calendar,  # before Gmail
         lambda: log_out(WindowsSignInStore()),
         lambda: log_out_of_slack(WindowsSlackStore()),
         forget_github,
@@ -419,15 +445,61 @@ def _check_slack() -> int:
     return 0
 
 
+def _sign_in_to_calendar() -> int:
+    try:
+        load_env()
+        log_in_to_calendar(secrets_dir(), calendar_store(), WindowsSignInStore(), _open_browser)
+    except ValueError as error:  # from load_env, which never quotes a value
+        return _fail(f"Settings problem: {error}")
+    except CalendarError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    print(
+        "Signed in to Google Calendar. The harness reads your events, and adds one only when you click Add."
+    )
+    return _check_calendar()  # shows right away whether the Calendar API is switched on
+
+
+def _sign_out_of_calendar() -> int:
+    try:
+        told_google = log_out_of_calendar(calendar_store(), WindowsSignInStore())
+    except CalendarError as error:
+        return _fail(f"{error}.")
+    print("Signed out. The Google Calendar sign-in is deleted from this computer.")
+    if not told_google:
+        print(
+            "Google was not told, because that could sign you out of Gmail too. To end both at Google, go to"
+            " https://myaccount.google.com/connections"
+        )
+    return 0
+
+
+def _check_calendar() -> int:
+    """Prints only a count, so the user can share the output."""
+    now = datetime.now().astimezone()
+    try:
+        found = GoogleCalendar(calendar_store()).read(now, now + timedelta(days=7))
+    except CalendarError as error:
+        return _fail(f"{error}.")
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:  # the message could quote an event
+        return _fail(f"The check failed: {type(error).__name__}")
+    print(f"Next 7 days: {len(found.events)} events\nGoogle Calendar works.")
+    return 0
+
+
 def _sign_out() -> int:
     try:
-        told_google = log_out(WindowsSignInStore())
+        told_google = log_out(WindowsSignInStore(), shared=calendar_store().load() is not None)
     except InboxError as error:
         return _fail(f"{error}.")
     print("Signed out. The Gmail sign-in is deleted from this computer.")
     if not told_google:
         print(
-            "Google could not be told. Remove the access at https://myaccount.google.com/connections"
+            "Google was not told, or could not be reached. To end the access there, for Google Calendar too, go to"
+            " https://myaccount.google.com/connections"
         )
     return 0
 
@@ -681,7 +753,7 @@ def _explain(error: Exception) -> str:
         return f"The Slack agent gave up: {error}"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-    if isinstance(error, (InboxError, SlackError, GitHubError)):
+    if isinstance(error, (InboxError, SlackError, GitHubError, CalendarError)):
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
@@ -1040,6 +1112,8 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     gmail, github = WindowsSignInStore(), WindowsTokenStore()
     gmail_token = AccessToken(gmail)
     token = None if fake else gmail_token
+    calendar = calendar_store()
+    events_token = calendar_token(calendar)
     saved = SettingsRepository(database)
     # Sorting the mail failed without the model, so it is done as soon as that is there.
     ai = ModelSetup(settings, on_ready=lambda: desk.refresh(Card.MAILS))
@@ -1053,6 +1127,8 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     accounts = real_accounts(
         gmail=gmail,
         token=gmail_token,
+        calendar=calendar,
+        calendar_token=events_token,
         secrets=secrets_dir(),
         slack=WindowsSlackStore(),
         github=github,
@@ -1065,6 +1141,9 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                 Sources(
                     new_run=new_run,
                     github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
+                    calendar=FakeCalendar(FAKE_CALENDAR, datetime.now().astimezone())
+                    if fake
+                    else GoogleCalendar(calendar, token=events_token),
                     database=database,
                     portal=portal,
                     explain=_explain,
