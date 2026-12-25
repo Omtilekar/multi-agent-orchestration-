@@ -395,7 +395,11 @@ def render(result: EmailResult, now: datetime) -> str:
     sources = {source.email_id: source for source in result.sources}
     lines = [_line(result.answer)]
     junk = [item for item in result.items if item.category is EmailCategory.JUNK]
-    if len(junk) == len(result.items):  # the question was about adverts
+    others = {item.category for item in result.items} - {
+        EmailCategory.JUNK,
+        EmailCategory.SUSPICIOUS,
+    }
+    if not others:  # the question was about adverts
         junk = []
     for item in result.items:
         if item in junk:

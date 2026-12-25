@@ -512,6 +512,14 @@ def test_an_answer_survives_a_failing_critic_agent(
     ]
 
 
+def test_an_answer_with_numbers_that_the_user_cannot_see_is_sent_back(
+    ask: Callable[..., EmailResult], ollama: StubOllama
+) -> None:
+    ollama.replies = [SEARCH, call("set_model_response", **report(1, answer="See email #1."))]
+    ollama.replies += [SEARCH, ANSWER]
+    assert ask().answer == "Call the school."
+
+
 def test_wrong_numbers_are_dropped_with_a_warning_after_two_retries(
     ask: Callable[..., EmailResult], ollama: StubOllama
 ) -> None:
@@ -541,6 +549,7 @@ def test_the_briefing_reads_sorts_and_opens_with_an_overview(
 
     [request] = ollama.requests
     assert "tools" not in request, "code has searched already"
+    assert "junk: advertising" in request["messages"][0]["content"], "it has no tool to show this"
     assert request["format"], "Ollama holds the model to the schema"
     prompt = request["messages"][-1]["content"]
     assert "Oakfield" in prompt
