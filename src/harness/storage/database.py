@@ -113,8 +113,8 @@ class Database:
 
     @contextmanager
     def read(self) -> Iterator[sqlite3.Connection]:
-        """For reading only: a write fails, and other readers and a waiting writer are not held up. All
-        queries in the block see the same state."""
+        """For reading only: a write in the block fails. All its queries see the same state. Keep it
+        short, because writers cannot commit until it ends."""
         with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA query_only = ON")

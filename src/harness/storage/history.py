@@ -135,12 +135,15 @@ class HistoryRepository:
         return _to_run(row) if row else None
 
     def tasks(self, search: Search, page: int = 1) -> HistoryPage[Task]:
-        """Newest first."""
+        """Newest first. The status can also be `unfinished`, as for runs."""
         query = """
             SELECT * FROM tasks
             WHERE has_words(run_id, agent, goal, status, error_type)
                 AND (:since IS NULL OR julianday(coalesce(finished_at, created_at)) >= julianday(:since))
-                AND (:status IS NULL OR status = :status)
+                AND (:status IS NULL OR :status = CASE
+                    WHEN status IN ('queued', 'running') AND julianday(coalesce(started_at, created_at))
+                        < julianday(:unfinished_before) THEN 'unfinished'
+                    ELSE status END)
         """
         with self._read(search.words) as connection:
             rows, total, number = _page(

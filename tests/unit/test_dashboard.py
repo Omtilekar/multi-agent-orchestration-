@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import logging
 import re
 import threading
@@ -44,13 +45,13 @@ class Browser:
     """Sends the cookie like a browser that opened the link."""
 
     def __init__(self, dashboard: DashboardServer) -> None:
-        self.port = dashboard.server_port
+        self.address, self.port = dashboard.server_name, dashboard.server_port
         self.headers = {"Cookie": f"{dashboard.cookie}={dashboard.key}"}
 
     def send(
         self, method: str, path: str, form: dict[str, str] | None = None, **headers: str
     ) -> tuple[http.client.HTTPResponse, str]:
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection = http.client.HTTPConnection(self.address, self.port, timeout=5)
         body = urlencode(form) if form is not None else None
         connection.request(method, path, body, {**self.headers, **headers})
         response = connection.getresponse()
@@ -111,7 +112,22 @@ def test_another_host_name_is_refused(running: DashboardServer, browser: Browser
 
 
 def test_only_this_pc_can_connect(running: DashboardServer) -> None:
-    assert running.server_address[0] == "127.0.0.1"
+    assert ipaddress.ip_address(str(running.server_address[0])).is_loopback
+
+
+def test_the_cookie_is_not_sent_to_other_local_programs(
+    made_up: MadeUpHistory, running: DashboardServer
+) -> None:
+    """Browsers send it to every port of the address, and other programs use 127.0.0.1."""
+    with DashboardServer(made_up.database) as other:
+        assert len({running.server_name, other.server_name, "127.0.0.1"}) == 3
+
+
+def test_odd_cookies_of_other_programs_do_no_harm(browser: Browser) -> None:
+    key = browser.headers["Cookie"]
+    for cookies in (f'prefs={{"a":1}}; {key}', f"a=b c; {key}", f"{key}; a=b c", f"x;;{key}"):
+        browser.headers = {"Cookie": cookies}
+        browser.get("/runs")
 
 
 def test_two_dashboards_have_their_own_key_and_port(
@@ -241,8 +257,36 @@ def test_pages_keep_the_filters(made_up: MadeUpHistory, browser: Browser) -> Non
 
 def test_a_crashed_run_is_not_shown_as_running(made_up: MadeUpHistory, browser: Browser) -> None:
     made_up.task("r", datetime.now(UTC) - timedelta(hours=3), status=TaskStatus.RUNNING)
+    made_up.task("new", datetime.now(UTC), status=TaskStatus.RUNNING)
     for path in ("/runs", "/runs/r", "/tasks"):
         assert "</span>unfinished</span>" in browser.get(path)
+    for path in ("/runs", "/tasks"):
+        assert "1 found" in browser.get(f"{path}?status=unfinished")
+        assert "1 found" in browser.get(f"{path}?status=running")
+
+
+def test_a_busy_browser_does_not_block_the_harness(
+    made_up: MadeUpHistory, browser: Browser
+) -> None:
+    for _ in range(300):
+        made_up.tool("r", datetime.now(UTC))
+    stop = threading.Event()
+
+    def reload() -> None:
+        while not stop.is_set():
+            browser.get("/runs")
+
+    tabs = [threading.Thread(target=reload, daemon=True) for _ in range(8)]
+    for tab in tabs:
+        tab.start()
+    try:
+        for _ in range(20):
+            made_up.tool("written", datetime.now(UTC))  # raises if it has to wait too long
+    finally:
+        stop.set()
+        for tab in tabs:
+            tab.join()
+    assert browser.get("/runs/written").count("search_emails") == 20
 
 
 def test_unknown_pages_are_explained(browser: Browser) -> None:

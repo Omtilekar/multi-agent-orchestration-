@@ -35,11 +35,14 @@ class Dashboard:
     def __init__(self, database: Database) -> None:
         self._history = HistoryRepository(database)
         self._searches = _Searches()
+        # One page at a time: a running harness gives up on a write if reads keep it waiting.
+        self._reading = Lock()
 
     def get(self, target: str) -> Response:
         """`target` is the path and query, as the browser sends them."""
         try:
-            return self._get(target)
+            with self._reading:
+                return self._get(target)
         except sqlite3.OperationalError as error:
             logger.warning("dashboard could not read the database: %s", type(error).__name__)
             text = "The database is busy or cannot be read. Reload the page in a few seconds."

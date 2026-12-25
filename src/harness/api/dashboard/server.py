@@ -7,7 +7,6 @@ import secrets
 import socket
 import socketserver
 from collections.abc import Callable
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qsl
@@ -18,7 +17,6 @@ from harness.storage import Database
 
 logger = logging.getLogger(__name__)
 
-HOST = "127.0.0.1"
 MAX_FORM_BYTES = 4096
 _OPEN = "/open/"
 _HEADERS = {
@@ -33,6 +31,12 @@ _HEADERS = {
 }
 
 
+def _new_address() -> str:
+    """All of 127.x.x.x is this PC. Browsers send cookies to every port of an address, so on 127.0.0.1 any
+    other local program with a web page could get the key."""
+    return ".".join(["127", *(str(1 + secrets.randbelow(254)) for _ in range(3))])
+
+
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows, reuse would let another program listen on the same port.
@@ -41,22 +45,27 @@ class DashboardServer(ThreadingHTTPServer):
     def __init__(self, database: Database) -> None:
         self.dashboard = Dashboard(database)
         self.key = secrets.token_urlsafe(32)
-        super().__init__((HOST, 0), _Handler)  # 0: any free port
+        super().__init__((_new_address(), 0), _Handler)  # 0: any free port
 
     @property
     def url(self) -> str:
         """The link that lets a browser in. Holds the key, so never log it."""
-        return f"http://{HOST}:{self.server_port}{_OPEN}{self.key}"
+        return f"http://{self.host}{_OPEN}{self.key}"
+
+    @property
+    def host(self) -> str:
+        """Address and port, as browsers send them in the Host header."""
+        return f"{self.server_name}:{self.server_port}"
 
     @property
     def cookie(self) -> str:
-        return f"harness_{self.server_port}"  # browsers send cookies to every port of a host
+        return f"harness_{self.server_port}"
 
     def server_bind(self) -> None:
         if exclusive := getattr(socket, "SO_EXCLUSIVEADDRUSE", None):  # Windows only
             self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
         socketserver.TCPServer.server_bind(self)  # HTTPServer would look the host name up first
-        self.server_name, self.server_port = HOST, self.server_address[1]
+        self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         """A closed browser tab ends here. The default prints a traceback."""
@@ -90,20 +99,17 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _host_is_ours(self) -> bool:
         """A website can point its own name at this PC, and would then count as the same site."""
-        if self.headers.get("Host") == f"{HOST}:{self.server.server_port}":
+        if self.headers.get("Host") == self.server.host:
             return True
         self._refuse(403, "Use the link that the harness printed.")
         return False
 
     def _has_key(self) -> bool:
-        cookies = SimpleCookie()
-        try:
-            cookies.load(self.headers.get("Cookie", ""))
-        except CookieError:
-            cookies.clear()
-        found = cookies.get(self.server.cookie)
-        if found and self._is_key(found.value):
-            return True
+        # Not `SimpleCookie`: it gives up on all cookies if one from another program is odd.
+        for cookie in self.headers.get("Cookie", "").split(";"):
+            name, _, value = cookie.strip().partition("=")
+            if name == self.server.cookie and self._is_key(value):
+                return True
         self._refuse(403, "Use the link that the harness printed. It changes at every start.")
         return False
 

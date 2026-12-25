@@ -73,6 +73,7 @@ class _Steps:
         self._text = ""
         self._problems: list[str] = []
         self._retries = 0
+        self._withheld: set[int] = set()
         self.result: EmailResult | None = None
         self.overview: str | None = None
         self.warnings: list[str] = []
@@ -86,13 +87,14 @@ class _Steps:
         run.begin(critic.AGENT_NAME, "Check the email agent's answer")
         checked = critic.review(self._text, tools)
         self._problems = checked.problems
+        for number in sorted(tools.withheld - self._withheld):  # now, as a retry can fail the run
+            run.flag(CriticFlagKind.WITHHELD, critic.WITHHELD_SUMMARY, tools.shown[number].id)
+        self._withheld |= tools.withheld
         for problem in checked.problems:
             run.flag(CriticFlagKind.MISTAKE, f"Draft {self._retries + 1}: {problem}")
         if checked.problems and self._retries < MAX_RETRIES:
             self._retries += 1
             return Event(route=_RETRY)
-        for number in sorted(tools.withheld):
-            run.flag(CriticFlagKind.WITHHELD, critic.WITHHELD_SUMMARY, tools.shown[number].id)
         if checked.report is None:
             critic.to_result(checked, tools, [], [])  # raises
         doubtful, warnings = await critic.find_orders(run, tools)

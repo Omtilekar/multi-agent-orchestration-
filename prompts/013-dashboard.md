@@ -22,11 +22,21 @@ call, and what the critic flagged. It works on this PC only, and everything of t
 - Changed: `cli.py`, `agents/flow.py`, `agents/run.py`, `core/audit.py`, `storage/`, `schemas/`, docs
 
 ## Acceptance
-- [ ] Every run and tool call of the last 7 days is listed and can be searched
-- [ ] Only this PC can open it, and only with the link that the command prints
-- [ ] The page loads nothing from the internet and runs no scripts
-- [ ] Text from emails cannot add markup, links or pictures
-- [ ] Search words do not end up in the browser history or in logs
-- [ ] ruff, mypy, pytest green
+- [x] Every run and tool call of the last 7 days is listed and can be searched
+- [x] Only this PC can open it, and only with the link that the command prints
+- [x] The page loads nothing from the internet and runs no scripts
+- [x] Text from emails cannot add markup, links or pictures
+- [x] Search words do not end up in the browser history or in logs
+- [x] ruff, mypy, pytest green
+- [ ] Tried on Om's PC
 
 ## Completion report
+- **Changed:** the files listed above. No new packages (ADR 0010).
+- **Tested:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` and `uv run pytest` (541 passed, 1 skipped on
+  Linux). Also opened in Chromium with 60 made-up runs: search, Back, Reload, dark mode, and no request to another address.
+- **Reviewed:** code-reviewer and security-auditor. Fixed from the reviews: another local program could have received the key
+  through the browser's cookies, an odd cookie of another program locked the user out, many open pages could make a running
+  harness lose records, old open tasks could not be found by the status they show, and a withheld email was not on record if
+  the run failed later.
+- **Deferred:** a try on Om's PC with the real database. Sender and subject of a flagged email show only for saved briefings,
+  because storing them for questions too would keep more personal data.

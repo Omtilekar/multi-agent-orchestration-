@@ -511,6 +511,15 @@ def test_the_critic_agent_reads_each_shown_email_and_can_doubt_one(
     assert ("doubtful", "fake-urgent") in flags(database)
 
 
+def test_a_withheld_email_is_on_record_even_if_the_run_fails_later(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    ollama.replies = [SEARCH, call("set_model_response", **report(99)), 500]
+    with pytest.raises(ModelCallError):
+        ask()
+    assert flags(database) == [("withheld", "fake-injection"), ("mistake", None)]
+
+
 @pytest.mark.parametrize("reply", [500, {"content": "none"}])
 def test_an_answer_survives_a_failing_critic_agent(
     ask: Callable[..., EmailResult], ollama: StubOllama, database: Database, reply: Reply | int

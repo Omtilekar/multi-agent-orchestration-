@@ -49,7 +49,7 @@ TITLES = {
 CALL_STATUSES = ("ok", "error", "cancelled", "abandoned")
 STATUSES: dict[View, tuple[str, ...]] = {
     View.RUNS: tuple(RunStatus),
-    View.TASKS: tuple(TaskStatus),
+    View.TASKS: (*TaskStatus, RunStatus.UNFINISHED),
     View.CALLS: CALL_STATUSES,
     View.FLAGS: tuple(CriticFlagKind),
 }

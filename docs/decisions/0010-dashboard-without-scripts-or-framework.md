@@ -9,7 +9,8 @@ try to reach a local port. The plan names FastAPI for `harness.api`, but it is o
 new direct dependency needs Om's approval.
 
 ## Decision
-- `harness.api.dashboard` uses Python's `http.server` on `127.0.0.1` and a free port. It only reads: its database connections
+- `harness.api.dashboard` uses Python's `http.server` on a random `127.x.x.x` address and a free port. All these
+  addresses are this PC, and browsers share cookies between the ports of one address, so a fixed one could leak the key. It only reads: its database connections
   refuse writes.
 - Pages are made on the server, without JavaScript. One function builds all HTML and escapes every text. A content security
   policy blocks scripts, pictures and other sites, in case that function has a mistake.
