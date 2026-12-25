@@ -17,6 +17,16 @@ from harness.schemas.email import (
     ReportItem,
     SenderKind,
 )
+from harness.schemas.history import (
+    CallEntry,
+    CallKind,
+    CriticFlag,
+    CriticFlagKind,
+    FlagEntry,
+    HistoryPage,
+    RunStatus,
+    RunSummary,
+)
 from harness.schemas.model_call import ModelCallRecord, ModelCallStatus
 from harness.schemas.news import Article, Headline, HeadlineList, NewsReport, NewsSummary
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
@@ -27,7 +37,11 @@ __all__ = [
     "Article",
     "Briefing",
     "BriefingDraft",
+    "CallEntry",
+    "CallKind",
     "Confidence",
+    "CriticFlag",
+    "CriticFlagKind",
     "CriticReport",
     "Email",
     "EmailCategory",
@@ -37,14 +51,18 @@ __all__ = [
     "EmailSearchResult",
     "EmailSource",
     "EmailView",
+    "FlagEntry",
     "FoundEmails",
     "Headline",
     "HeadlineList",
+    "HistoryPage",
     "ModelCallRecord",
     "ModelCallStatus",
     "NewsReport",
     "NewsSummary",
     "ReportItem",
+    "RunStatus",
+    "RunSummary",
     "SenderKind",
     "Task",
     "TaskStatus",

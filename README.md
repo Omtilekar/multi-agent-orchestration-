@@ -41,5 +41,8 @@ The last two commands need Ollama and the model in `.env`. They use a made-up in
 
 For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
 
+To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this
+PC only, and closes with Ctrl+C.
+
 Developer guide: [docs/development.md](docs/development.md). Security model:
 [docs/security.md](docs/security.md).

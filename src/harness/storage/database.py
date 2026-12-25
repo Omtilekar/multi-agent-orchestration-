@@ -68,6 +68,19 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         ) STRICT
         """,
     ),
+    (
+        """
+        CREATE TABLE critic_flags (
+            id INTEGER PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            email_id TEXT,
+            created_at TEXT NOT NULL
+        ) STRICT
+        """,
+        "CREATE INDEX critic_flags_run ON critic_flags (run_id)",
+    ),
 )
 
 
@@ -97,6 +110,16 @@ class Database:
                 connection.rollback()
                 raise
             connection.commit()
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        """For reading only: a write fails, and other readers and a waiting writer are not held up. All
+        queries in the block see the same state."""
+        with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA query_only = ON")
+            connection.execute("BEGIN")
+            yield connection
 
     def compact(self) -> None:
         """Rebuild the file from its live rows. Else the text of deleted and changed rows stays readable

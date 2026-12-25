@@ -16,10 +16,10 @@ from google.genai import types
 from pydantic import BaseModel
 
 from harness.connectors.gmail import Inbox
-from harness.core.audit import AuditPlugin
+from harness.core.audit import AuditPlugin, save_critic_flag
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, LocalLlm
-from harness.schemas import Task, TaskStatus
+from harness.schemas import CriticFlag, CriticFlagKind, Task, TaskStatus
 from harness.storage import AuditRepository
 
 MAX_MODEL_CALLS = 6  # per question to an agent; a small model can repeat a tool call forever
@@ -56,6 +56,11 @@ class Run:
     def end_all(self, status: TaskStatus, error_type: str | None = None) -> None:
         for agent in list(self._open):
             self.end(agent, status, error_type)
+
+    def flag(self, kind: CriticFlagKind, detail: str, email_id: str | None = None) -> None:
+        """Record what the critic found. `detail` must be in our own words, without email text."""
+        flag = CriticFlag(run_id=self.run_id, kind=kind, detail=detail, email_id=email_id)
+        save_critic_flag(self.audit, flag)
 
     def agent(
         self,

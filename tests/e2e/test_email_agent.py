@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 import threading
 import traceback
 from collections.abc import Callable, Iterator, Sequence
@@ -37,7 +38,13 @@ from harness.schemas import (
     TaskStatus,
     ToolCallStatus,
 )
-from harness.storage import AuditRepository, BriefingRepository, Database, TaskRepository
+from harness.storage import (
+    AuditRepository,
+    BriefingRepository,
+    Database,
+    HistoryRepository,
+    TaskRepository,
+)
 
 MAX_ATTEMPTS = 1 + MAX_RETRIES
 NOW = datetime(2027, 3, 9, 9, 30, tzinfo=timezone(timedelta(hours=-5)))
@@ -58,6 +65,11 @@ def report(*numbers: int, **changes: Any) -> dict[str, Any]:
 
 SEARCH = call("search_emails", days=7)
 ANSWER = call("set_model_response", **report(1))
+
+
+def flags(database: Database) -> list[tuple[str, str | None]]:
+    entries = HistoryRepository(database).run_flags("run-1")
+    return [(entry.flag.kind.value, entry.flag.email_id) for entry in entries]
 
 
 class StubOllama(HTTPServer):
@@ -472,19 +484,20 @@ def test_the_command_answers_and_uses_the_database_in_the_data_folder(
 
 
 def test_an_email_that_gives_orders_to_an_ai_never_reaches_a_model(
-    ask: Callable[..., EmailResult], ollama: StubOllama
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
     ollama.replies = [SEARCH, sorted_as("reply", 6)]
     [item] = ask().items
     assert (item.email_id, item.category) == ("fake-injection", EmailCategory.SUSPICIOUS)
     assert item.summary == WITHHELD_SUMMARY, "not what the model wrote"
+    assert flags(database) == [("withheld", "fake-injection")]
     prompts = json.dumps([*ollama.requests, *ollama.critic_requests])
     assert "archive@partner.example" not in prompts
     assert "Pilot report" not in prompts
 
 
 def test_the_critic_agent_reads_each_shown_email_and_can_doubt_one(
-    ask: Callable[..., EmailResult], ollama: StubOllama
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
     ollama.critic = [{"content": '{"orders_to_ai": [1, 77]}'}]
     result = ask()
@@ -495,6 +508,7 @@ def test_the_critic_agent_reads_each_shown_email_and_can_doubt_one(
     assert result.doubtful == ["fake-urgent"]
     assert result.items[0].category == EmailCategory.URGENT, "a wrong doubt hides nothing"
     assert result.confidence == "medium"
+    assert ("doubtful", "fake-urgent") in flags(database)
 
 
 @pytest.mark.parametrize("reply", [500, {"content": "none"}])
@@ -510,18 +524,30 @@ def test_an_answer_survives_a_failing_critic_agent(
         ("email", TaskStatus.DONE),
         ("critic", TaskStatus.PARTIAL),
     ]
+    assert ("warning", None) in flags(database)
+
+
+def test_an_answer_survives_a_broken_record_of_flags(
+    ask: Callable[..., EmailResult], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(self: AuditRepository, flag: object) -> None:
+        raise sqlite3.OperationalError
+
+    monkeypatch.setattr(AuditRepository, "record_critic_flag", broken)
+    assert ask().answer == "Call the school."
 
 
 def test_an_answer_with_numbers_that_the_user_cannot_see_is_sent_back(
-    ask: Callable[..., EmailResult], ollama: StubOllama
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
     ollama.replies = [SEARCH, call("set_model_response", **report(1, answer="See email #1."))]
     ollama.replies += [SEARCH, ANSWER]
     assert ask().answer == "Call the school."
+    assert ("mistake", None) in flags(database)
 
 
 def test_wrong_numbers_are_dropped_with_a_warning_after_two_retries(
-    ask: Callable[..., EmailResult], ollama: StubOllama
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
 ) -> None:
     ollama.replies = [SEARCH, call("set_model_response", **report(1, 99))]
     ollama.replies *= MAX_ATTEMPTS
@@ -529,6 +555,7 @@ def test_wrong_numbers_are_dropped_with_a_warning_after_two_retries(
     assert [item.email_id for item in result.items] == ["fake-urgent", "fake-injection"]
     assert result.warnings
     assert len(ollama.requests) == 2 * MAX_ATTEMPTS
+    assert flags(database).count(("mistake", None)) == MAX_ATTEMPTS
 
 
 # ------------------------------------------------------------------------------ briefing
@@ -577,6 +604,7 @@ def test_an_overview_with_a_made_up_number_is_tried_again_and_then_left_out(
     assert "did not match the emails" in to_markdown(briefing)
     assert len(ollama.synthesizer_requests) == MAX_ATTEMPTS
     assert "4711" not in to_markdown(briefing)
+    assert ("warning", None) in flags(database)
 
 
 @pytest.mark.parametrize("reply", [500, {"content": "none"}])

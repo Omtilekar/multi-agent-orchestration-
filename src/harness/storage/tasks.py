@@ -49,7 +49,7 @@ class TaskRepository:
     def get(self, task_id: str) -> Task | None:
         with self._database.transaction() as connection:
             row = connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        return _to_task(row) if row else None
+        return to_task(row) if row else None
 
     def for_run(self, run_id: str) -> list[Task]:
         """The run's tasks, in the order they were added."""
@@ -57,10 +57,10 @@ class TaskRepository:
             rows = connection.execute(
                 "SELECT * FROM tasks WHERE run_id = ? ORDER BY position", (run_id,)
             ).fetchall()
-        return [_to_task(row) for row in rows]
+        return [to_task(row) for row in rows]
 
 
-def _to_task(row: sqlite3.Row) -> Task:
+def to_task(row: sqlite3.Row) -> Task:
     values = dict(row)
     del values["position"]
     return Task.model_validate(values)

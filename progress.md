@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 008 email sorting, 009 daily briefing, 010 critic loop
+**Last task:** 013 dashboard (M5, done before M2 and M4)
 **Next task:** 012, not chosen yet (M2 planner routing is next on the roadmap)
 
 ## State
@@ -22,11 +22,13 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
   `harness.agents.news` summarizes the one the user picks. Tried on three of the
   eight real sites, not yet with the real model.
+- `uv run harness --dashboard` shows past runs in the browser (`harness.api.dashboard`, ADR 0010). Tried with made-up data
+  on Linux, not yet on Om's PC.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
-- A crash leaves its tasks `running` until they are old enough to be deleted.
+- A crash leaves its tasks `running` until they are old enough to be deleted. The dashboard shows them as `unfinished`.
 - The new sorting and the briefing have only been tried on made-up mail, not on the real inbox.
 - Adverts without an unsubscribe header or Gmail's promotions label pass as mail from a person. Only the model sorts them.
 - A busy day can still have more mail than fits. The briefing says how many were not read.

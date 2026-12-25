@@ -40,7 +40,7 @@ quote an email, to Google, which already has that email. No model call leaves it
 | `harness.memory` | Embedding memory service |
 | `harness.storage` | Repositories over SQLite |
 | `harness.schemas` | Pydantic messages and results |
-| `harness.api` | FastAPI backend (M5+) |
+| `harness.api` | The dashboard; later the backend of the chat and desktop app |
 
 ## Settings
 Settings are environment variables. Each harness entry point must call `harness.env.load_env()` once at startup,
@@ -125,6 +125,16 @@ makes a `NewsSummary` from that one article, as one task. Code calls the tools o
 ([connectors.md](connectors.md)); the agent itself has none, because the article is untrusted. An article that is longer
 than the context is cut, and the summary says so.
 
+## Dashboard
+`harness --dashboard` serves `harness.api.dashboard` to the browser on this PC until Ctrl+C (ADR 0010). `storage.history` reads
+the records, `app.py` picks the page, `pages.py` and `html.py` write it, and `server.py` checks who asks.
+
+- **Runs** are put together from the tasks, calls and critic flags with the same run ID. A task that is still open after an
+  hour without activity shows as `unfinished`: its run probably crashed.
+- **Search** finds a record that holds all the words, in any order. A run is found through any of its records.
+- **Critic flags** hold the kind, the ID of the email and our own words, never email text. Sender and subject come from the
+  saved briefing, so they show only for runs that saved one. Runs from before task 013 have no flags.
+
 ## Database
 One SQLite file, `harness.db` in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
 root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
@@ -135,11 +145,12 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
   `AuditPlugin(audit)`, which must be the first plugin of every ADK runner. Without it, tool calls are not
   recorded. Arguments are kept only for our own tools (`FunctionTool`), so an agent's final answer is
   recorded without its text. If a record cannot be written, the harness logs an error and the run goes on.
+- **Critic flags:** `Run.flag` records what the critic found. A failed write does not stop the run.
 - **Task board:** `TaskBoard` tracks each agent's work in a run: queued, running, then done, partial,
   failed or cancelled. `start()` succeeds for only one caller.
 
 - **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
-  run. It deletes model calls, tool calls, tasks and briefings older than `HARNESS_RETENTION_DAYS` (default 30, at
+  run. It deletes model calls, tool calls, critic flags, tasks and briefings older than `HARNESS_RETENTION_DAYS` (default 30, at
   least 1), including tasks a crash left `running`. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
   A new table that holds personal data must be added there.
@@ -153,3 +164,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0006 Gmail without a client library](decisions/0006-gmail-without-client-library.md)
 - [0007 AI news through a local MCP server](decisions/0007-ai-news-through-local-mcp-server.md)
 - [0008 How the critic treats orders to an AI](decisions/0008-critic-and-orders-to-an-ai.md)
+- [0010 The dashboard is plain HTML from the standard library](decisions/0010-dashboard-without-scripts-or-framework.md)

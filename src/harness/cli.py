@@ -22,6 +22,7 @@ from harness.agents.flow import answer_question, write_briefing
 from harness.agents.markdown import notes, to_markdown
 from harness.agents.news import NewsOutputError, summarize_article
 from harness.agents.run import AgentOutputError, Run
+from harness.api.dashboard import serve
 from harness.connectors.gmail import (
     AccessToken,
     FakeInbox,
@@ -97,14 +98,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write the daily briefing: your email since the last one, at least since yesterday",
     )
     mode.add_argument("--news", action="store_true", help="show AI news headlines and summaries")
+    mode.add_argument(
+        "--dashboard", action="store_true", help="show past runs in the browser, on this PC only"
+    )
     mode.add_argument("--login", action="store_true", help="sign in to Gmail")
     mode.add_argument("--logout", action="store_true", help="forget the Gmail sign-in")
     mode.add_argument(
         "--check", action="store_true", help="test the Gmail connection; shows no email text"
     )
     args = parser.parse_args(argv)
-    if args.fake and (args.login or args.logout or args.check):
-        parser.error("--fake does not go with --login, --logout or --check")
+    if args.fake and (args.login or args.logout or args.check or args.dashboard):
+        parser.error("--fake does not go with --login, --logout, --check or --dashboard")
+    if args.dashboard:
+        if args.question is not None:
+            parser.error("--dashboard takes no question")
+        return _dashboard()
     if args.news:
         if args.question is not None:
             parser.error("--news takes no question")
@@ -340,6 +348,35 @@ def _news(fake_folder: Path | None) -> int:
         return _fail("Stopped.")
     except Exception as error:
         return _fail(f"The news server did not start: {type(error).__name__} (run {run_id})")
+
+
+def _dashboard() -> int:
+    try:
+        load_env()
+        keep_days = retention_days()
+    except ValueError as error:  # these messages never quote a value
+        return _fail(f"Settings problem: {error}")
+    try:
+        database = Database(database_path())
+        delete_old_records(database, keep_days)
+    except (OSError, sqlite3.Error) as error:
+        return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
+    try:
+        serve(database, _open_dashboard)
+    except KeyboardInterrupt:
+        print("Dashboard closed.")
+    except OSError as error:
+        return _fail(f"The dashboard could not start: {type(error).__name__}")
+    return 0
+
+
+def _open_dashboard(url: str) -> None:
+    print(
+        "The dashboard opens in your browser. If it does not, go to:\n"
+        f"{url}\n\nKeep this link to yourself: it shows your data. Press Ctrl+C to close the dashboard.",
+        flush=True,
+    )
+    webbrowser.open(url)
 
 
 def _wait_for[T](portal: BlockingPortal, work: Callable[[], Awaitable[T]]) -> T:
