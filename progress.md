@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 018 Slack (M8)
+**Last task:** 015 dashboard redesign (M5), 017 GitHub update, 018 Slack (M8)
 **Next task:** 016, not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -27,6 +27,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   it shows made-up runs only, for Om's resume and LinkedIn. Tried with made-up data on Linux, not yet on Om's PC.
 - `uv run harness --login slack` connects Slack, read-only (`docs/slack-setup.md`, ADR 0014). `harness.agents.slack` answers questions about it,
   also in a chat. Tried with made-up messages only: not yet on Om's workspace.
+- `uv run harness --github` shows GitHub news without a model, and `--github-daily 07:00` opens it as a page every morning (task 017,
+  ADR 0013, `docs/github-setup.md`). Not yet tried with Om's own token.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
@@ -35,6 +37,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- The planner and the chat cannot answer questions about GitHub yet.
 - In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.
 - The chat runs in the terminal. A chat page in the browser needs FastAPI, which Om has not approved yet.
 - The routing only just meets its target. Questions about work that do not mention email can go to nobody (ADR 0009).

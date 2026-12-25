@@ -51,6 +51,19 @@ class TaskRepository:
             row = connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return to_task(row) if row else None
 
+    def last_finished(self, agent: str, goal: str) -> Task | None:
+        """The newest task with this agent and goal that ended with a result and no error."""
+        with self._database.transaction() as connection:
+            row = connection.execute(
+                """
+                SELECT * FROM tasks WHERE agent = ? AND goal = ? AND status IN (?, ?)
+                    AND error_type IS NULL
+                ORDER BY position DESC LIMIT 1
+                """,
+                (agent, goal, TaskStatus.DONE.value, TaskStatus.PARTIAL.value),
+            ).fetchone()
+        return to_task(row) if row else None
+
     def for_run(self, run_id: str) -> list[Task]:
         """The run's tasks, in the order they were added."""
         with self._database.transaction() as connection:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -47,10 +49,8 @@ class WindowsSignInStore:
         self._entry = entry
 
     def load(self) -> SignIn | None:
-        try:
+        with _as_inbox_error():
             blob = read_entry(self._entry)
-        except CredentialManagerError as error:
-            raise CredentialStoreError(str(error)) from None
         if blob is None:
             return None
         try:
@@ -59,13 +59,17 @@ class WindowsSignInStore:
             return None
 
     def save(self, sign_in: SignIn) -> None:
-        try:
+        with _as_inbox_error():
             write_entry(self._entry, sign_in.model_dump_json().encode(), user="gmail")
-        except CredentialManagerError as error:
-            raise CredentialStoreError(str(error)) from None
 
     def delete(self) -> None:
-        try:
+        with _as_inbox_error():
             delete_entry(self._entry)
-        except CredentialManagerError as error:
-            raise CredentialStoreError(str(error)) from None
+
+
+@contextmanager
+def _as_inbox_error() -> Iterator[None]:
+    try:
+        yield
+    except CredentialManagerError as error:
+        raise CredentialStoreError(str(error)) from None

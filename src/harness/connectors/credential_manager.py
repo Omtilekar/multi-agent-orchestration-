@@ -1,4 +1,4 @@
-"""Windows Credential Manager: keeps small secrets, encrypted for the Windows user."""
+"""Windows Credential Manager, which keeps secrets encrypted for the Windows user."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import sys
 
 
 class CredentialManagerError(Exception):
-    pass
+    """The message holds an error number and never a secret."""
 
 
 if sys.platform == "win32":

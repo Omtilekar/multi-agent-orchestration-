@@ -18,4 +18,4 @@ Each milestone ends in something runnable, on fake data first. Full plan:
 - [ ] **M7. Packaging:** Tauri desktop app, Ollama check on start, scheduled morning briefing.
 - [ ] **M8. Slack:** read-only Slack agent (task 018, done early at Om's request). Open: first run on the real workspace, Slack in the briefing.
 
-**V2:** Calendar, GitHub.
+**V2:** Calendar, GitHub (the daily update came early, task 017; questions about GitHub are open).

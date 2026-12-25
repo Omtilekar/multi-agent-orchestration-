@@ -46,13 +46,24 @@ Setup for the user: [slack-setup.md](slack-setup.md). Why it is built this way: 
 - If a page cannot be read, the text is the description from the feed. A summary of a short text says that it may miss
   most of the article.
 
+## GitHub
+Setup for the user: [github-setup.md](github-setup.md). Why no agent takes part: ADR 0013.
+
+- `api.py` is the only module that talks to GitHub: GET requests to `api.github.com`, without redirects.
+- `auth.py` keeps the token in Windows Credential Manager. It accepts only fine-grained tokens, because the older kind
+  cannot be limited to reading. It cannot see which permissions a token has.
+- `real.py` reads one update: review requests, assigned threads, what changed in the user's own repositories and in threads
+  that the user takes part in, and failed GitHub Actions of the 20 last used repositories. A part that fails is named in the update.
+- GitHub's notification list is not used, because it works only with the older kind of token. So releases, and commits
+  without a pull request, do not show.
+
 | Connector | Status | Tools | Scope |
 | --- | --- | --- | --- |
 | Gmail | real mail (M1), and a made-up inbox for tests and `--fake` | `search_emails` | `gmail.readonly` |
 | AI news | public websites, and made-up news for tests and `--fake` | `list_headlines`, `read_article` | none |
 | Slack | real workspace, and a made-up one for tests and `--fake` | `search_slack` | nine user scopes that read |
 | Calendar | V2 | | read |
-| GitHub | V2 | | read |
+| GitHub | real account, and made-up news for tests and `--fake` | none for agents; code calls `read_updates` | fine-grained token: Actions, Issues, Pull requests, all read-only |
 
 MCP: the news connector is an MCP server already. From M6, the others are also served as local MCP servers and consumed with
 `McpToolset(tool_filter=[...])`.
