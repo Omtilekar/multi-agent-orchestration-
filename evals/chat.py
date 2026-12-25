@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from harness.agents.chat import answer_from_chats
 from harness.agents.planner import make_plan
 from harness.agents.run import Run
 from harness.connectors.gmail import FakeInbox
@@ -47,7 +48,12 @@ async def routing(run: Run, name: str) -> float:
     cases = json.loads((FOLDER / name).read_text(encoding="utf-8"))
     right = 0
     for case in cases:
-        context = ChatContext(recent=[turn(question) for question in case["earlier"]])
+        context = ChatContext(
+            recent=[
+                turn(question).model_copy(update={"email": None, case["answered_by"]: "An answer."})
+                for question in case["earlier"]
+            ]
+        )
         plan = await make_plan(run, case["question"], context)
         # A part for the chat agent next to another agent does no harm.
         chosen = plan.agents if len(plan.agents) == 1 else plan.agents - {"chat"}
@@ -56,6 +62,22 @@ async def routing(run: Run, name: str) -> float:
         names = ", ".join(sorted(plan.agents))
         print(f"{'ok   ' if ok else 'WRONG'} {case['earlier']} {case['question']}  ->  {names}")
     print(f"\nRouting in a chat: {right} of {len(cases)} right, target {TARGET:.0%}\n")
+    return right / len(cases)
+
+
+async def handover(run: Run) -> float:
+    """Does the chat agent pass on a question about the user's own affairs, and only that?"""
+    cases = json.loads((FOLDER / "chat_handover.json").read_text(encoding="utf-8"))
+    right = 0
+    for case in cases:
+        context = ChatContext(recalled=[turn(*earlier) for earlier in case["earlier"]])
+        reply = await answer_from_chats(run, case["question"], context)
+        ok = reply.look_in_email == case["email"]
+        right += ok
+        print(
+            f"{'ok   ' if ok else 'WRONG'} {case['question']}  ->  {reply.look_in_email}: {reply.answer}"
+        )
+    print(f"\nPassed on to the email agent: {right} of {len(cases)} right, target {TARGET:.0%}\n")
     return right / len(cases)
 
 
@@ -89,7 +111,7 @@ async def recall(run: Run, database: Database) -> float:
 
 
 async def score(run: Run, database: Database, name: str) -> bool:
-    routed = await routing(run, name)
+    routed = min(await routing(run, name), await handover(run))
     try:
         return min(routed, await recall(run, database)) >= TARGET
     except ModelCallError as error:

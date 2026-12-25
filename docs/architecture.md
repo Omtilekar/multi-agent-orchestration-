@@ -134,6 +134,8 @@ may refer to, the planner and the agents run as for a single question, and the a
 - **Context:** the last turns of this chat, and older ones that resemble the question. `harness.agents.chat` decides
   what each agent gets of them. The news agent never gets more than its own earlier answer.
 - **Chat agent:** in a chat, it gets the parts that the planner sorts as "other". It has no tools, and code adds that nothing was looked up.
+  If the answer may be in the user's email, the email agent gets the question instead.
+- **Follow-ups** that the planner cannot place go to the agents that answered before.
 - **Vectors:** `harness.llm.LocalEmbedder` calls Ollama's `/api/embed` with `HARNESS_EMBED_MODEL`, under the GPU lock and with a
   `ModelCallRecord`. The vector of a turn is made together with that of the next question.
 - **Made-up chats** (`--fake`) are saved too, but never mixed with real ones.

@@ -1,5 +1,4 @@
-"""The planner: decides which agents work on a question. It sees only the user's own questions, never an
-email or an answer."""
+"""The planner: decides which agents work on a question. It sees only the question, never an email."""
 
 from __future__ import annotations
 
@@ -15,7 +14,6 @@ from harness.schemas import (
     MAX_GOAL_CHARS,
     ChatContext,
     Plan,
-    PlanPart,
     PlanReport,
     PlanStep,
     Specialist,
@@ -27,12 +25,17 @@ AGENT_NAME = "planner"
 MAX_ATTEMPTS = 2
 MAX_OUTPUT_TOKENS = 768  # the longest question fits in twice
 MAX_NOT_COVERED_CHARS = 200
-MAX_EARLIER = 2
-MAX_EARLIER_CHARS = 300  # the model repeats them in its answer
 
 # "What did Nvidia email me, and what did they announce?": the second part has lost the name.
 _POINTS_BACK = re.compile(
     r"\b(?:he|him|his|she|her|they|them|their|it|its|this|that|these|those)\b", re.IGNORECASE
+)
+# About the chat itself, so another agent has nothing to look up.
+_CONVERSATION = re.compile(
+    r"\b(?:thanks|thank you|remember|shorter|simply|simpler|did i (?:ask|say|tell)|"
+    r"you (?:say|said|tell|told|mean|meant)|put (?:that|this|it)|in (?:one|a) (?:short )?sentence)\b"
+    r"|^(?:say|repeat|hello|hi|great|ok|okay)\b",
+    re.IGNORECASE,
 )
 _AGENTS = {Topic.INBOX: Specialist.EMAIL, Topic.AI_NEWS: Specialist.NEWS}
 
@@ -67,11 +70,14 @@ inbox, "What time is it in Tokyo?" is other
 
 
 async def make_plan(run: Run, question: str, context: ChatContext | None = None) -> Plan:
-    """With a `context`, the question is part of a chat, and the chat agent gets what is left over."""
+    """With a `context`, the question is part of a chat. The model gets the question alone also then: told
+    about earlier ones, Bonsai sorted follow-ups worse."""
     run.begin(AGENT_NAME, question)
     try:
         with run_context(run.run_id):
-            plan = await _ask(run, question, context)
+            plan = await _ask(run, question)
+            if context is not None and not plan.fallback:
+                plan = _for_chat(plan, question, context)
     except asyncio.CancelledError:
         run.end_all(TaskStatus.CANCELLED)
         raise
@@ -82,68 +88,59 @@ async def make_plan(run: Run, question: str, context: ChatContext | None = None)
     return plan
 
 
-async def _ask(run: Run, question: str, context: ChatContext | None) -> Plan:
+def _for_chat(plan: Plan, question: str, context: ChatContext) -> Plan:
+    """Who gets what the model could not place. A follow-up such as "And Raj?" goes to the agents that
+    answered before, and anything else to the chat agent."""
+    if plan.steps:
+        if not plan.not_covered:
+            return plan
+        rest = PlanStep(agent=Specialist.CHAT, question=plan.not_covered)
+        return Plan(steps=[*plan.steps, rest])
+    agents = []
+    if context.recent and refers_back(question) and not _CONVERSATION.search(question):
+        last = context.recent[-1]
+        agents += [Specialist.EMAIL] if last.email else []
+        agents += [Specialist.NEWS] if last.news else []
+    return Plan(
+        steps=[PlanStep(agent=agent, question=question) for agent in agents or [Specialist.CHAT]]
+    )
+
+
+async def _ask(run: Run, question: str) -> Plan:
     agent = run.agent(AGENT_NAME, _INSTRUCTION, PlanReport, MAX_OUTPUT_TOKENS)
-    earlier = ""
-    if context and refers_back(question):
-        earlier = " ".join(
-            turn.question[:MAX_EARLIER_CHARS] for turn in context.recent[-MAX_EARLIER:]
-        )
-    # As one text: told about a chat, Bonsai sorted nearly every follow-up as "other".
-    prompt = f"{earlier} {question}" if earlier else question
-    message = prompt
+    message = question
     for _ in range(MAX_ATTEMPTS):
         try:
-            report = PlanReport.model_validate_json(await run.ask(agent, message))
-            parts = _new_parts(report.parts, question, earlier) if earlier else report.parts
-            return _checked(parts, question, in_chat=context is not None, follows=bool(earlier))
+            return _checked(PlanReport.model_validate_json(await run.ask(agent, message)), question)
         except ValidationError:
-            message = f"{prompt}\n\n(Your last plan was not valid. Keep to the given fields.)"
+            message = f"{question}\n\n(Your last plan was not valid. Keep to the given fields.)"
     return Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)], fallback=True)
 
 
-def _new_parts(parts: list[PlanPart], question: str, earlier: str) -> list[PlanPart]:
-    """The parts of the new question, without those of the earlier ones. The last part always is one."""
-    new, old = _words(question), _words(earlier)
-    return [
-        part
-        for part in parts
-        if part is parts[-1] or len(_words(part.question) & new) > len(_words(part.question) & old)
-    ]
-
-
-def _checked(new: list[PlanPart], question: str, *, in_chat: bool, follows: bool) -> Plan:
+def _checked(report: PlanReport, question: str) -> Plan:
     """One step per agent. If all parts have the same topic, the agent gets the user's own words, because
     a small model can lose a detail when it repeats them."""
     parts: dict[Topic, list[str]] = {}
-    for part in new:
+    for part in report.parts:
         parts.setdefault(part.topic, []).append(part.question)
-    agents = _AGENTS | {Topic.OTHER: Specialist.CHAT} if in_chat else _AGENTS
-    not_covered = "" if in_chat else " ".join(parts.get(Topic.OTHER, []))
+    not_covered = " ".join(parts.get(Topic.OTHER, []))
     if len(parts) == 1:
         parts = {topic: [question] for topic in parts}
     else:
         parts = {
-            topic: [_with_context(part, question, follows=follows) for part in texts]
+            topic: [_with_context(part, question) for part in texts]
             for topic, texts in parts.items()
         }
     return Plan(
         steps=[
-            PlanStep(agent=agents[topic], question=" ".join(questions)[:MAX_GOAL_CHARS])
+            PlanStep(agent=_AGENTS[topic], question=" ".join(questions)[:MAX_GOAL_CHARS])
             for topic, questions in parts.items()
-            if topic in agents
+            if topic in _AGENTS
         ],
         not_covered=not_covered[:MAX_NOT_COVERED_CHARS] or None,
     )
 
 
-def _with_context(part: str, question: str, *, follows: bool) -> str:
-    """The question is the user's own text, so an agent may see all of it. But if the
-    model saw earlier questions, a part must not carry over words from them: another agent answered those."""
-    if follows and not _words(part) <= _words(question):
-        return question
+def _with_context(part: str, question: str) -> str:
+    """The question is the user's own text, so an agent may see all of it."""
     return f'{part} (Asked as part of: "{question}")' if _POINTS_BACK.search(part) else part
-
-
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.casefold()))

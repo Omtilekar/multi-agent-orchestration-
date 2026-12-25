@@ -578,7 +578,12 @@ def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
     """One part per agent, in the order of the plan. No model sees the parts together."""
     parts = []
     for step in plan.steps:
-        if step.agent is Specialist.EMAIL and answer.email:
+        # The chat agent may have passed its part on to the email agent.
+        asked_email = step.agent is Specialist.EMAIL or (
+            step.agent is Specialist.CHAT and not answer.chat
+        )
+        name = _NAMES[Specialist.EMAIL if asked_email and answer.email else step.agent]
+        if asked_email and answer.email and step.agent not in answer.failures:
             text = f"{render(answer.email, now)}\n\nConfidence: {answer.email.confidence}."
         elif step.agent is Specialist.NEWS and answer.news:
             text = render_news(answer.news, now)
@@ -587,7 +592,7 @@ def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
         else:
             text = f"No answer. {_explain(answer.failures[step.agent])}"
         if len(plan.steps) > 1:
-            text = f"== {_NAMES[step.agent]} ==\n\n{text}"
+            text = f"== {name} ==\n\n{text}"
         parts.append(text)
     if plan.not_covered:
         parts.append(f"Not answered, because no agent can look it up: {_line(plan.not_covered)}")

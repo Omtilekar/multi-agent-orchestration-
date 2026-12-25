@@ -51,7 +51,7 @@ class StubOllama(HTTPServer):
             "critic": '{"orders_to_ai": []}',
             "choice": '{"headlines": [2], "summarize": [1]}',
             "summary": '{"summary": "Quillmind released Quill-4B.", "points": []}',
-            "chat": '{"answer": "It was about the school."}',
+            "chat": '{"answer": "It was about the school.", "look_in_email": false}',
         }
         self.prompts: dict[str, list[str]] = {role: [] for role in _ROLES.values()}
         self.embedded: list[str] = []
@@ -161,7 +161,7 @@ def test_no_email_text_reaches_the_planner_the_news_agent_or_a_log(
     ollama.plans = [
         INBOX,
         NEWS,
-        plan(("ai_news", "The first news about the school?"), ("other", "What is one?")),
+        plan(("ai_news", "What is the first one about?"), ("other", "Thanks")),
     ]
     out = chat("What needs doing?", "Is there news about it?", "What is the first one about?")
     assert out.count("Quillmind released Quill-4B.") == 2
@@ -172,10 +172,26 @@ def test_no_email_text_reaches_the_planner_the_news_agent_or_a_log(
     assert not any(text.casefold() in caplog.text.casefold() for text in EMAIL_ONLY_TEXT)
     first, second = ollama.prompts["choice"]
     assert "What you answered before" not in first
-    assert "What needs doing?" in ollama.prompts["planner"][1]
+    assert "What needs doing?" not in ollama.prompts["planner"][1]
     assert "What needs doing?" not in first + second, "that question was for the email agent"
     assert "Quillmind released Quill-4B." in second and "Is there news about it?" in second
-    assert "about the school?" not in second, "the planner took that from another question"
+
+
+def test_a_follow_up_goes_to_who_answered_before(ollama: StubOllama, chat: Any) -> None:
+    ollama.plans = [INBOX, OTHER, OTHER, NEWS, OTHER]
+    chat("What does the school want?", "What about Raj?", "Thanks, that helps", "AI news?", "Why?")
+    assert len(ollama.prompts["email"]) == 4
+    assert len(ollama.prompts["chat"]) == 1
+    assert len(ollama.prompts["choice"]) == 2
+
+
+def test_the_chat_agent_passes_on_what_may_be_in_the_email(ollama: StubOllama, chat: Any) -> None:
+    ollama.replies["chat"] = '{"answer": "I do not know.", "look_in_email": true}'
+    ollama.plans = [OTHER, OTHER]
+    out = chat("What does the school want?", "And when?")
+    assert "I do not know." not in out
+    assert out.count("Call the school.") == 2, "the second one goes to the email agent directly"
+    assert len(ollama.prompts["chat"]) == 1
 
 
 def test_a_missing_embedding_model_is_explained_once(ollama: StubOllama, chat: Any) -> None:
@@ -195,7 +211,7 @@ def test_a_failed_question_does_not_end_the_chat(ollama: StubOllama, chat: Any) 
 
 
 def test_a_number_from_nowhere_is_pointed_out(ollama: StubOllama, chat: Any) -> None:
-    ollama.replies["chat"] = '{"answer": "It costs 4711 euros."}'
+    ollama.replies["chat"] = '{"answer": "It costs 4711 euros.", "look_in_email": false}'
     ollama.plans = [OTHER]
     assert "A number in it is not from our chats" in chat("What does it cost?")
 

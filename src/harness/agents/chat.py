@@ -1,7 +1,7 @@
 """The chat agent, and what each agent is told about earlier chats.
 
 Earlier answers can quote emails. So the email agent and the chat agent may see them, but the news agent
-gets only its own earlier answers, and the planner only the user's own questions.
+gets only its own earlier answers, and the planner none.
 """
 
 from __future__ import annotations
@@ -48,8 +48,12 @@ ones. Today is {today}.
 
 - You cannot look anything up. Other agents search the user's email and this week's AI news when the user asks
   about those. You also cannot send, change, plan or remind.
-- If the user asks about earlier chats, use only what they say. If they do not say it, tell the user that you
-  do not know, and that they can ask you to search their email or the AI news for it. Never guess.
+- Use only what the earlier chats say about the user, their people and their affairs. If they do not say it, tell
+  the user that you do not know. Never guess.
+- Set look_in_email to true if the user asks about a person, company, appointment, bill, order, task or document
+  in their own life, and the earlier chats do not hold the answer: "What does Peter want?", "Is the report
+  ready?". Otherwise false: for general knowledge, the weather, writing a text, small talk, something to
+  remember, and questions about what was said in earlier chats.
 - Each earlier chat has its own date. Words such as "today" or "tomorrow" in it are meant from that day.
 - If the user tells you something, confirm in one sentence that you will remember it. Chats are kept for some
   weeks.
@@ -95,11 +99,15 @@ async def answer_from_chats(run: Run, question: str, context: ChatContext) -> Ch
     message = prompt
     for _ in range(1 + MAX_RETRIES):
         try:
-            answer = ChatReport.model_validate_json(await run.ask(agent, message)).answer
+            report = ChatReport.model_validate_json(await run.ask(agent, message))
         except ValidationError:
             message = f"{prompt}\n\n(Your last answer was not valid. Keep it shorter.)"
             continue
-        return ChatAnswer(answer=answer, new_number=made_up_number(answer, [prompt, today]))
+        return ChatAnswer(
+            answer=report.answer,
+            look_in_email=report.look_in_email,
+            new_number=made_up_number(report.answer, [prompt, today]),
+        )
     raise ChatOutputError("the model gave no usable answer")
 
 

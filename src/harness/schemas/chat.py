@@ -47,9 +47,12 @@ class ChatReport(_ChatModel):
     answer: str = Field(
         min_length=1, description="The answer to the user, in one to four sentences.", repr=False
     )
+    look_in_email: bool
+    """The answer may be in the user's email. The prompt explains when."""
 
 
 class ChatAnswer(_ChatModel):
     answer: str = Field(repr=False)
+    look_in_email: bool = False
     new_number: bool
     """The answer has a number that neither the user nor an earlier answer gave."""

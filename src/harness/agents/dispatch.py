@@ -49,7 +49,14 @@ async def carry_out(
             if step.agent is Specialist.EMAIL:
                 answer.email = await answer_question(run, step.question, for_email(run, context))
             elif step.agent is Specialist.CHAT:
-                answer.chat = await _ask_chat(run, step.question, context)
+                chat = await _ask_chat(run, step.question, context)
+                if chat.look_in_email and Specialist.EMAIL not in plan.agents:
+                    # The planner misses questions such as "What does Sofia want?".
+                    answer.email = await answer_question(
+                        run, step.question, for_email(run, context)
+                    )
+                else:
+                    answer.chat = chat
             else:
                 answer.news = await _ask_news(
                     run, step.question, fake_news, for_news(context, step.question)

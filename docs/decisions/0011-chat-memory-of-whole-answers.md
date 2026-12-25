@@ -19,13 +19,15 @@ for the chat, and `nomic-embed-text` with `sqlite-vec` for the memory.
 
   | Agent | Sees of earlier chats |
   | --- | --- |
-  | Planner | The user's own last two questions, if the new one points back |
+  | Planner | Nothing. Code sees which agents answered last |
   | Email agent, chat agent | Questions and answers, in a block marked as untrusted |
   | News agent | Only its own last answer and the part of the question it got then |
 
-- The planner's prompt is the same as for single questions. A follow-up is put behind the earlier questions as one text, and code
-  takes the parts that belong to the new one. In a first version the prompt explained what a chat is. Then Bonsai sorted 6 of 10
-  follow-ups, and even "What does Sofia want?", as "other".
+- The planner's prompt is the same as for single questions. If it cannot place a question that points
+  back, code gives it to the agents that answered before, unless it is about the chat itself ("thanks", "say that shorter"). Two other
+  ways got only 16 of 20 or fewer follow-ups right with Bonsai: explaining the chat in the prompt, and joining the questions to one text.
+- The chat agent can pass a question on to the email agent. The planner sorts "What does Sofia want?" as "other", because it does not
+  mention email.
 - A fourth agent, `chat`, takes what no other agent can answer. It has no tools. Its answers always say that nothing was looked up.
 - An answer about email is not kept if the critic doubted an email in it or did not finish its check. No answer is kept if it holds a known order to an AI. Else one email could steer later chats.
 - Similar turns are found by comparing all vectors in Python. A month of chats is some thousand turns at most, so `sqlite-vec`, a new
