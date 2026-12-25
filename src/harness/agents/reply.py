@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from harness.agents.critic import DOUBTFUL_NOTE, MAX_RETRIES, find_orders, made_up_number
 from harness.agents.email import BYTES_PER_TOKEN
+from harness.agents.lessons import NO_HABITS, ReplyHabits, address
 from harness.agents.run import AgentOutputError, Run
 from harness.agents.synthesizer import first_sentence
 from harness.connectors.gmail.tools import MAX_DAYS, describe_time, short_header, visible
@@ -95,7 +96,7 @@ Rules for each sentence:
 - A question in the rough idea becomes a question to the sender. "ask for x" and "ask if x" too.
 - A number alone after a day, such as "monday 9", is the time of day.
 - {tone} Write in its language, unless the user asks for another one. Then greeting and
-  closing are in that language too.
+  closing are in that language too.{style}
 
 Example. Lea writes: "Can you bring the projector on Monday? Anna is repairing it. And how many people will come?"
 The rough idea is "only if she fixes it first, ask which room, keep it formal":
@@ -174,7 +175,10 @@ def is_withheld(email: Email) -> bool:
 class ReplyWriter:
     """Drafts for one email. Remembers the last one, so that the user can ask for changes."""
 
-    def __init__(self, run: Run, email: Email, tone: Tone = Tone.AS_EMAIL) -> None:
+    def __init__(
+        self, run: Run, email: Email, tone: Tone = Tone.AS_EMAIL, habits: ReplyHabits = NO_HABITS
+    ) -> None:
+        """`habits` are how the user changed earlier drafts."""
         if is_withheld(email):
             raise ValueError("no model may read this email")
         max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
@@ -182,6 +186,7 @@ class ReplyWriter:
             raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the reply agent")
         self._run = run
         self._email = email
+        self._habits = habits
         self._view = whole_view(email, run, max_bytes)
         self._doubts: list[str] | None = None
         self._outline: OutlineReport | None = None
@@ -190,7 +195,7 @@ class ReplyWriter:
         today = f"{run.now:%A %Y-%m-%d}"
         self._agent = run.agent(
             AGENT_NAME,
-            _INSTRUCTION.format(today=today, tone=_TONES[tone]),
+            _INSTRUCTION.format(today=today, tone=_TONES[tone], style=habits.style(tone)),
             ReplyReport,
             MAX_OUTPUT_TOKENS,
         )
@@ -298,20 +303,27 @@ class ReplyWriter:
     async def _ask(self, wish: str, problem: str) -> tuple[str, list[str], bool]:
         """The text of the reply, the words of the rough idea that it leaves out, and whether it mixes up
         who "he" or "she" is."""
-        run, email = self._run, f"Received: {self._view.received}\n{self._view.text}\n\n"
+        run, email = self._run, self._email
+        shown = f"Received: {self._view.received}\n{self._view.text}\n\n"
         if self._outline is None:
-            prompt = f"{email}Prepare the reply.{problem}"
-            self._outline = OutlineReport.model_validate_json(await run.ask(self._outliner, prompt))
+            prompt = f"{shown}Prepare the reply.{problem}"
+            outline = OutlineReport.model_validate_json(await run.ask(self._outliner, prompt))
+            greeting = _named(" ".join(outline.greeting.split()), email)
+            habits = {
+                "greeting": self._habits.greeting(greeting, address(email)),
+                "closing": self._habits.closing(outline.closing),
+            }
+            self._outline = outline.model_copy(update=habits)
         outline = self._outline
         if self._last:
-            prompt = f"{email}{self._change(wish)}{problem}"
+            prompt = f"{shown}{self._change(wish)}{problem}"
             changed = ChangeReport.model_validate_json(await run.ask(self._changer, prompt))
             return _tidy(changed.text), [], False
         if not wish:
             gaps = "\n".join(f"[{question}]" for question in _short(outline.questions))
             thanks = first_sentence(outline.thanks)
             return self._join(outline.greeting, f"{thanks}\n\n{gaps}", outline.closing), [], False
-        prompt = f"{email}The user's rough idea: {wish}{problem}"
+        prompt = f"{shown}The user's rough idea: {wish}{problem}"
         report = ReplyReport.model_validate_json(await run.ask(self._agent, prompt))
         how = report.how if report.how and _is_in(report.how, wish) else ""
         kept = [

@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- The home page learns from you: mark a mail as important or not, rate its summary, or change a reply draft before you copy it. The next mails are sorted, summed
+  up and answered with that in mind. All of it stays on the PC, and Profile can switch it off or forget it (task 026).
 - Outside AI on the Profile page: connect Claude, OpenAI, Gemini, Mistral, Grok, DeepSeek or OpenRouter with an API key to sum up AI news. Only public articles
   are sent, never mail, messages or anything else private. Guide: docs/outside-ai.md (task 025).
 - The home page has a simple and a technical mode. The technical one adds an Agents tab (what each agent does, runs, tasks, audit log, critic flags) and

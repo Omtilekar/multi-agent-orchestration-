@@ -600,9 +600,11 @@ def test_titles_and_addresses_hold_nothing_of_the_users(page: Page) -> None:
     assert "<script" not in text
 
 
-def test_nothing_of_a_mail_or_draft_is_stored_or_logged(
-    page: Page, tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("learn", [True, False])
+def test_only_a_copied_draft_is_stored_and_nothing_is_logged(
+    page: Page, tmp_path: Path, caplog: pytest.LogCaptureFixture, learn: bool
 ) -> None:
+    page.desk.change_settings(page.desk.settings.model_copy(update={"learn": learn}))
     with caplog.at_level("DEBUG"):
         address = page.mail("Re: Vendor contract").split("?")[0]
         page.settled(address)
@@ -610,10 +612,13 @@ def test_nothing_of_a_mail_or_draft_is_stored_or_logged(
         page.post(f"{address}/copy", text=DRAFT)
         page.settled("/slack")
     with Database(tmp_path / "demo.db").read() as connection:
-        stored = "\n".join(connection.iterdump())
+        lines = list(connection.iterdump())
+    feedback = "\n".join(line for line in lines if line.startswith('INSERT INTO "feedback"'))
+    others = "\n".join(line for line in lines if not line.startswith('INSERT INTO "feedback"'))
     ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("harness"))
     for text in ("Vendor contract", "legal closes", SUMMARY, IDEA, BODY, "noodle place"):
-        assert text not in stored and text not in ours
+        assert text not in others and text not in ours
+        assert (text in feedback) == (learn and text in ("Vendor contract", BODY)), text
 
 
 def test_the_command_opens_the_page_and_stops_on_ctrl_c(
@@ -1173,3 +1178,98 @@ def test_the_ai_on_this_pc_steps_in_for_an_outside_one(open_page: Open) -> None:
     page.post("/profile/outside-ai", provider="grok", key="xai-secret-1")
     text = open_first_article(page)
     assert "Quillmind published an open model." in text and "the account has no credit" in text
+
+
+def _forms(text: str) -> str:
+    """Without the question of the reply and the like: only what can be clicked."""
+    return " ".join(re.findall(r"<button[^>]*>([^<]*)</button>", text))
+
+
+def test_a_mark_moves_a_mail_and_teaches_the_email_agent(page: Page, ollama: StubOllama) -> None:
+    contract = page.mail("Re: Vendor contract").split("?")[0]
+    apply = page.mail("It's time to re-apply").split("?")[0]
+    assert "corrected how" not in "".join(ollama.asked("You are the email agent"))
+    assert "Not important" in _forms(page.settled(contract))
+    text = page.post(f"{contract}/mark", important="no")
+    assert "Mark as important" in _forms(text)
+    assert "Not important" in _forms(page.post(f"{apply}/mark", important="yes"))
+    text = page.settled("/")
+    assert "3 important" in text and "You marked it" in text
+
+    page.post("/refresh")
+    page.desk.sorting.value = None
+    page.desk._sorted = None
+    page.desk.refresh()
+    page.settled("/")
+    [*_, prompt] = ollama.asked("You are the email agent")
+    assert 'NOT IMPORTANT: "Re: Vendor contract' in prompt
+    assert "3 important" in page.settled("/"), "the word of the user beats that of the model"
+
+
+def test_a_marked_mail_makes_no_pop_up(page: Page) -> None:
+    shown: list[str] = []
+    page.settled("/")
+    notices = Notices(page.desk, lambda title, text, url: shown.append(text))
+    noon = datetime.now().astimezone().replace(hour=12)
+    notices.check(noon)
+    page.post(f"{page.mail("It's time to re-apply").split('?')[0]}/mark", important="yes")
+    notices.check(noon)
+    assert shown == []
+
+
+def test_a_rated_summary_is_written_again(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    text = page.settled(address)
+    for name in ("Good", "Too long", "Too short", "Wrong"):
+        assert name in _forms(text)
+    page.post(f"{address}/rate", verdict="good")
+    page.post(f"{address}/rate", verdict="nonsense")
+    assert len(ollama.asked("You sum up")) == 1
+    page.post(f"{address}/rate", verdict="too_long")
+    page.post(f"{address}/rate", verdict="wrong")
+    first, second, third = ollama.asked("You sum up")
+    assert "two or three short" in first and "one or two short" in second
+    assert "one or two short" in third and "is wrong" in third and SUMMARY in third
+    assert SUMMARY not in second
+    other = page.mail("Please call us today")
+    page.settled(other)
+    assert "one or two short" in ollama.asked("You sum up")[-1], "it counts for the next mail too"
+
+
+def test_copied_replies_teach_how_the_user_writes(page: Page) -> None:
+    mine = DRAFT.replace("Best,", "Cheers,")
+    for subject in ("Re: Vendor contract", "Invitation: Pilot review"):
+        address = page.mail(subject).split("?")[0]
+        page.settled(address)
+        page.post(f"{address}/reply", wish=IDEA)
+        page.post(f"{address}/copy", text=mine)
+    address = page.mail("Please call us today").split("?")[0]
+    page.settled(address)
+    assert "Cheers,\nOm" in page.post(f"{address}/reply", wish=IDEA)
+    assert "How you write, from 2 replies" in page.get("/profile")
+
+
+def test_learning_can_be_switched_off_and_forgotten(page: Page, open_page: Open) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/mark", important="no")
+    page.post(f"{address}/rate", verdict="too_long")
+    assert len(open_page().desk.feedback) == 2, "it is still there at the next start"
+    page.post("/profile", **SETTINGS)
+    assert not page.desk.settings.learn and page.desk.marks == {}
+    text = page.settled(address)
+    assert "Too long" not in _forms(text) and "Not important" not in _forms(text)
+    page.post(f"{address}/rate", verdict="too_long")
+    page.post("/profile", **SETTINGS, learn="on")
+    assert len(page.desk.feedback) == 2
+    assert "Shorter summaries" in page.get("/profile")
+    assert "has forgotten" in page.post("/profile/forget")
+    assert page.desk.feedback == [] and open_page().desk.feedback == []
+
+
+def test_disconnecting_gmail_forgets_what_was_learned(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.post(f"{address}/mark", important="no")
+    assert page.desk.feedback
+    page.post("/profile/gmail/disconnect")
+    assert page.desk.feedback == []

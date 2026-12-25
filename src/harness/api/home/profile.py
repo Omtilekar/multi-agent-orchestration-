@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
+from harness.agents.lessons import describe
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.home.accounts import Account
 from harness.api.home.outside import outside_card
@@ -48,6 +49,7 @@ def read_settings(form: Mapping[str, str], old: HomeSettings) -> HomeSettings | 
             theme=Theme(form.get("theme", "")),
             tone=Tone(form.get("tone", "")),
             important_people=tuple(dict.fromkeys(line for line in lines if line)),
+            learn="learn" in form,
             notify_mail="notify_mail" in form,
             notify_slack="notify_slack" in form,
             quiet_from=int(form.get("quiet_from", "")),
@@ -108,6 +110,7 @@ def profile_page(
                 _app_card(startup, can_close, model) if startup or can_close or model else None,
                 _notice_card() if can_notify else None,
                 outside_card(frame.desk.outside) if frame.desk.outside else None,
+                _learned_card(frame),
                 _data_card(),
                 class_="column",
             ),
@@ -136,21 +139,51 @@ def _notice_card() -> Markup:
     )
 
 
+def _learned_card(frame: Frame) -> Markup:
+    desk = frame.desk
+    learned = describe(desk.feedback)
+    if not desk.settings.learn:
+        text = "Learning is switched off. Your earlier corrections are kept, but not used."
+    elif learned:
+        text = "From your corrections, and only on this PC:"
+    else:
+        text = (
+            "Nothing yet. Say in an open mail whether it is important and how good its summary is, and correct reply"
+            " drafts before you copy them. The AI then does better the next time."
+        )
+    forget = element(
+        "form",
+        element("button", "Forget all of it", type="submit"),
+        method="post",
+        action="/profile/forget",
+    )
+    return element(
+        "section",
+        element("h2", "What the AI has learned"),
+        element("p", text),
+        element("ul", *(element("li", line) for line in learned)) if learned else None,
+        forget if desk.feedback or not desk.settings.learn else None,
+        class_="card",
+        id="learned",
+    )
+
+
 def _data_card() -> Markup:
     return element(
         "section",
         element("h2", "Your data"),
         element(
             "p",
-            "Mail, messages and drafts on these pages are forgotten when the app is closed. Past questions, briefings,"
-            " chats and records of what the app did are saved on this PC for a while.",
+            "Mail and messages on these pages are forgotten when the app is closed. Past questions, briefings, chats,"
+            " your corrections and records of what the app did are saved on this PC for a while.",
         ),
         element(
             "details",
             element("summary", "Delete what is saved"),
             element(
                 "p",
-                "This deletes all past questions, briefings, chats and records for good. Accounts and settings stay.",
+                "This deletes all past questions, briefings, chats, corrections and records for good. Accounts and"
+                " settings stay.",
             ),
             element(
                 "form",
@@ -259,6 +292,7 @@ def _settings_form(frame: Frame, saved: bool) -> Markup:
         _select("theme", _THEMES, now.theme),
         element("label", "Tone of new reply drafts", for_="tone"),
         _select("tone", _TONES, now.tone),
+        _check("learn", "Learn from my corrections", now.learn),
         element("h2", "Important people"),
         element(
             "label",

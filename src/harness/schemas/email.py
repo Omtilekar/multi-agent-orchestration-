@@ -109,7 +109,7 @@ class SummaryReport(_EmailModel):
 
 
 class EmailSummary(_EmailModel):
-    """Shown while the email is open, and never stored."""
+    """Shown while the email is open. Stored only as part of a `Feedback`, if the user rates it."""
 
     text: str = Field(repr=False)
     warnings: list[str] = []

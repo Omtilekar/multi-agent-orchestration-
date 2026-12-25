@@ -14,4 +14,5 @@
   counts, durations, model name and token counts. The no-personal-data-in-logs test must stay green.
 - **Secrets.** Credentials live only in `secrets/` and `.env`, both gitignored. Never print, copy or
   embed them. Never read those paths; ask Om if something there is needed.
-- **Raw bodies** are deleted after each run; only summaries are kept (30 days).
+- **Raw bodies** are deleted after each run; only summaries are kept (30 days). What the user corrects on the
+  home page is kept for 180 days, with the draft or summary but never the email (ADR 0022), and must not reach a log or another email.
