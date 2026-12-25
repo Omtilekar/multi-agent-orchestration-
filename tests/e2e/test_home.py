@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -14,6 +15,7 @@ from functools import partial
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -21,6 +23,7 @@ import pytest
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
 from harness import cli
+from harness.agents.lessons import corrected
 from harness.agents.outside import OutsideNews, pretend_to_ask, pretend_to_connect
 from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
@@ -42,13 +45,15 @@ from harness.connectors.slack import WindowsSlackStore
 from harness.schemas import (
     Agenda,
     Card,
+    Feedback,
     FoundEmails,
     GitHubUpdate,
     HomeSettings,
     NewEvent,
     SlackMessage,
+    Verdict,
 )
-from harness.storage import Database, OutsideRepository, SettingsRepository
+from harness.storage import Database, FeedbackRepository, OutsideRepository, SettingsRepository
 from harness.storage.database import database_path
 
 SUMMARY = (
@@ -374,7 +379,7 @@ def test_a_reply_is_drafted_changed_and_copied(page: Page, ollama: StubOllama) -
     path, query = address.split("?")
     text = page.post(f"{path}/reply?{query}", wish=IDEA)
     assert f">{DRAFT}</textarea>" in text and f"You said: {IDEA}" in text
-    assert "Nothing was sent or saved." in text and "Can you sign by Friday noon?" in text
+    assert "Nothing was sent." in text and "Can you sign by Friday noon?" in text
     assert 'href="/mails" class="close"' in text, "back to where it was opened"
 
     edited = DRAFT.replace("Hi", "Dear")
@@ -600,9 +605,11 @@ def test_titles_and_addresses_hold_nothing_of_the_users(page: Page) -> None:
     assert "<script" not in text
 
 
-def test_nothing_of_a_mail_or_draft_is_stored_or_logged(
-    page: Page, tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("learn", [True, False])
+def test_only_a_copied_draft_is_stored_and_nothing_is_logged(
+    page: Page, tmp_path: Path, caplog: pytest.LogCaptureFixture, learn: bool
 ) -> None:
+    page.desk.change_settings(page.desk.settings.model_copy(update={"learn": learn}))
     with caplog.at_level("DEBUG"):
         address = page.mail("Re: Vendor contract").split("?")[0]
         page.settled(address)
@@ -610,10 +617,13 @@ def test_nothing_of_a_mail_or_draft_is_stored_or_logged(
         page.post(f"{address}/copy", text=DRAFT)
         page.settled("/slack")
     with Database(tmp_path / "demo.db").read() as connection:
-        stored = "\n".join(connection.iterdump())
+        lines = list(connection.iterdump())
+    feedback = "\n".join(line for line in lines if line.startswith('INSERT INTO "feedback"'))
+    others = "\n".join(line for line in lines if not line.startswith('INSERT INTO "feedback"'))
     ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("harness"))
     for text in ("Vendor contract", "legal closes", SUMMARY, IDEA, BODY, "noodle place"):
-        assert text not in stored and text not in ours
+        assert text not in others and text not in ours
+        assert (text in feedback) == (learn and text in ("Vendor contract", BODY)), text
 
 
 def test_the_command_opens_the_page_and_stops_on_ctrl_c(
@@ -1173,3 +1183,176 @@ def test_the_ai_on_this_pc_steps_in_for_an_outside_one(open_page: Open) -> None:
     page.post("/profile/outside-ai", provider="grok", key="xai-secret-1")
     text = open_first_article(page)
     assert "Quillmind published an open model." in text and "the account has no credit" in text
+
+
+def _forms(text: str) -> str:
+    """Without the question of the reply and the like: only what can be clicked."""
+    return " ".join(re.findall(r"<button[^>]*>([^<]*)</button>", text))
+
+
+def _sort_again(page: Page) -> None:
+    page.desk.sorting.value = None
+    page.desk._sorted = ()
+    page.post("/refresh")
+
+
+def test_a_mark_moves_a_mail_and_counts_after_sorting(page: Page, ollama: StubOllama) -> None:
+    contract = page.mail("Re: Vendor contract").split("?")[0]
+    apply = page.mail("It's time to re-apply").split("?")[0]
+    assert "Not important" in _forms(page.settled(contract))
+    assert "Mark as important" in _forms(page.post(f"{contract}/mark", important="no"))
+    assert "Not important" in _forms(page.post(f"{apply}/mark", important="yes"))
+    _sort_again(page)
+    text = page.settled("/")
+    assert "3 important" in text and "You marked it" in text
+    assert ollama.asked("You compare") == [], "nobody has written again"
+
+
+@pytest.mark.parametrize(
+    ("verdict", "subject", "shown"),
+    [
+        (Verdict.NOT_IMPORTANT, "Re: Vendor contract", "Not important, like one you marked"),
+        (Verdict.IMPORTANT, "It's time to re-apply", "Important: like one you marked"),
+    ],
+)
+def test_a_new_mail_like_a_marked_one_gets_its_mark(
+    page: Page, ollama: StubOllama, verdict: Verdict, subject: str, shown: str
+) -> None:
+    address = page.mail(subject).split("?")[0]
+    [email] = [e for e in page.desk.mails.value.emails if e.subject == subject]  # type: ignore[union-attr]
+    page.desk._learn(email.model_copy(update={"id": "older", "subject": "The one before"}), verdict)
+    ollama.answers["You compare"] = {
+        "matches": [{"new_email": 1, "difference": "the date", "same_as": 1}]
+    }
+    _sort_again(page)
+    important = 4 if verdict is Verdict.IMPORTANT else 2
+    assert f"{important} important" in page.settled("/")
+    assert shown in page.settled(address)
+    other = "yes" if verdict is Verdict.NOT_IMPORTANT else "no"
+    assert "like one you marked" not in page.post(f"{address}/mark", important=other)
+    page.post("/profile/forget")
+    assert page.desk.alike == {} and "3 important" in page.settled("/")
+
+
+def test_a_marked_mail_makes_no_pop_up(page: Page) -> None:
+    shown: list[str] = []
+    page.settled("/")
+    notices = Notices(page.desk, lambda title, text, url: shown.append(text))
+    noon = datetime.now().astimezone().replace(hour=12)
+    notices.check(noon)
+    page.post(f"{page.mail("It's time to re-apply").split('?')[0]}/mark", important="yes")
+    notices.check(noon)
+    assert shown == []
+
+
+def test_a_rated_summary_is_written_again(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    text = page.settled(address)
+    for name in ("Good", "Too long", "Too short", "Wrong"):
+        assert name in _forms(text)
+    page.post(f"{address}/rate", verdict="good")
+    page.post(f"{address}/rate", verdict="nonsense")
+    assert len(ollama.asked("You sum up")) == 1
+    page.post(f"{address}/rate", verdict="too_long")
+    page.post(f"{address}/rate", verdict="wrong")
+    first, second, third = ollama.asked("You sum up")
+    assert "two or three short" in first and "one or two short" in second
+    assert "one or two short" in third and "is wrong" in third and SUMMARY in third
+    assert SUMMARY not in second
+    other = page.mail("Please call us today")
+    page.settled(other)
+    assert "one or two short" in ollama.asked("You sum up")[-1], "it counts for the next mail too"
+
+
+def test_copied_replies_teach_how_the_user_writes(page: Page) -> None:
+    mine = DRAFT.replace("Best,", "Cheers,")
+    for subject in ("Re: Vendor contract", "Invitation: Pilot review"):
+        address = page.mail(subject).split("?")[0]
+        page.settled(address)
+        page.post(f"{address}/reply", wish=IDEA)
+        page.post(f"{address}/copy", text=mine)
+    address = page.mail("Please call us today").split("?")[0]
+    page.settled(address)
+    assert "Cheers,\nOm" in page.post(f"{address}/reply", wish=IDEA)
+    assert "How you write, from 2 replies" in page.get("/profile")
+
+
+def test_learning_can_be_switched_off_and_forgotten(page: Page, open_page: Open) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/mark", important="no")
+    page.post(f"{address}/rate", verdict="too_long")
+    assert len(open_page().desk.feedback) == 2, "it is still there at the next start"
+    page.post("/profile", **SETTINGS)
+    assert not page.desk.settings.learn and page.desk.marks == {}
+    text = page.settled(address)
+    assert "Too long" not in _forms(text) and "Not important" not in _forms(text)
+    page.post(f"{address}/rate", verdict="too_long")
+    page.post("/profile", **SETTINGS, learn="on")
+    assert len(page.desk.feedback) == 2
+    assert "Shorter summaries" in page.get("/profile")
+    assert "has forgotten" in page.post("/profile/forget")
+    assert page.desk.feedback == [] and open_page().desk.feedback == []
+
+
+def test_disconnecting_gmail_forgets_what_was_learned(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.post(f"{address}/mark", important="no")
+    assert page.desk.feedback
+    page.post("/profile/gmail/disconnect")
+    assert page.desk.feedback == []
+
+
+def test_a_rating_does_not_lose_what_is_typed(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    text = page.settled(address)
+    assert text.count('form="reply"') == 7, "every button of the mail, and the one for Enter"
+    page.post(f"{address}/reply", wish=IDEA)
+    typed = {"text": DRAFT.replace("sign", "read"), "wish": "shorter"}
+    text = page.post(f"{address}/rate", verdict="too_long", **typed)
+    assert "I will read the contract" in text and 'value="shorter"' in text
+
+
+def test_a_mail_that_the_critic_doubts_is_no_example(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    [email] = [e for e in page.desk.mails.value.emails if e.subject == "Re: Vendor contract"]  # type: ignore[union-attr]
+    page.desk.sorting.value.doubtful.append(email.id)  # type: ignore[union-attr]
+    page.post(f"{address}/mark", important="no")
+    assert [entry.subject for entry in page.desk.feedback] == [""]
+    assert corrected(page.desk.feedback) == [] and page.desk.marks
+
+
+def test_corrections_are_not_used_when_the_file_cannot_be_rebuilt(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.post(f"{address}/mark", important="no")
+
+    def locked(self: Database) -> None:
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(Database, "compact", locked)
+    assert "could not be deleted" in page.post("/profile/gmail/disconnect")
+    assert page.desk.feedback == []
+    assert "Not everything" in page.post("/profile/forget")
+
+
+def test_signing_out_in_the_terminal_forgets_too(
+    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learned = FeedbackRepository(Database(database_path()))
+    learned.add(
+        Feedback(
+            verdict=Verdict.GOOD,
+            email_id="a",
+            sender="a@x.example",
+            subject="Hi",
+            model="m",
+            created_at=datetime.now().astimezone(),
+        )
+    )
+    monkeypatch.setattr(cli, "log_out", lambda store, shared: True)
+    monkeypatch.setattr(cli, "WindowsSignInStore", object)
+    monkeypatch.setattr(cli, "calendar_store", lambda: SimpleNamespace(load=lambda: None))
+    assert cli.main(["--logout", "gmail"]) == 0
+    assert learned.all() == []

@@ -24,7 +24,8 @@ from harness.core.windows_start import StartupError
 from harness.llm import LlmSettings
 from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup
-from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent
+from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent, Verdict
+from harness.schemas.feedback import SUMMARY_VERDICTS
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
 logger = logging.getLogger(__name__)
@@ -82,14 +83,21 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", "try-notice" | "delete-records" | "startup" | "mode" | "options"]
+                | [
+                    "profile",
+                    "try-notice" | "delete-records" | "forget" | "startup" | "mode" | "options",
+                ]
                 | ["profile", "outside-ai"]
                 | ["profile", "outside-ai", "off"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
-                | ["mail", _, "again" | "reply" | "copy" | "important" | "read" | "meeting"]
+                | [
+                    "mail",
+                    _,
+                    "again" | "reply" | "copy" | "important" | "read" | "meeting" | "mark" | "rate",
+                ]
             ):
                 return True
             case ["agents", *_]:
@@ -221,6 +229,13 @@ class Home:
             case ["profile", "delete-records"]:
                 self._note = desk.delete_records()
                 return Response(303, location="/profile")
+            case ["profile", "forget"]:
+                self._note = (
+                    "The AI has forgotten your corrections."
+                    if self._desk.forget_feedback()
+                    else "Not everything could be deleted. Try again in a minute."
+                )
+                return Response(303, location="/profile")
             case ["profile", "startup"] if self._startup:
                 try:
                     self._startup.set("on" in form)
@@ -284,6 +299,11 @@ class Home:
     def _mail_action(self, email: Email, action: str, form: Mapping[str, str]) -> None:
         if is_withheld(email):  # no model may read it, and the page offers nothing for it
             return
+        wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
+        # Browsers send line breaks as CR LF.
+        text = form.get("text", "").replace("\r\n", "\n")[:MAX_REPLY_CHARS]
+        if action in ("important", "mark", "rate"):  # they send along what is typed in the reply
+            self._desk.typed(email, wish, text)
         if action == "important":
             settings = self._desk.settings
             address = pages.split_sender(email.sender)[1].casefold()
@@ -292,15 +312,19 @@ class Home:
                 people = tuple(dict.fromkeys((*people, address)))
                 self._desk.change_settings(settings.model_copy(update={"important_people": people}))
             return
+        if action == "mark":
+            self._desk.mark_important(email, form.get("important") == "yes")
+            return
+        if action == "rate":
+            if (said := form.get("verdict", "")) in SUMMARY_VERDICTS:
+                self._desk.rate_summary(email, Verdict(said))
+            return
         if action == "again":
             self._desk.summary(email, again=True)
             return
         if action == "meeting":
             self._add_meeting(email, form)
             return
-        wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
-        # Browsers send line breaks as CR LF.
-        text = form.get("text", "").replace("\r\n", "\n")[:MAX_REPLY_CHARS]
         if action == "reply":
             self._desk.write_reply(email, wish, text)
             return
@@ -313,6 +337,8 @@ class Home:
             reply.note = "Copied. Paste it into your reply in Gmail with Ctrl+V."
         except ClipboardError as error:
             reply.note = f"Not copied: {error}. Select the text and press Ctrl+C instead."
+            return
+        self._desk.reply_copied(email, text)
 
     def _add_meeting(self, email: Email, form: Mapping[str, str]) -> None:
         """Only a time that the page has offered for this email."""

@@ -112,6 +112,7 @@ AGENT_NAMES = {
     "reply": "Reply agent",
     "slack": "Slack agent",
     "summary": "Summary agent",
+    "alike": "Matching agent",
     "meetings": "Meeting agent",
     "calendar": "Google Calendar",
     "github": "GitHub update",

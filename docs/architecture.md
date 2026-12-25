@@ -155,7 +155,7 @@ answered question by question, it left out parts of the idea.
   agent looks for orders to an AI in the email first. An email with a known one gets no draft.
 - **Changes:** the agent gets its last draft and the wish, and writes the whole reply again. Code cannot check
   these sentence by sentence.
-- **Nothing is kept:** the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
+- **Nothing is kept,** except a draft that is copied on the home page (ADR 0022): the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
   and the words that the email was searched with.
 - **Copying** (`harness.clipboard`, Windows only) marks the text so that Windows keeps it out of the clipboard history and its cloud copy.
 
@@ -212,6 +212,10 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
   because the harness cannot change anything there. Important mail always has a star.
 - **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
   adverts and nothing suspicious.
+- **Learning from corrections** (`agents/lessons.py`, ADR 0022): the user marks a mail, rates a summary or changes a draft before copying it, and `FeedbackRepository` keeps
+  that. The model is not changed. After sorting, `harness.agents.alike` says which new mails are of the same kind as a marked one of the same sender, by number, and
+  code gives them its mark. For summaries and replies, code reads a habit out of the corrections, such as a shorter length, and says it in our words.
+  `uv run python evals/feedback.py` compares sorting with and without marks.
 - **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.
 - **Two modes** (ADR 0020): `Desk.technical` holds the switch of the Profile page and the options that only the technical mode has, saved as `technical`
   in the table `settings`. `with_options` lays them over the settings of the installation for each run. `words.py` says what went wrong in the simple mode.
@@ -258,7 +262,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 
 - **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
   run. It deletes model calls, tool calls, critic flags, tasks, briefings and chats older than `HARNESS_RETENTION_DAYS` (default 30, at
-  least 1), including tasks a crash left `running`. It then rebuilds the file with `VACUUM`,
+  least 1), including tasks a crash left `running`, and corrections older than 180 days. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
   A new table that holds personal data must be added there. The table `settings` is kept until the user changes it.
 
@@ -283,3 +287,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0019 The user can add a meeting to their calendar](decisions/0019-user-adds-meetings-to-the-calendar.md)
 - [0020 Two modes in one app](decisions/0020-two-modes-in-one-app.md)
 - [0021 An outside AI for public news only](decisions/0021-outside-ai-for-public-news-only.md)
+- [0022 The AI learns from corrections](decisions/0022-learning-from-corrections.md)

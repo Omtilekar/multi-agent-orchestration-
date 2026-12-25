@@ -13,6 +13,7 @@ from harness.storage import (
     BriefingRepository,
     ChatRepository,
     Database,
+    FeedbackRepository,
     OutsideRepository,
     TaskRepository,
 )
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 3650
+FEEDBACK_DAYS = 180
+"""Longer than the records, because the AI would forget what it has learned."""
 
 
 def retention_days(env: Mapping[str, str] | None = None) -> int:
@@ -33,13 +36,16 @@ def retention_days(env: Mapping[str, str] | None = None) -> int:
 
 
 def delete_old_records(database: Database, days: int) -> int:
-    """Delete all records older than `days`. Returns how many rows went."""
+    """Delete all records older than `days`, and feedback older than half a year. Below 0, everything goes.
+    Returns how many rows went."""
     cutoff = datetime.now(UTC) - timedelta(days=days)
     deleted = AuditRepository(database).delete_before(cutoff)
     deleted += TaskRepository(database).delete_before(cutoff)
     deleted += BriefingRepository(database).delete_before(cutoff)
     deleted += ChatRepository(database).delete_before(cutoff)
     deleted += OutsideRepository(database).delete_before(cutoff)
+    feedback = cutoff if days < 0 else datetime.now(UTC) - timedelta(days=FEEDBACK_DAYS)
+    deleted += FeedbackRepository(database).delete_before(feedback)
     database.compact()  # always, in case an earlier start stopped before it got here
     logger.info("deleted %d records older than %d days", deleted, days)
     return deleted
