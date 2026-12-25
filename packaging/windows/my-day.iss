@@ -53,6 +53,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; An earlier "off" in the settings of Windows would win.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Name}"; Flags: deletevalue; Tasks: login
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#Name}"; Flags: uninsdeletevalue
+; The app makes this one for its pop-ups.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\LocalHarness.MyDay"; ValueType: none; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m harness.start"; WorkingDir: "{app}"; Description: "Open {#Name} now"; Flags: postinstall nowait skipifsilent
