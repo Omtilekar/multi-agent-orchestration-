@@ -66,7 +66,7 @@ from harness.schemas.reply import (
     ReplyReport,
     ReplySentence,
 )
-from harness.schemas.settings import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings
+from harness.schemas.settings import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings, Theme, Tone
 from harness.schemas.slack import (
     ConversationKind,
     ConversationView,
@@ -158,8 +158,10 @@ __all__ = [
     "SummaryReport",
     "Task",
     "TaskStatus",
+    "Theme",
     "ThreadKind",
     "ThreadState",
+    "Tone",
     "ToolCallRecord",
     "ToolCallStatus",
     "Topic",

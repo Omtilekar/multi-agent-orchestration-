@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from email.utils import parseaddr
 from typing import Any
 
 from harness.agents.critic import DOUBTFUL_NOTE
-from harness.agents.reply import WITHHELD_NOTE, draft_notes
+from harness.agents.reply import WITHHELD_NOTE, draft_notes, is_withheld
 from harness.agents.sorting import due_day
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.github_page import describe, sections
@@ -28,6 +28,7 @@ from harness.schemas import (
     SlackConversation,
     SlackMessage,
 )
+from harness.schemas.settings import MAX_PEOPLE
 
 type AnySlot = Slot[Any]
 
@@ -40,6 +41,7 @@ MAX_HOME_SLACK = 2
 MAX_SHOWN_MESSAGES = 5
 MAX_MESSAGE_CHARS = 600
 MAX_TAG_CHARS = 18
+IMPORTANT_PERSON = "Important person"
 
 CARD_NAMES = {
     Card.MAILS: "Mails",
@@ -80,7 +82,7 @@ class Frame:
     ) -> str:
         """`title` is saved in the browser history, so never put anything of the user's in it. `over` lies
         on top of the page, and a click beside it leads to `close`."""
-        important = len(important_mails(self.desk))
+        important = len(important_ids(self.desk))
         links = []
         cards = {f"/{card}": CARD_NAMES[card] for card in self.desk.settings.cards}
         for url, name in {"/": "Home", **cards, "/profile": "Profile"}.items():
@@ -118,7 +120,10 @@ class Frame:
             element("link", rel="stylesheet", href="/home.css"),
         )
         body = element("body", page, *([shade, over] if over else []))
-        return "<!doctype html>\n" + element("html", head, body, lang="en", translate="no")
+        theme = self.desk.settings.theme
+        return "<!doctype html>\n" + element(
+            "html", head, body, lang="en", translate="no", class_=theme
+        )
 
     def message(self, title: str, text: str) -> str:
         return self.page(title, element("h1", title), element("p", text))
@@ -235,7 +240,7 @@ def slack_page(frame: Frame) -> str:
         content.append(
             element(
                 "section",
-                element("h2", _name(conversation), _for_you(conversation)),
+                element("h2", conversation_name(conversation), _for_you(frame, conversation)),
                 element("ul", *messages, class_="messages"),
                 class_="card",
             )
@@ -286,7 +291,7 @@ def _home(frame: Frame) -> list[Child]:
                 element("div", element("b", "Card 5"), element("small", "Not decided yet")),
                 class_="card free",
             ),
-            class_="home" if len(cards) == len(Card) else "home some",
+            class_="home" if cards == tuple(Card) else "home some",
         ),
     ]
 
@@ -294,7 +299,7 @@ def _home(frame: Frame) -> list[Child]:
 def _mail_card(frame: Frame) -> Markup:
     desk = frame.desk
     mails, others = _mails_in_order(desk)
-    important = len(important_mails(desk))
+    important = len(important_ids(desk))
     badge = element("b", f"{important} important", class_="count") if important else None
     more = len(mails) - MAX_HOME_MAILS + len(others)
     return element(
@@ -353,7 +358,7 @@ def _github_card(frame: Frame) -> Markup:
 def _slack_card(frame: Frame) -> Markup:
     found = _conversations(frame)
     rows = [
-        _row(_message_text(_main_message(item)), _name(item), "/slack")
+        _row(_message_text(_main_message(item)), conversation_name(item), "/slack")
         for item in found[:MAX_HOME_SLACK]
     ]
     return element(
@@ -395,6 +400,48 @@ def important_mails(desk: Desk) -> dict[str, EmailItem]:
     }
 
 
+def important_ids(desk: Desk, people: Sequence[str] | None = None) -> set[str]:
+    """Also mail of the people that the user named, whatever the email agent thinks of it."""
+    emails = desk.mails.value.emails if desk.mails.value else []
+    named = {email.id for email in emails if _is_from_important(desk, email, people)}
+    return named | set(important_mails(desk))
+
+
+def _is_from_important(desk: Desk, email: Email, people: Sequence[str] | None = None) -> bool:
+    return (
+        email.kind is not SenderKind.ADVERTISING
+        and not is_withheld(email)
+        and not _is_suspicious(desk, email)
+        and is_important(email.sender, desk.settings.important_people if people is None else people)
+    )
+
+
+def is_important(sender: str, people: Sequence[str]) -> bool:
+    """Whether the name or the address is one of `people`. All words of a name must be there, so that "Ada" fits
+    "Ada Lovelace" but not "Adam"."""
+    name, address = split_sender(sender)
+    address = address.casefold()
+    words = set(re.findall(r"\w+", name.casefold()))
+    for person in people:
+        wanted = person.casefold()
+        if "@" in wanted:
+            if address == wanted or (wanted.startswith("@") and address.endswith(wanted)):
+                return True
+        elif (parts := set(re.findall(r"\w+", wanted))) and parts <= words:
+            return True
+    return False
+
+
+def split_sender(header: str) -> tuple[str, str]:
+    """Name and address, either of them maybe empty. Not `parseaddr`: it gives up on a name with a comma, which has
+    lost its quotes by now, and an address inside the name must not count as one."""
+    if found := re.fullmatch(r"(.*)<([^<>\s]+@[^<>\s]+)>\s*", header, re.DOTALL):
+        return re.sub(r"\S*@\S*", "", found[1]).strip(' "'), found[2]
+    if re.fullmatch(r"\s*[^<>\s]+@[^<>\s]+\s*", header):
+        return "", header.strip()
+    return header.strip(), ""
+
+
 def _mails_in_order(desk: Desk) -> tuple[list[Email], list[Email]]:
     """What matters first, then the newest. Adverts and junk apart."""
     if not desk.mails.value:
@@ -402,14 +449,16 @@ def _mails_in_order(desk: Desk) -> tuple[list[Email], list[Email]]:
     important = important_mails(desk)
     items = desk.sorting.value.items if desk.sorting.value else []
     junk = {item.email_id for item in items if item.category is EmailCategory.JUNK}
-    order = list(_IMPORTANT)
+    order, vips = list(_IMPORTANT), important_ids(desk)
 
     def rank(email: Email) -> int:
         item = important.get(email.id)
-        return order.index(item.category) if item else len(order)
+        if item:
+            return order.index(item.category)
+        return len(order) if email.id in vips else len(order) + 1
 
     emails = desk.mails.value.emails  # the newest first, and sorting keeps that
-    others = [e for e in emails if e.kind is SenderKind.ADVERTISING or e.id in junk]
+    others = [e for e in emails if e.kind is SenderKind.ADVERTISING or e.id in junk - vips]
     return sorted((e for e in emails if e not in others), key=rank), others
 
 
@@ -445,21 +494,24 @@ def _mails(frame: Frame) -> list[Child]:
 def _mail_row(frame: Frame, email: Email, query: str) -> Markup:
     desk = frame.desk
     item = important_mails(desk).get(email.id)
+    important = item is not None or _is_from_important(desk, email)
     if item:
         end = element("span", tag(item, email, frame.now), class_="tag")
+    elif important:
+        end = element("span", IMPORTANT_PERSON, class_="tag")
     elif _is_suspicious(desk, email):
         end = element("span", "Suspicious", class_="tag")
     else:
         end = element("small", moment(email.received_at, frame.now))
     return element(
         "a",
-        element("i", class_="dot" if item else "dot off", aria_hidden="true"),
+        element("i", class_="dot" if important else "dot off", aria_hidden="true"),
         element(
             "span", element("b", email.subject or "No subject"), element("small", sender(email))
         ),
         end,
         href=f"/mail/{desk.key(email.id)}{query}",
-        class_="row important" if item else "row",
+        class_="row important" if important else "row",
     )
 
 
@@ -505,16 +557,18 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     address = f"/mail/{desk.key(email.id)}"
     item = important_mails(desk).get(email.id)
     result = desk.sorting.value
+    person = _is_from_important(desk, email)
+    why = _lower(tag(item, email, frame.now)) if item else "from a person you chose"
     content: list[Child] = [
         element(
             "div",
             element(
                 "p",
                 element("i", class_="dot"),
-                f"Important: {_lower(tag(item, email, frame.now))}",
+                f"Important: {why}",
                 class_="why",
             )
-            if item
+            if item or person
             else element("p"),
             element("a", _icon("close"), href=frame.current, class_="close", aria_label="Close"),
             class_="top",
@@ -522,6 +576,18 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
         element("h1", email.subject or "No subject", id="subject"),
         element("p", f"{sender(email)}, {moment(email.received_at, frame.now)}", class_="quiet"),
     ]
+    trusted = split_sender(email.sender)[1]
+    full = len(desk.settings.important_people) >= MAX_PEOPLE
+    if view.summary and trusted and not (person or full or _is_suspicious(desk, email)):
+        content.append(
+            element(
+                "form",
+                element("button", f"Always mark mail from {trusted} as important", type="submit"),
+                method="post",
+                action=f"{address}/important{query}",
+                class_="always",
+            )
+        )
     if view.summary is None:
         content.append(element("p", WITHHELD_NOTE, class_="problem"))
         return _aside(content, view)
@@ -673,32 +739,40 @@ def _failed_sources(frame: Frame) -> Markup | None:
 def _conversations(frame: Frame) -> list[SlackConversation]:
     """What waits for the user first, then the newest."""
     found = frame.desk.slack.value
-    return sorted(found.conversations, key=lambda c: not _waits(c)) if found else []
+    people = frame.desk.settings.important_people
+    return sorted(found.conversations, key=lambda c: not waits(c, people)) if found else []
 
 
-def _waits(conversation: SlackConversation) -> bool:
-    """Somebody wrote to the user, or named them, and the user has not written since."""
-    after = list[SlackMessage]()
+def waits(conversation: SlackConversation, people: Sequence[str] = ()) -> bool:
+    return newest_for_user(conversation, people) is not None
+
+
+def newest_for_user(
+    conversation: SlackConversation, people: Sequence[str] = ()
+) -> SlackMessage | None:
+    """The newest message to the user, that names them, or by one of `people`. None if the user has written since."""
     for message in reversed(conversation.messages):
         if message.from_user:
-            break
-        after.append(message)
-    return bool(after) and (conversation.direct or any(m.mentions_user for m in after))
+            return None
+        if conversation.direct or message.mentions_user or is_important(message.author, people):
+            return message
+    return None
 
 
 def _main_message(conversation: SlackConversation) -> SlackMessage:
     """The newest one that names the user, or else the newest."""
     named = [message for message in conversation.messages if message.mentions_user]
-    return named[-1] if named and _waits(conversation) else conversation.messages[-1]
+    return named[-1] if named and waits(conversation) else conversation.messages[-1]
 
 
-def _name(conversation: SlackConversation) -> str:
+def conversation_name(conversation: SlackConversation) -> str:
     thread = " (thread)" if conversation.kind is ConversationKind.THREAD else ""
     return f"{conversation.name}{thread}"
 
 
-def _for_you(conversation: SlackConversation) -> Markup | None:
-    return element("span", "For you", class_="tag") if _waits(conversation) else None
+def _for_you(frame: Frame, conversation: SlackConversation) -> Markup | None:
+    people = frame.desk.settings.important_people
+    return element("span", "For you", class_="tag") if waits(conversation, people) else None
 
 
 def _message_text(message: SlackMessage) -> str:
@@ -806,8 +880,8 @@ def _lower(text: str) -> str:
 
 
 def sender(email: Email) -> str:
-    name, address = parseaddr(email.sender)
-    return name or address or email.sender
+    name, address = split_sender(email.sender)
+    return name or address
 
 
 def clock(at: datetime) -> str:

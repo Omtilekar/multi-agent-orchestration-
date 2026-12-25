@@ -16,6 +16,7 @@ from harness.api.home.accounts import Account
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
 from harness.schemas import MAX_GOAL_CHARS, Card, Email
+from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +33,14 @@ class Home:
         *,
         copy: Callable[[str], None] | None = None,
         made_up: bool = False,
+        test_notice: Callable[[], str] | None = None,
     ) -> None:
-        """`copy` puts text on the clipboard of this PC. None if that does not work here."""
+        """`test_notice` shows a pop-up and returns what to say about it. None if that does not work here. `copy` puts text on the clipboard of this PC. None if that does not work here."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
+        self._test_notice = test_notice
+        self._note = ""
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
         self._files = {"home.css": ("text/css; charset=utf-8", _CSS.read_bytes()), **fonts}
 
@@ -51,9 +55,10 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
+                | ["profile", "try-notice" | "delete-records"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
-                | ["mail", _, "again" | "reply" | "copy"]
+                | ["mail", _, "again" | "reply" | "copy" | "important"]
             ):
                 return True
         return False
@@ -92,8 +97,14 @@ class Home:
                 text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
                 return Response(200, self.message("Switched off", text))
             case ["profile"]:
-                saved = parts.query == "saved"
-                return Response(200, profile.profile_page(self._frame("/profile"), saved=saved))
+                note, self._note = self._note, ""
+                page = profile.profile_page(
+                    self._frame("/profile"),
+                    saved=parts.query == "saved",
+                    note=note,
+                    can_notify=self._test_notice is not None,
+                )
+                return Response(200, page)
             case ["profile", address] if account := self._account(address):
                 return Response(200, profile.account_page(self._frame("/profile"), account))
             case ["mail", key] if email := desk.find_mail(key):
@@ -123,12 +134,18 @@ class Home:
                 back = form.get("back", "").removeprefix("/")
                 return Response(303, location=f"/{back}" if back in desk.settings.cards else "/")
             case ["profile"]:
-                settings = profile.read_settings(form)
+                settings = profile.read_settings(form, desk.settings)
                 if settings is None:
                     text = "These settings do not fit, so nothing was saved. Go back and try again."
                     return Response(400, self.message("Not saved", text))
                 desk.change_settings(settings)
-                return Response(303, location="/profile?saved")
+                return Response(303, location="/profile?saved#settings")
+            case ["profile", "try-notice"]:
+                self._note = self._test_notice() if self._test_notice else ""
+                return Response(303, location="/profile")
+            case ["profile", "delete-records"]:
+                self._note = desk.delete_records()
+                return Response(303, location="/profile")
             case ["profile", address, action] if account := self._account(address):
                 if action == "connect":
                     desk.connect(account.card, form)
@@ -153,6 +170,14 @@ class Home:
 
     def _mail_action(self, email: Email, action: str, form: Mapping[str, str]) -> None:
         if is_withheld(email):  # no model may read it, and the page offers nothing for it
+            return
+        if action == "important":
+            settings = self._desk.settings
+            address = pages.split_sender(email.sender)[1].casefold()
+            people = settings.important_people
+            if 0 < len(address) <= MAX_PERSON_CHARS and len(people) < MAX_PEOPLE:
+                people = tuple(dict.fromkeys((*people, address)))
+                self._desk.change_settings(settings.model_copy(update={"important_people": people}))
             return
         if action == "again":
             self._desk.summary(email, again=True)

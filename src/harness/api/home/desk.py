@@ -133,6 +133,8 @@ class Sources:
     fake_news: Path | None = None
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
+    delete_records: Callable[[], None] = lambda: None
+    """Deletes everything that past runs left on this PC, but not the accounts and settings."""
     accounts: Mapping[Card, Account] = field(default_factory=dict)
     open_browser: Callable[[str], object] = lambda url: None
     first_settings: HomeSettings = HomeSettings()  # noqa: RUF009  (it cannot be changed)
@@ -159,6 +161,8 @@ class Desk:
         self._retries = 0
         self._tried_at: datetime | None = None
         self._cleaned = datetime.now().date()  # the command has just done it
+        self.changed: Callable[[], None] = lambda: None
+        """Called when a part has something new, and every few seconds."""
         self._news_room = _NewsRoom(sources)
         self._secret = secrets.token_bytes(16)
         self._lock = Lock()
@@ -197,8 +201,15 @@ class Desk:
                 time.sleep(TICK_S)
                 self.clean_if_due()
                 self.update_if_due()
+                self._tell()
 
         Thread(target=watch, daemon=True).start()
+
+    def _tell(self) -> None:
+        try:
+            self.changed()
+        except Exception as error:  # a pop-up must never stop the updates
+            logger.warning("what is new could not be told: %s", type(error).__name__)
 
     def clean_if_due(self) -> None:
         """Before the update, because it rebuilds the database file, and that writes to it."""
@@ -292,6 +303,24 @@ class Desk:
             else:
                 self._forget(card)
             self._get(card)
+
+    def delete_records(self) -> str:
+        """Returns what to say about it."""
+        with self._lock:
+            slots: list[Slot[Any]] = [self.sorting, *(self.slot(card) for card in Card)]
+            slots += [reply.slot for reply in self._replies.values()]
+            slots += self._summaries.values()
+            slots += self._articles.values()
+        if any(slot.busy for slot in slots):  # its records are still being written
+            return (
+                "Not deleted, because the app is still working on something. Try again in a minute."
+            )
+        try:
+            self._sources.delete_records()
+        except Exception as error:
+            logger.warning("records were not deleted: %s", type(error).__name__)
+            return "Not everything could be deleted. Try again in a minute."
+        return "The saved records are deleted."
 
     def connect(self, card: Card, form: Mapping[str, str]) -> None:
         """Waits in the background until the user has signed in, in another tab."""
@@ -425,7 +454,7 @@ class Desk:
 
         def write() -> ReplyDraft:
             if reply.writer is None:
-                reply.writer = ReplyWriter(self._sources.new_run(), email)
+                reply.writer = ReplyWriter(self._sources.new_run(), email, self.settings.tone)
             reply.writer.edited(text)
             draft = asyncio.run(reply.writer.write(wish))
             if first:
@@ -461,6 +490,7 @@ class Desk:
                     then()  # before this one ends, so that the page sees one of the two at work
             finally:
                 slot.busy = False
+            self._tell()
 
         # A daemon, so that Ctrl+C does not have to wait for the model.
         Thread(target=run, daemon=True).start()
@@ -486,6 +516,13 @@ class Desk:
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
         return found
+
+    @property
+    def is_sorted(self) -> bool:
+        """Whether the email agent and the critic have seen exactly the mail that is on the page."""
+        found, slot = self.mails.value, self.sorting
+        done = slot.value is not None and not slot.busy and slot.problem is None
+        return done and found is not None and self._state(found) == self._sorted
 
     def _sort_if_new(self) -> None:
         """The model needs a while for it, so not again for the same emails on the same day."""

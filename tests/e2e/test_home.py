@@ -26,13 +26,14 @@ from harness.api.dashboard.server import LocalServer
 from harness.api.home import Desk, Home
 from harness.api.home.accounts import Account, SavedButFailedError, fake_accounts, real_accounts
 from harness.api.home.desk import Sources
+from harness.api.home.notices import Notices
 from harness.clipboard import ClipboardError
 from harness.connectors.github import FakeGitHub, WindowsTokenStore
 from harness.connectors.github.api import GitHubSignInNeededError, GitHubUnreachableError
 from harness.connectors.gmail import AccessToken, WindowsSignInStore
 from harness.connectors.gmail.google import GmailRefusedError, GmailUnreachableError
 from harness.connectors.slack import WindowsSlackStore
-from harness.schemas import Card, FoundEmails, GitHubUpdate, HomeSettings
+from harness.schemas import Card, FoundEmails, GitHubUpdate, HomeSettings, SlackMessage
 from harness.storage import Database, SettingsRepository
 
 SUMMARY = (
@@ -67,6 +68,24 @@ ANSWERS = {
         "summary": "Quillmind published an open model.",
         "points": ["It runs on one graphics card."],
     },
+}
+
+
+NO_CARDS = {
+    "name": "Om",
+    "update": "60",
+    "days": "3",
+    "theme": "light",
+    "tone": "as_email",
+    "quiet_from": "22",
+    "quiet_to": "7",
+}
+SETTINGS = {
+    **NO_CARDS,
+    "card_mails": "on",
+    "card_news": "on",
+    "card_github": "on",
+    "card_slack": "on",
 }
 
 
@@ -169,9 +188,9 @@ class Page:
         connection.close()
         return response.status, text, response.headers.get("Location", "")
 
-    def get(self, path: str) -> str:
+    def get(self, path: str, expected: int = 200) -> str:
         status, text, _ = self.send("GET", path)
-        assert status == 200, text
+        assert status == expected, text
         return text
 
     def post(self, path: str, **form: str) -> str:
@@ -583,7 +602,7 @@ def test_it_updates_by_itself_when_an_hour_is_over(page: Page) -> None:
     assert desk.updated_at >= before
 
     page.settled("/")
-    page.post("/profile", name="Om", update="0", days="3", card_mails="on")
+    page.post("/profile", **{**SETTINGS, "update": "0"})
     desk.updated_at = before - timedelta(days=2)
     desk.update_if_due()
     assert desk.updated_at == before - timedelta(days=2), "only when the user asks"
@@ -611,9 +630,12 @@ def test_settings_are_saved_and_used(page: Page, open_page: Open) -> None:
     text = page.get("/profile")
     assert '<option value="60" selected="">Every hour</option>' in text
     text = page.post(
-        "/profile", name=" Ada  L ", update="15", days="7", card_mails="on", card_news="on"
+        "/profile",
+        **{**NO_CARDS, "name": " Ada  L ", "update": "15", "days": "7"},
+        card_mails="on",
+        card_news="on",
     )
-    assert "Saved." in text and 'value="Ada L"' in text
+    assert ">Saved</span>" in text and 'value="Ada L"' in text
     text = page.settled("/")
     assert ", Ada L</h1>" in text
     assert 'href="/slack"' not in text and "Raj Patel" not in text
@@ -624,8 +646,16 @@ def test_settings_are_saved_and_used(page: Page, open_page: Open) -> None:
 
 
 def test_settings_that_the_page_does_not_offer_are_refused(page: Page) -> None:
-    good = {"name": "x", "update": "60", "days": "3"}
-    for wrong in ({"update": "1"}, {"days": "400"}, {"update": "x"}, {"name": "x" * 41}):
+    good = SETTINGS
+    for wrong in (
+        {"theme": "x"},
+        {"quiet_to": "24"},
+        {"people": "x" * 101},
+        {"update": "1"},
+        {"days": "400"},
+        {"update": "x"},
+        {"name": "x" * 41},
+    ):
         assert page.send("POST", "/profile", {**good, **wrong})[0] == 400
     assert page.desk.settings == HomeSettings(name="Om")
 
@@ -717,3 +747,120 @@ def test_mail_is_sorted_once_the_model_is_there(page: Page, ollama: StubOllama) 
     page.desk._tried_at = datetime.now().astimezone() - timedelta(minutes=5)
     page.desk.update_if_due()
     assert "3 important" in page.settled("/")
+
+
+def test_cards_are_moved_up(page: Page) -> None:
+    text = page.post("/profile", **SETTINGS, up="github")
+    assert page.desk.settings.cards == (Card.MAILS, Card.GITHUB, Card.NEWS, Card.SLACK)
+    assert text.index("Move GitHub up") < text.index("Move AI news up")
+    assert "Move Mails up" not in text
+    page.post("/profile", **SETTINGS, up="mails")
+    assert page.desk.settings.cards[0] is Card.MAILS
+    text = page.settled("/")
+    assert text.index('href="/github"') < text.index('href="/news"') and 'class="home some"' in text
+
+
+def test_colors(page: Page) -> None:
+    assert 'class="light"' in page.get("/")
+    page.post("/profile", **{**SETTINGS, "theme": "dark"})
+    assert 'class="dark"' in page.get("/") and 'class="dark"' in page.get("/nothing-here-404", 404)
+
+
+def test_mail_of_an_important_person_is_always_important(page: Page) -> None:
+    text = page.settled("/")
+    assert "Important person" not in text
+    address = page.link(text, "It's time to re-apply")
+    text = page.settled(address)
+    assert "Always mark" in text
+    text = page.post(f"{address}/important")
+    assert "Important: from a person you chose" in text and "Always mark" not in text
+    text = page.settled("/")
+    assert "4 important" in text and "Important person" in text
+    [person] = page.desk.settings.important_people
+    assert "@" in person and person in page.get("/profile")
+
+
+def test_the_tone_is_told_to_the_model(page: Page, ollama: StubOllama) -> None:
+    page.post("/profile", **{**SETTINGS, "tone": "friendly"})
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    assert "warm and friendly" in ollama.asked("You turn")[0]
+    assert "Be as formal as" not in ollama.asked("You turn")[0]
+
+
+def test_saved_records_are_deleted_on_request(open_page: Open) -> None:
+    calls: list[int] = []
+    page = open_page(delete_records=lambda: calls.append(1))
+    page.settled("/")
+    page.desk.github.busy = True
+    assert "still working" in page.post("/profile/delete-records") and not calls
+    page.desk.github.busy = False
+    assert "are deleted" in page.post("/profile/delete-records")
+    assert calls == [1] and "are deleted" not in page.get("/profile")
+    assert page.send("POST", "/profile/delete-records", {}, key=False)[0] == 403 and calls == [1]
+
+
+def test_pop_ups_tell_only_what_is_new(page: Page) -> None:
+    page.settled("/")
+    shown: list[tuple[str, str]] = []
+    notices = Notices(page.desk, lambda title, text, url: shown.append((title, text)))
+    noon = datetime.now().astimezone().replace(hour=12)
+    night = noon.replace(hour=23)
+    notices.check(noon)
+    assert not shown, "the page shows it already"
+
+    desk = page.desk
+    assert desk.mails.value and desk.slack.value and desk.sorting.value
+    important = desk.sorting.value.items[0]
+    new = desk.mails.value.emails[0].model_copy(update={"id": "new", "sender": "Ada <a@x.example>"})
+    desk.mails.value = FoundEmails(emails=[new, *desk.mails.value.emails])
+    item = important.model_copy(update={"email_id": "new"})
+    source = desk.sorting.value.sources[0].model_copy(update={"email_id": "new"})
+    desk.sorting.value = desk.sorting.value.model_copy(
+        update={
+            "items": [item, *desk.sorting.value.items],
+            "sources": [source, *desk.sorting.value.sources],
+        }
+    )
+    notices.check(noon)
+    assert not shown, "the critic has not seen it yet"
+    desk._sorted = desk._state(desk.mails.value)
+    notices.check(night)
+    assert not shown, "quiet hours"
+    page.post("/profile", **SETTINGS, notify_mail="on", notify_slack="on", people="Mina Cho")
+    notices.check(noon)
+    notices.check(noon)
+    assert shown == [("New important mail", "From Ada")]
+
+    page.post(
+        "/profile", **SETTINGS, notify_mail="on", people="Lena Vogel\nMina Cho", notify_slack="on"
+    )
+    notices.check(noon)
+    assert len(shown) == 1, "naming a person makes no news of old messages"
+
+    slack = desk.slack.value.conversations
+    launch = next(
+        c for c in slack if c.name == "#launch" and any(m.mentions_user for m in c.messages)
+    )
+    last = launch.messages[-1]
+    later = last.model_copy(update={"sent_at": noon, "author": "Tom", "mentions_user": False})
+
+    def add(message: SlackMessage) -> None:
+        longer = launch.model_copy(update={"messages": [*launch.messages, message]})
+        desk.slack.value = desk.slack.value and desk.slack.value.model_copy(
+            update={"conversations": [longer, *(c for c in slack if c is not launch)]}
+        )
+        notices.check(noon)
+
+    add(later)
+    assert len(shown) == 1, "not for the user, though an older message was"
+    add(later.model_copy(update={"mentions_user": True}))
+    assert shown[1:] == [("New Slack conversation", "From #launch")]
+
+
+def test_a_pop_up_can_be_tried(page: Page) -> None:
+    assert "Try a pop-up" not in page.get("/profile")
+    page.server.app._test_notice = lambda: "It is on its way."  # type: ignore[attr-defined]
+    assert "Try a pop-up" in page.get("/profile")
+    assert "It is on its way." in page.post("/profile/try-notice")
