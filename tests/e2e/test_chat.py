@@ -148,7 +148,7 @@ def test_memory_survives_a_restart(ollama: StubOllama, chat: Any) -> None:
     chat("What does the school want?")
     out = chat("What did I ask you about Maya yesterday?")
     assert "It was about the school." in out
-    assert "No email or news was searched." in out
+    assert "No email, Slack or news was searched." in out
     [prompt] = ollama.prompts["chat"]
     assert "Maya has a fever." in prompt and "(today)" in prompt
 

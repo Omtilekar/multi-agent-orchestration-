@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8)
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -17,7 +17,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   Thinking is off unless `HARNESS_THINK=true`.
 - Rows older than `HARNESS_RETENTION_DAYS` (default 30) are deleted at each start (`harness.core.retention`).
 - `uv run harness "<question>"` (`harness.cli`) asks the planner first (ADR 0009). It picks the email agent with the critic, the news agent,
-  both or nobody. `harness.agents.dispatch` runs the plan. `evals/routing.py`: 27 of 30 right with Bonsai (target 27).
+  the Slack agent, several or nobody. `harness.agents.dispatch` runs the plan. `evals/routing.py`: 37 of 40 right with Bonsai (target 36).
   `uv run harness --briefing` adds the synthesizer, prints a Markdown briefing and saves one per day.
   `--fake` uses the made-up inbox in `tests/fixtures/emails/`. The graphs are in `harness.agents.flow`.
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
@@ -25,6 +25,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   eight real sites, not yet with the real model.
 - `uv run harness --dashboard` shows the project and past runs in the browser (`harness.api.dashboard`, ADR 0010). With `--fake`
   it shows made-up runs only, for Om's resume and LinkedIn. Tried with made-up data on Linux, not yet on Om's PC.
+- `uv run harness --login slack` connects Slack, read-only (`docs/slack-setup.md`, ADR 0014). `harness.agents.slack` answers questions about it,
+  also in a chat. Tried with made-up messages only: not yet on Om's workspace.
 - `uv run harness --github` shows GitHub news without a model, and `--github-daily 07:00` opens it as a page every morning (task 017,
   ADR 0013, `docs/github-setup.md`). Not yet tried with Om's own token.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
@@ -51,11 +53,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - A busy day can still have more mail than fits. The briefing says how many were not read.
 - The cause of the first failed Gmail question is not confirmed. If it returns, run `harness --check`: it tests the
   connection without showing mail.
+- The daily briefing does not include Slack, and the architecture picture of the dashboard does not show it.
 - White or tiny text in an HTML email still reaches the model.
 - A briefing takes about 16 s, of which about 6 s is the model. The rest is not profiled yet; about 5 s of it
   passes before the first model call.
 - Ollama cloud models are blocked by tag only; a local alias of one would pass.
 - The protect_paths hook does not cover the PowerShell tool.
-
-## Open decisions
-- Slack in V1 (M1b) or after V1 (M8).

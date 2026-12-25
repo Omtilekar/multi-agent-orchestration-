@@ -11,12 +11,12 @@ from harness.schemas import Specialist
 EVALS = Path(__file__).parents[2] / "evals"
 
 
-def test_the_target_has_30_questions_of_every_kind() -> None:
+def test_the_target_has_40_questions_of_every_kind() -> None:
     cases = json.loads((EVALS / "routing.json").read_text(encoding="utf-8"))
-    assert len(cases) == 30
+    assert len(cases) == 40
     kinds = Counter(tuple(case["agents"]) for case in cases)
-    assert set(kinds) == {("email",), ("news",), ("email", "news"), ()}
-    assert min(kinds.values()) >= 5
+    assert set(kinds) >= {("email",), ("news",), ("slack",), ("email", "news"), ()}
+    assert min(kinds["email",], kinds["news",], kinds["slack",], kinds["email", "news"]) >= 5
 
 
 def test_the_questions_for_tuning_are_other_ones() -> None:

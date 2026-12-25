@@ -1,4 +1,4 @@
-"""What the chat remembers. Answers can quote emails, so treat all of it as personal data."""
+"""What the chat remembers. Answers can quote emails and Slack messages, so treat all of it as personal data."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class ChatTurn(_ChatModel):
     """From `--fake`. Such turns are never mixed with real ones."""
     question: str = Field(min_length=1, max_length=MAX_GOAL_CHARS, repr=False)
     email: str | None = Field(default=None, repr=False)
+    slack: str | None = Field(default=None, repr=False)
     news: str | None = Field(default=None, repr=False)
     """Only the part of the question that the news agent got, and what it found on public sites."""
     chat: str | None = Field(default=None, repr=False)

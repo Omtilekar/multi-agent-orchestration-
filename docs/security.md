@@ -4,14 +4,14 @@
 
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
-model. Gmail itself receives the search words of each search. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
+model. Gmail itself receives the search words of each search. Slack receives none, only which channels are read. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
 feeds and for the articles the user opens, or that fit the user's question, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
 
 ## Permissions (V1)
 | Connector | Scope | Tier | Approval |
 | --- | --- | --- | --- |
 | Gmail | `gmail.readonly` | read | none needed (read-only) |
-| Slack (M8) | channel/DM history, users (read) | read | none needed (read-only) |
+| Slack | `:read` and `:history` of channels, private channels, direct and group messages; `users:read` | read | none needed (read-only) |
 | GitHub | fine-grained token: actions, issues, pull requests (read) | read | none needed (read-only) |
 | AI news | public websites | read | none needed (read-only) |
 | Any write action | n/a | write | not available in V1 |
@@ -19,11 +19,14 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 ## Threats and defences
 | Threat | Defence |
 | --- | --- |
+| Slack text reaching Google | In a chat, the email agent sees the earlier questions, email answers and news answers, but nothing that the Slack agent or the chat agent said, because its search words go to Gmail. What you type yourself can still become a search word |
+| Somebody in Slack posing as the user | Lines of the user carry a mark that is removed from every other name |
 | Prompt injection in an email | Read-only tools, so worst case is a bad summary; sender, subject and body sit in a labelled block, from which the closing tag is removed; sources are filled in by code. An email with a known wording is withheld from every model and listed as suspicious; the critic agent looks for others and adds a note (ADR 0008) |
 | Email text posing as part of the briefing | Markdown characters in email text are escaped, so it cannot add headings, pictures or links with another text. A plain web address can still be clickable in some viewers |
 | An email that makes the agent drop other emails | The briefing names, by code, the emails from people and programs that were read but not listed |
+| Prompt injection in a Slack message or a channel name | As with email: the only tool reads, the text sits in a labelled block, a message with a known wording is withheld and its conversation listed as suspicious, and the critic agent looks for others. An answer with a doubt is not kept in the chat |
 | Prompt injection in a news article | The model that reads it has no tools and sees no personal data, so the worst case is a bad summary; the text sits in a labelled block |
-| Email content reaching the news agent | The planner and the news agent see only the question that the user just asked. In a chat, the news agent also gets its own last answer, but nothing that the email agent or the chat agent said (ADR 0011). If a question needs both, each gets its part, or the whole question if the part points back to it. Within a question the agents never see each other's results, and code, not a model, puts their answers together (ADR 0009) |
+| Email content reaching the news agent | The planner and the news agent see only the question that the user just asked. In a chat, the news agent also gets its own last answer, but nothing that the email, Slack or chat agent said (ADR 0011). If a question needs both, each gets its part, or the whole question if the part points back to it. Within a question the agents never see each other's results, and code, not a model, puts their answers together (ADR 0009) |
 | An email that steers later chats | An answer about email is not kept if the critic doubted an email in it or did not finish its check, and no answer is kept if it holds a known order to an AI; suspicious emails are left out of it. What is kept sits in a labelled block. In a chat, the email agent also sees earlier news answers; its only tool reads mail, so the worst case is a wrong answer or odd search words sent to Gmail. An order that both the rules and the critic miss can still come back in later chats, until it is deleted |
 | A headline that steers the news agent | The model that picks headlines has no tools and can only answer with numbers from the list. The worst case is a wrong pick |
 | Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline. Which article is opened can depend on the user's question, so a site could guess the topic of interest |
@@ -31,6 +34,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | A draft leaking through the clipboard | It is copied only when the user types `c`, and marked so that Windows keeps it out of the clipboard history and its cloud copy. Other clipboard programs may ignore that, and so does selecting the text in the terminal |
 | Terminal codes in an email | Control characters are removed before printing, also for news |
 | OAuth token theft | Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
+| A write to Slack | Only scopes that read are asked for, any other grant is refused and ended, and the code can call only methods that read, besides those for signing in and out |
+| Theft of the Slack token | Only in Windows Credential Manager. It has no end date, so `harness --logout slack` ends it at Slack too. Programs that run as the same Windows user can still read it |
 | GitHub token theft | The token is only in Windows Credential Manager, and only GitHub's API gets it. Tokens that start with anything but `github_pat_` are refused. The harness cannot check the permissions of a token, so the user must keep the form as it opens |
 | A write to GitHub | The code has no GitHub request but GET, and the form for the token asks only for read permissions |
 | A title on GitHub that gives orders or poses as part of the update | No model reads it. In the terminal it stays on one line; on the page it is escaped, there are no scripts, and links lead only to github.com |
@@ -55,7 +60,7 @@ Commands with `--fake` keep everything in `demo.db` instead. It holds no real ma
 
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not
-the text of an email. So are chats: your questions, the answers with senders, subjects and summaries, and a vector of each, from which parts of the text could be guessed. `/forget` in the chat deletes them, but not the questions in the list of tasks and the search words in the audit log. An open chat deletes old rows once a day. An answer that repeats an older one counts from its own day. Critic flags hold only email IDs and our own words. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than
+the text of an email. So are chats: your questions, the answers with senders, subjects, Slack channels and summaries, and a vector of each, from which parts of the text could be guessed. `/forget` in the chat deletes them, but not the questions in the list of tasks and the search words in the audit log. An open chat deletes old rows once a day. An answer that repeats an older one counts from its own day. Critic flags hold only email IDs and our own words. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than
 `HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
 nothing is deleted. Backups and the drive itself can still hold older copies.
 `github-update.html` in the same folder is the last GitHub page, with titles from private repositories. The next one replaces it,

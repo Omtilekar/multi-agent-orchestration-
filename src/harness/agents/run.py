@@ -16,6 +16,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from harness.connectors.gmail import Inbox
+from harness.connectors.slack import Workspace
 from harness.core.audit import AuditPlugin, save_critic_flag
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, LocalLlm
@@ -41,6 +42,8 @@ class Run:
     audit: AuditRepository
     board: TaskBoard
     now: datetime
+    workspace: Workspace | None = None
+    """None if the user has not connected Slack."""
     _open: dict[str, Task] = field(default_factory=dict, init=False)
 
     def begin(self, agent: str, goal: str) -> None:

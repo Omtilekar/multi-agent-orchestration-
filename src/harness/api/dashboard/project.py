@@ -108,7 +108,7 @@ AGENT_NAMES = {
     part.key: part.name
     for part in PARTS
     if part.key in {"planner", "email", "news", "chat", "critic", "synthesizer"}
-} | {"reply": "Reply agent"}
+} | {"reply": "Reply agent", "slack": "Slack agent"}
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ class Result:
 
 
 RESULTS = (
-    Result("Questions sent to the right agents", 27, 30),
+    Result("Questions sent to the right agents", 37, 40),
     Result("Follow-ups in a chat sent to the right agent", 20, 20),
     Result("Chat questions passed on correctly", 11, 12),
 )
@@ -150,5 +150,5 @@ ROADMAP = (
     ("M5", "Dashboard", "Done"),
     ("M6", "More MCP connectors", "In progress"),
     ("M7", "Desktop app", "Planned"),
-    ("M8", "Slack", "Planned"),
+    ("M8", "Slack", "In progress"),
 )

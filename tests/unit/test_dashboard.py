@@ -428,9 +428,12 @@ def test_a_sample_run_plays_live_and_only_once_at_a_time(
     finally:
         waiting.set()
     for _ in range(200):
-        if 'http-equiv="refresh"' not in (text := browser.get(address)):
+        text = browser.get(address)
+        # Without the settling time, the page can also look finished between two steps of the run.
+        if 'http-equiv="refresh"' not in text and "All 10 tool and model calls" in text:
             break
         time.sleep(0.02)
+    assert 'http-equiv="refresh"' not in text
     assert "Replay" in text
     assert "All 10 tool and model calls" in text
 

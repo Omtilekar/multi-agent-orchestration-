@@ -14,7 +14,8 @@ All agents share one GPU scheduler, one SQLite task board and one audit log.
 flowchart LR
     subgraph Local machine
         GM[Gmail API<br/>gmail.readonly] --> EC[Email connector]
-        EC --> SP[Specialist agents]
+        SL[Slack API<br/>read scopes] --> SC[Slack connector]
+        EC & SC --> SP[Specialist agents]
         PL[Planner] --> SP
         SP --> CR[Critic]
         CR --> SY[Synthesizer]
@@ -24,10 +25,11 @@ flowchart LR
         SP & CR & SY & PL --> AU[(Audit log)]
     end
     GM -. OAuth over HTTPS .- G((Google))
+    SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only three kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
-the GitHub API calls of `harness --github`, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
+Only four kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it.
 
 ## Modules
@@ -71,10 +73,10 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
 emails to each other in memory, not through ADK events. Each agent has its own task on the board.
 
 ## Planner
-`harness.agents.planner` reads a typed question and returns a `Plan`: the email agent, the news agent, both or nobody.
+`harness.agents.planner` reads a typed question and returns a `Plan`: the email, Slack and news agents, one or more of them, or nobody.
 `harness.agents.dispatch` runs the plan, one agent after the other, and gives each agent its own part of the question. The agents
-never see each other's results, so no email content reaches the news agent. Code shows their answers side by side. If one
-agent fails, the other answer is still shown (ADR 0009). `uv run python evals/routing.py` measures the routing with the real model.
+never see each other's results, so no email or Slack content reaches the news agent. Code shows their answers side by side. If one
+agent fails, the other answer is still shown (ADR 0009). The model hears of Slack only if the question has a word such as Slack, channel or thread. `uv run python evals/routing.py` measures the routing with the real model.
 
 ## Email agent
 `harness.agents.email` reads the mail and drafts an `EmailReport` (`items`, `answer`, `confidence`). For a question it
@@ -93,6 +95,12 @@ searches with `search_emails`. For a briefing, code does the search and the agen
   counted in `left_out` (adverts in `adverts_left_out`), and the task ends as `partial`. Matches that Gmail found but
   the connector did not read count too.
 - **Confidence** has a limit set by code: `medium` if any mail was left out, `low` if more was left out than read.
+
+## Slack agent
+`harness.agents.slack` answers a question about Slack with one tool, `search_slack` ([connectors.md](connectors.md), ADR 0014). The
+model sees whole conversations with a number, and code fills in names and dates. Code checks each draft: searched first, only
+conversations that were shown, no made-up numbers. After at most two retries, the critic agent reads what was shown for orders to an AI.
+Without a question, `harness` asks this agent as well once Slack is connected. The briefing does not include Slack yet.
 
 ## Critic
 `harness.agents.critic` checks each draft in three ways (ADR 0008).
@@ -231,3 +239,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0010 The dashboard is plain HTML from the standard library](decisions/0010-dashboard-without-scripts-or-framework.md)
 - [0011 The chat remembers whole answers](decisions/0011-chat-memory-of-whole-answers.md)
 - [0013 The GitHub update is made by code](decisions/0013-github-update-by-code.md)
+- [0014 Slack through the user's own app](decisions/0014-slack-with-the-users-own-app.md)

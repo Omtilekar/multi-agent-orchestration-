@@ -9,7 +9,7 @@ from datetime import datetime
 from harness.schemas import ChatTurn
 from harness.storage.database import Database
 
-_TURN = "id, session_id, run_id, asked_at, made_up, question, email, news, chat"
+_TURN = "id, session_id, run_id, asked_at, made_up, question, email, slack, news, chat"
 
 
 class ChatRepository:
@@ -21,9 +21,9 @@ class ChatRepository:
             connection.execute(
                 """
                 INSERT INTO chat_turns (id, session_id, run_id, asked_at, made_up, question,
-                    email, news, chat)
+                    email, slack, news, chat)
                 VALUES (:id, :session_id, :run_id, :asked_at, :made_up, :question,
-                    :email, :news, :chat)
+                    :email, :slack, :news, :chat)
                 """,
                 turn.model_dump(mode="json"),
             )

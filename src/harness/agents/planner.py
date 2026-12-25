@@ -15,10 +15,11 @@ from harness.schemas import (
     ChatContext,
     Plan,
     PlanReport,
+    PlanReportWithSlack,
     PlanStep,
     Specialist,
     TaskStatus,
-    Topic,
+    TopicWithSlack,
 )
 
 AGENT_NAME = "planner"
@@ -37,7 +38,19 @@ _CONVERSATION = re.compile(
     r"|^(?:say|repeat|hello|hi|great|ok|okay)\b",
     re.IGNORECASE,
 )
-_AGENTS = {Topic.INBOX: Specialist.EMAIL, Topic.AI_NEWS: Specialist.NEWS}
+# Bonsai sorts email and news worse when Slack is a topic too. So it hears of Slack only if one of these
+# words is in the question. "Channel" and "thread" can mean something else, which the model then decides.
+_MAY_BE_SLACK = re.compile(
+    r"\b(?:slack|channels?|threads?|dms?|direct messages?|(?:team|group) chats?)\b|(?<!\w)#[a-z]",
+    re.IGNORECASE,
+)
+# As a place, not as the company that sends invoices.
+_ON_SLACK = re.compile(r"\b(?:on|in|and|or|from my|my)\s+slack\b", re.IGNORECASE)
+_AGENTS: dict[str, Specialist] = {
+    TopicWithSlack.INBOX: Specialist.EMAIL,
+    TopicWithSlack.AI_NEWS: Specialist.NEWS,
+    TopicWithSlack.SLACK: Specialist.SLACK,
+}
 
 # The examples must not be in evals/, or the score says nothing about new questions.
 _INSTRUCTION = """\
@@ -50,8 +63,8 @@ Topics:
   change an email.
 - ai_news: public news about artificial intelligence. AI models, products, companies, research and laws,
   and questions about one such story or article.
-- other: everything else. Other news, such as politics, general knowledge, calculations, writing or
-  translating a text, the weather, a calendar, files and chat apps.
+{slack_topic}- other: everything else. Other news, such as politics, general knowledge, calculations, writing or
+  translating a text, the weather, a calendar, files and {chat_apps}.
 
 Rules:
 - Most questions have one part. Make more parts only if the user asks for different things.
@@ -63,10 +76,26 @@ Examples:
 "What did Samsung send me?" -> inbox
 "What is Samsung planning with AI?" -> ai_news
 "Explain the story about AI that writes music" -> ai_news
-"Who is the president of France?" -> other
+{slack_examples}"Who is the president of France?" -> other
 "Has the plumber answered, and what time is it in Tokyo?" -> two parts: "Has the plumber answered?" is
 inbox, "What time is it in Tokyo?" is other
 """
+_WITHOUT_SLACK = _INSTRUCTION.format(slack_topic="", chat_apps="chat apps", slack_examples="")
+_WITH_SLACK = _INSTRUCTION.format(
+    slack_topic="""\
+- slack: the user's messages in Slack, the chat app of the user's team. What people wrote in a channel, a
+  thread, a direct message (DM) or the team chat. Also requests to post or answer there. An email thread
+  is inbox, and so is an email that the company Slack sent.
+""",
+    chat_apps="other chat apps",
+    slack_examples="""\
+"What is new in the marketing channel?" -> slack
+"Did anybody mention me on Slack?" -> slack
+"What came out of the thread on the office move?" -> slack
+"Did Ana send the photos by email or on Slack?" -> two parts: "Did Ana send the photos by email?" is
+inbox, "Did Ana send the photos on Slack?" is slack
+""",
+)
 
 
 async def make_plan(run: Run, question: str, context: ChatContext | None = None) -> Plan:
@@ -101,29 +130,33 @@ def _for_chat(plan: Plan, question: str, context: ChatContext) -> Plan:
         last = context.recent[-1]
         agents += [Specialist.EMAIL] if last.email else []
         agents += [Specialist.NEWS] if last.news else []
+        agents += [Specialist.SLACK] if last.slack else []
     return Plan(
         steps=[PlanStep(agent=agent, question=question) for agent in agents or [Specialist.CHAT]]
     )
 
 
 async def _ask(run: Run, question: str) -> Plan:
-    agent = run.agent(AGENT_NAME, _INSTRUCTION, PlanReport, MAX_OUTPUT_TOKENS)
+    slack = bool(_MAY_BE_SLACK.search(question))
+    output = PlanReportWithSlack if slack else PlanReport
+    instruction = _WITH_SLACK if slack else _WITHOUT_SLACK
+    agent = run.agent(AGENT_NAME, instruction, output, MAX_OUTPUT_TOKENS)
     message = question
     for _ in range(MAX_ATTEMPTS):
         try:
-            return _checked(PlanReport.model_validate_json(await run.ask(agent, message)), question)
+            return _checked(output.model_validate_json(await run.ask(agent, message)), question)
         except ValidationError:
             message = f"{question}\n\n(Your last plan was not valid. Keep to the given fields.)"
     return Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)], fallback=True)
 
 
-def _checked(report: PlanReport, question: str) -> Plan:
+def _checked(report: PlanReport | PlanReportWithSlack, question: str) -> Plan:
     """One step per agent. If all parts have the same topic, the agent gets the user's own words, because
     a small model can lose a detail when it repeats them."""
-    parts: dict[Topic, list[str]] = {}
+    parts: dict[str, list[str]] = {}
     for part in report.parts:
         parts.setdefault(part.topic, []).append(part.question)
-    not_covered = " ".join(parts.get(Topic.OTHER, []))
+    not_covered = " ".join(parts.get(TopicWithSlack.OTHER, []))
     if len(parts) == 1:
         parts = {topic: [question] for topic in parts}
     else:
@@ -131,12 +164,16 @@ def _checked(report: PlanReport, question: str) -> Plan:
             topic: [_with_context(part, question) for part in texts]
             for topic, texts in parts.items()
         }
+    steps = [
+        PlanStep(agent=_AGENTS[topic], question=" ".join(questions)[:MAX_GOAL_CHARS])
+        for topic, questions in parts.items()
+        if topic in _AGENTS
+    ]
+    # "By mail or on Slack?": the model may see one part and pick one place.
+    if steps and TopicWithSlack.SLACK not in parts and _ON_SLACK.search(question):
+        steps.append(PlanStep(agent=Specialist.SLACK, question=question[:MAX_GOAL_CHARS]))
     return Plan(
-        steps=[
-            PlanStep(agent=_AGENTS[topic], question=" ".join(questions)[:MAX_GOAL_CHARS])
-            for topic, questions in parts.items()
-            if topic in _AGENTS
-        ],
+        steps=steps,
         not_covered=not_covered[:MAX_NOT_COVERED_CHARS] or None,
     )
 

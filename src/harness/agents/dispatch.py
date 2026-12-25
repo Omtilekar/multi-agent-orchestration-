@@ -1,6 +1,6 @@
 """Runs a plan. Each agent gets only its own part of the user's question.
 
-The agents never see each other's results: an email must not reach the news agent, or decide which
+The agents never see each other's results: an email or a Slack message must not reach the news agent, or decide which
 article is requested from a website. So their answers are put side by side by code, not by a model.
 """
 
@@ -10,10 +10,11 @@ import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.agents.chat import answer_from_chats, for_email, for_news
+from harness.agents.chat import answer_from_chats, for_email, for_news, for_slack
 from harness.agents.flow import answer_question
 from harness.agents.news import answer_from_news
 from harness.agents.run import Run
+from harness.agents.slack import answer_from_slack
 from harness.connectors.news import NewsError, open_news
 from harness.llm import run_context
 from harness.schemas import (
@@ -22,6 +23,7 @@ from harness.schemas import (
     EmailResult,
     NewsAnswer,
     Plan,
+    SlackResult,
     Specialist,
     TaskStatus,
 )
@@ -32,6 +34,7 @@ class Answer:
     email: EmailResult | None = None
     news: NewsAnswer | None = None
     chat: ChatAnswer | None = None
+    slack: SlackResult | None = None
     failures: dict[Specialist, Exception] = field(default_factory=dict)
     """Agents that failed while another one had an answer. Never show or log the message of an error
     that is not one of ours: it can quote an email."""
@@ -50,6 +53,10 @@ async def carry_out(
                 answer.email = await answer_question(
                     run, step.question, for_email(run, context, step.question)
                 )
+            elif step.agent is Specialist.SLACK:
+                answer.slack = await answer_from_slack(
+                    run, step.question, for_slack(run, context, step.question)
+                )
             elif step.agent is Specialist.CHAT:
                 chat = await _ask_chat(run, step.question, context)
                 if chat.look_in_email and Specialist.EMAIL not in plan.agents:
@@ -65,7 +72,7 @@ async def carry_out(
                 )
         except Exception as error:
             answer.failures[step.agent] = error
-    if answer.failures and not (answer.email or answer.news or answer.chat):
+    if answer.failures and not (answer.email or answer.news or answer.chat or answer.slack):
         raise next(iter(answer.failures.values()))
     return answer
 

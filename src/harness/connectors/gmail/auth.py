@@ -6,6 +6,7 @@ import base64
 import hashlib
 import os
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -113,7 +114,7 @@ def log_in(
     client = _read_client(folder)
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(32)
-    with _Loopback(state) as loopback:
+    with Loopback(state) as loopback:
         open_browser(_consent_url(client, loopback.url, verifier, state))
         code = loopback.wait()
     tokens = _request_tokens(
@@ -208,15 +209,16 @@ def _request_tokens(send: Send, fields: Mapping[str, str]) -> _Tokens:
         raise GmailAnswerUnreadableError from None
 
 
-class _Loopback:
+class Loopback:
     """A web server on this computer only, for the one request that brings the browser back."""
 
-    def __init__(self, state: str) -> None:
+    def __init__(self, state: str, port: int = 0) -> None:
+        """Port 0 is any free one. Slack only comes back to a port that it knows."""
         self._answers: Queue[str | None] = Queue()
-        self._server = _Server(("127.0.0.1", 0), _handler(state, self._answers))
+        self._server = _Server(("127.0.0.1", port), _handler(state, self._answers))
         self.url = f"http://127.0.0.1:{self._server.server_port}"
 
-    def __enter__(self) -> _Loopback:
+    def __enter__(self) -> Loopback:
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self
 
@@ -239,7 +241,8 @@ class _Loopback:
 
 class _Server(ThreadingHTTPServer):  # threads, because browsers open connections they do not use
     daemon_threads = True
-    allow_reuse_address = False  # on Windows it would let another program take the same port
+    # On Windows it would let another program take the same port. Elsewhere a second sign-in needs it.
+    allow_reuse_address = sys.platform != "win32"
 
 
 def _handler(state: str, answers: Queue[str | None]) -> type[BaseHTTPRequestHandler]:
