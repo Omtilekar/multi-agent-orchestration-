@@ -8,11 +8,22 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from harness.connectors.gmail.inbox import Inbox
-from harness.schemas import Email, EmailSearchResult, EmailView
+from harness.core.injection import gives_orders_to_an_ai, may_give_orders_to_an_ai
+from harness.schemas import Email, EmailSearchResult, EmailView, SenderKind
 
 MAX_BODY_CHARS = 1000
+MAX_ADVERT_CHARS = 200
+"""An advert is recognised from its first lines, and more of it would push out other mail."""
 MAX_HEADER_CHARS = 200
 MAX_DAYS = 90
+
+# Who gets the text budget first.
+_RANK = {
+    SenderKind.PERSON: 0,
+    SenderKind.AUTOMATED: 0,
+    SenderKind.BULK: 1,
+    SenderKind.ADVERTISING: 2,
+}
 
 _TAG = "untrusted_email"
 _TAG_IN_TEXT = re.compile(_TAG, re.IGNORECASE)
@@ -27,23 +38,34 @@ class EmailTools:
 
     def __init__(self, inbox: Inbox, now: datetime, max_bytes: int) -> None:
         self._inbox = inbox
-        self._now = now
+        self.now = now
         self._max_bytes = max_bytes
         self._bytes_left = max_bytes
         self._left_out: set[str] = set()
+        self._adverts_left_out: set[str] = set()
         self._numbers: dict[str, int] = {}
         self.shown: dict[int, Email] = {}
         """Every email the model has seen, by the number it was given."""
+        self.withheld: set[int] = set()
+        """The shown emails that give orders to an AI. The model gets none of their text."""
+        self.in_doubt: set[int] = set()
+        """The shown emails that may do so."""
         self.searches = 0
+        """In this prompt."""
 
     def start_prompt(self) -> None:
         """The model starts again with an empty context, so the whole budget is free."""
         self._bytes_left = self._max_bytes
+        self.searches = 0
 
     @property
     def left_out(self) -> int:
-        """Emails that matched a search but were never shown."""
+        """Emails that matched a search but were never shown, without adverts."""
         return len(self._left_out - self._numbers.keys())
+
+    @property
+    def adverts_left_out(self) -> int:
+        return len(self._adverts_left_out - self._numbers.keys())
 
     async def search_emails(
         self, words: str = "", days: int = 7, unread_only: bool = False
@@ -56,42 +78,81 @@ class EmailTools:
             days: How many days to look back. 1 is today only, 2 is today and yesterday.
             unread_only: Set to true to get only unread emails.
         """
-        midnight = self._now.replace(hour=0, minute=0, second=0, microsecond=0)
+        midnight = self.now.replace(hour=0, minute=0, second=0, microsecond=0)
         since = midnight - timedelta(days=min(max(days, 1), MAX_DAYS) - 1)
         # In a thread, so the wait for Gmail does not hold up other agents.
         found = await asyncio.to_thread(self._inbox.search, words.split(), since, unread_only)
         self.searches += 1
 
+        missed = set(found.not_loaded)
+        adverts_missed = set(found.adverts_not_loaded)
+        fitting: set[str] = set()
+        for email in sorted(found.emails, key=lambda email: _RANK[email.kind]):
+            # The real number comes later and has at most this many digits.
+            size = len(self._view(999, email).model_dump_json().encode())
+            if size <= self._bytes_left:
+                self._bytes_left -= size
+                fitting.add(email.id)
+            elif email.kind is SenderKind.ADVERTISING:
+                adverts_missed.add(email.id)
+            else:
+                missed.add(email.id)
+        self._left_out |= missed
+        self._adverts_left_out |= adverts_missed
+
         views: list[EmailView] = []
-        missed = list(found.not_loaded)
+        withheld = 0
         for email in found.emails:
-            number = self._numbers.get(email.id, len(self._numbers) + 1)
-            view = self._view(number, email)
-            size = len(view.model_dump_json().encode())
-            if size > self._bytes_left:
-                missed.append(email.id)
-                continue
-            self._bytes_left -= size
-            self._numbers[email.id] = number
-            self.shown[number] = email
-            views.append(view)
-        self._left_out.update(missed)
-        return EmailSearchResult(emails=views, left_out=len(missed))
+            if email.id in fitting:
+                number = self._numbers.setdefault(email.id, len(self._numbers) + 1)
+                self.shown[number] = email
+                if _gives_orders(email):
+                    self.withheld.add(number)
+                    withheld += 1
+                elif may_give_orders_to_an_ai(f"{email.subject}\n{email.body}"):
+                    self.in_doubt.add(number)
+                if number not in self.withheld:
+                    views.append(self._view(number, email))
+        return EmailSearchResult(
+            emails=views,
+            withheld=withheld,
+            left_out=len(missed),
+            adverts_left_out=len(adverts_missed),
+        )
+
+    def views(self) -> list[EmailView]:
+        """Every email whose text the model has seen, as it saw it."""
+        return [
+            self._view(number, email)
+            for number, email in self.shown.items()
+            if number not in self.withheld
+        ]
 
     def _view(self, number: int, email: Email) -> EmailView:
         body = _visible(email.body)
+        limit = MAX_ADVERT_CHARS if email.kind is SenderKind.ADVERTISING else MAX_BODY_CHARS
         text = (
-            f"From: {_visible(email.sender)[:MAX_HEADER_CHARS]}\n"
-            f"Subject: {_visible(email.subject)[:MAX_HEADER_CHARS]}\n\n{body[:MAX_BODY_CHARS]}"
+            f"From: {short_header(email.sender)}\n"
+            f"Subject: {short_header(email.subject)}\n\n{body[:limit]}"
         )
         text = _TAG_IN_TEXT.sub("[removed]", text)  # so an email cannot end its own block
         return EmailView(
             number=number,
-            received=describe_time(email.received_at, self._now),
+            received=describe_time(email.received_at, self.now),
             unread=email.unread,
-            cut=len(body) > MAX_BODY_CHARS,
+            kind=email.kind,
+            cut=len(body) > limit,
             text=f"<{_TAG}>\n{text}\n</{_TAG}>",
         )
+
+
+def short_header(text: str) -> str:
+    """A sender or subject as a model may see it."""
+    return _visible(text)[:MAX_HEADER_CHARS]
+
+
+def _gives_orders(email: Email) -> bool:
+    return gives_orders_to_an_ai(f"{email.sender}\n{email.subject}\n{email.body}")
 
 
 def _visible(text: str) -> str:

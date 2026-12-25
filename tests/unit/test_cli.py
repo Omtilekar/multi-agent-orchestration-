@@ -42,6 +42,23 @@ def test_render_shows_source_and_quoted_deadline() -> None:
 
 def test_render_says_what_was_not_read() -> None:
     assert "Not read: 3 more matching emails." in cli.render(result(left_out=3), NOW)
+    text = cli.render(result(left_out=3, adverts_left_out=70), NOW)
+    assert "Not read: 3 more matching emails and 70 adverts." in text
+
+
+def test_junk_is_only_named_next_to_other_mail() -> None:
+    items = [
+        EmailItem(email_id="a", category=EmailCategory.REPLY, summary="Sign it."),
+        EmailItem(email_id="b", category=EmailCategory.JUNK, summary="Claim it."),
+    ]
+    sources = [
+        EmailSource(email_id=name, sender="s", subject=f"About {name}", received_at=NOW)
+        for name in "ab"
+    ]
+    text = cli.render(result(items=items, sources=sources), NOW)
+    assert "Sorted as junk: About b" in text
+    assert "Claim it." not in text
+    assert "[junk]" in cli.render(result(items=items[1:], sources=sources), NOW)
 
 
 def test_control_characters_are_not_printed(capsys: pytest.CaptureFixture[str]) -> None:

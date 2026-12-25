@@ -16,10 +16,12 @@ Setup for the user: [gmail-setup.md](gmail-setup.md). Why there is no client lib
 - `google.py` is the only module that talks to Google. It allows three addresses, follows no redirects and retries
   when Gmail is busy. Google's error messages are dropped, because they can quote the request.
 - `auth.py` signs in and out. `credentials.py` keeps the refresh token in Windows Credential Manager.
-- `real.py` searches the inbox only, not spam, trash or archived mail. It reads the 25 newest matches and reports the IDs
-  of the others (at most 475). Each of the model's words is quoted, so it cannot act as a Gmail operator. Gmail
+- `real.py` searches the inbox only, not spam, trash or archived mail. It reads the 50 newest matches and reports the IDs
+  of the others (at most 450). If there are more than 50, mail that Gmail sorted as promotions comes last. Each of the model's words is quoted, so it cannot act as a Gmail operator. Gmail
   matches whole words, while the made-up inbox also matches parts of words.
-- `message.py` prefers the plain text of an email, else turns its HTML into text without hidden parts. Attachments
+- `message.py` works out who is behind an email: `advertising` if Gmail put it in promotions, `bulk` if it has an
+  unsubscribe header or comes from a social site, `automated` if it comes from a no-reply address, else `person`. Mail from a
+  discussion list counts as `person`. It prefers the plain text of an email, else turns its HTML into text without hidden parts. Attachments
   are never read. An email that cannot be read is skipped and counted as not read. Long links are cut to their site, to save context.
 
 ## AI news

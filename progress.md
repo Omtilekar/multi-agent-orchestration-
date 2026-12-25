@@ -3,8 +3,8 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 007 read-only Gmail (done)
-**Next task:** 008, synthesizer and briefing graph
+**Last task:** 008 email sorting, 009 daily briefing, 010 critic loop
+**Next task:** 012, not chosen yet (M2 planner routing is next on the roadmap)
 
 ## State
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
@@ -16,8 +16,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - Default local model: `ollama_chat/bonsai-2:9b` (ADR 0005), set through `HARNESS_MODEL`.
   Thinking is off unless `HARNESS_THINK=true`.
 - Rows older than `HARNESS_RETENTION_DAYS` (default 30) are deleted at each start (`harness.core.retention`).
-- `uv run harness "<question>"` (`harness.cli`) runs the only agent so far, `harness.agents.email`, on the
-  user's Gmail inbox. `--fake` uses the made-up inbox in `tests/fixtures/emails/`.
+- `uv run harness "<question>"` (`harness.cli`) runs the email agent and the critic on the user's Gmail inbox.
+  `uv run harness --briefing` adds the synthesizer, prints a Markdown briefing and saves one per day.
+  `--fake` uses the made-up inbox in `tests/fixtures/emails/`. The graphs are in `harness.agents.flow`.
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
   `harness.agents.news` summarizes the one the user picks. Not yet tried on the real sites.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
@@ -25,12 +26,14 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 
 ## Known gaps
 - A crash leaves its tasks `running` until they are old enough to be deleted.
-- On the real inbox, Bonsai marked marketing mail as `urgent` or `reply`, with high confidence.
+- The new sorting and the briefing have only been tried on made-up mail, not on the real inbox.
+- Adverts without an unsubscribe header or Gmail's promotions label pass as mail from a person. Only the model sorts them.
+- A busy day can still have more mail than fits. The briefing says how many were not read.
 - The cause of the first failed Gmail question is not confirmed. If it returns, run `harness --check`: it tests the
   connection without showing mail.
 - White or tiny text in an HTML email still reaches the model.
-- A question takes about 13 s, of which only about 3 s is the model. The rest is not profiled yet.
-- "What needs my attention?" also lists the newsletter, and the summary of a scam email can read like a to-do.
+- A briefing takes about 16 s, of which about 6 s is the model. The rest is not profiled yet; about 5 s of it
+  passes before the first model call.
 - Ollama cloud models are blocked by tag only; a local alias of one would pass.
 - The protect_paths hook does not cover the PowerShell tool.
 

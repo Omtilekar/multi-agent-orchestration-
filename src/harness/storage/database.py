@@ -59,6 +59,15 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX tool_calls_run ON tool_calls (run_id)",
         "CREATE INDEX tasks_run ON tasks (run_id)",
     ),
+    (
+        """
+        CREATE TABLE briefings (
+            day TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            content TEXT NOT NULL
+        ) STRICT
+        """,
+    ),
 )
 
 

@@ -18,7 +18,9 @@ feeds and for the articles the user opens, and nothing else. A cloud model may o
 ## Threats and defences
 | Threat | Defence |
 | --- | --- |
-| Prompt injection in an email | Read-only tools, so worst case is a bad summary; sender, subject and body sit in a labelled block, from which the closing tag is removed; sources are filled in by code; critic flags it (M3) |
+| Prompt injection in an email | Read-only tools, so worst case is a bad summary; sender, subject and body sit in a labelled block, from which the closing tag is removed; sources are filled in by code. An email with a known wording is withheld from every model and listed as suspicious; the critic agent looks for others and adds a note (ADR 0008) |
+| Email text posing as part of the briefing | Markdown characters in email text are escaped, so it cannot add headings, pictures or links with another text. A plain web address can still be clickable in some viewers |
+| An email that makes the agent drop other emails | The briefing names, by code, the emails from people and programs that were read but not listed |
 | Prompt injection in a news article | The model that reads it has no tools and sees no personal data, so the worst case is a bad summary; the text sits in a labelled block |
 | Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline |
 | Terminal codes in an email | Control characters are removed before printing, also for news |
@@ -33,7 +35,8 @@ feeds and for the articles the user opens, and nothing else. A cloud model may o
 
 ## What the database holds
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
-request, up to 1000 characters) are stored as text. It is not encrypted. Each question to the harness first deletes rows older than
+request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not
+the text of an email. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than
 `HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
 nothing is deleted. Backups and the drive itself can still hold older copies.
 A result hash is not anonymous: a short result can be guessed from it.

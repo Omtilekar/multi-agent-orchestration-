@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from harness.schemas.briefing import Briefing, BriefingDraft, CriticReport
 from harness.schemas.email import (
     Confidence,
     Email,
@@ -14,6 +15,7 @@ from harness.schemas.email import (
     EmailView,
     FoundEmails,
     ReportItem,
+    SenderKind,
 )
 from harness.schemas.model_call import ModelCallRecord, ModelCallStatus
 from harness.schemas.news import Article, Headline, HeadlineList, NewsReport, NewsSummary
@@ -23,7 +25,10 @@ from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 __all__ = [
     "MAX_GOAL_CHARS",
     "Article",
+    "Briefing",
+    "BriefingDraft",
     "Confidence",
+    "CriticReport",
     "Email",
     "EmailCategory",
     "EmailItem",
@@ -40,6 +45,7 @@ __all__ = [
     "NewsReport",
     "NewsSummary",
     "ReportItem",
+    "SenderKind",
     "Task",
     "TaskStatus",
     "ToolCallRecord",

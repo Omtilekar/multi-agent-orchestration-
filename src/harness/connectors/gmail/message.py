@@ -8,12 +8,16 @@ from datetime import UTC, datetime
 from email.errors import MessageError
 from email.header import decode_header, make_header
 from email.message import Message
+from email.utils import parseaddr
 from html import unescape
 from html.parser import HTMLParser
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from harness.schemas import Email
+from harness.schemas import Email, SenderKind
+
+ADVERTS_LABEL = "CATEGORY_PROMOTIONS"
+_NO_REPLY = re.compile(r"[^@]*(?:no|do-?not|dont)[-_.]?reply", re.IGNORECASE)
 
 
 class _GmailModel(BaseModel):
@@ -54,8 +58,21 @@ class GmailMessage(_GmailModel):
             subject=_storable(_decoded(self.payload.header("subject"))),
             received_at=datetime.fromtimestamp(self.internalDate / 1000, UTC),
             unread="UNREAD" in self.labelIds,
+            kind=self._kind(),
             body=_storable(self._body()),
         )
+
+    def _kind(self) -> SenderKind:
+        if ADVERTS_LABEL in self.labelIds:
+            return SenderKind.ADVERTISING
+        no_reply = bool(_NO_REPLY.match(parseaddr(self.payload.header("from"))[1]))
+        # People do write through discussion lists, which have an address to post to.
+        discussion = bool(self.payload.header("list-post")) and not no_reply
+        if "CATEGORY_SOCIAL" in self.labelIds or (
+            self.payload.header("list-unsubscribe") and not discussion
+        ):
+            return SenderKind.BULK
+        return SenderKind.AUTOMATED if no_reply else SenderKind.PERSON
 
     def _body(self) -> str:
         texts = [_text(self.payload, kind) for kind in ("text/plain", "text/html")]

@@ -6,6 +6,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Critic: checks each answer with code, sends it back at most twice, and warns about what is left. Emails with known
+  orders to an AI are withheld from the model, and a critic agent looks for others (task 010).
+- `harness --briefing` writes the daily briefing as Markdown and saves one per day (task 009).
 - `harness --news`: AI headlines from eight sites, and a summary by the local model of the one you pick. The news comes
   from a local MCP server (task 011).
 - `harness --check` tests the Gmail connection and prints only counts and error codes (task 007).
@@ -30,6 +33,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   hooks that protect personal data and format Python (task 001).
 
 ### Changed
+- `--fake` can be combined with `--briefing` (task 009).
+- Gmail searches read up to 50 emails, and adverts no longer push other mail out (task 008).
 - `harness` reads real Gmail by default. The made-up inbox needs `--fake` (task 007).
 - `search_emails` waits for the mailbox in a worker thread (task 007).
 - The default context is 8192 tokens, which still fits on the GPU with Bonsai (ADR 0005, task 005).
@@ -39,6 +44,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Ollama is reached at `127.0.0.1` by default. On Windows, `localhost` added about 0.25 s per call.
 
 ### Fixed
+- Adverts and other bulk mail are no longer marked `urgent` or `reply`, deadlines must be in the email, and confidence
+  is no longer `high` when mail was left out (task 008).
 - A Gmail search without matches no longer fails if Google sends an empty answer (task 007).
 - Email text can no longer reach the logs through the error message of a tool, or through a tool name the
   model made up (task 006).
