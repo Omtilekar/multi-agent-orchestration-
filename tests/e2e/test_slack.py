@@ -157,7 +157,7 @@ def test_no_slack_text_reaches_other_agents_or_a_log(
     for name in (None, "google_adk", "LiteLLM", "harness", "mcp"):
         caplog.set_level(logging.DEBUG, logger=name)
     ollama.replies["planner"] = [plan("slack", "inbox", "ai_news")]
-    assert cli.main(["--fake", "Anything new?"]) == 0
+    assert cli.main(["--fake", "Anything new in my mail, on Slack and in AI?"]) == 0
     assert any("demo account" in prompt for prompt in ollama.prompts["slack"])
     for role in ("planner", "email", "choice"):
         assert ollama.prompts[role]
@@ -208,6 +208,37 @@ def test_the_critic_can_doubt_a_conversation(
     out = capsys.readouterr().out
     assert 'Read this one yourself: "Raj Patel"' in out
     assert "Confidence: medium." in out
+
+
+@pytest.mark.parametrize(
+    ("question", "offered"),
+    [
+        ("Anything for me on slack?", True),
+        ("What is new in #random?", True),
+        ("Did Tom answer my DM?", True),
+        ("Has Raj finished the budget sheet?", False),
+        ("Is there news about AI?", False),
+    ],
+)
+def test_the_planner_hears_of_slack_only_if_the_question_may_be_about_it(
+    ollama: StubOllama, question: str, offered: bool
+) -> None:
+    ollama.replies["planner"] = [plan("other")]
+    assert cli.main(["--fake", question]) == 0
+    assert ("- slack: " in ollama.prompts["planner"][0]) is offered
+
+
+@pytest.mark.parametrize(
+    ("question", "asked"),
+    [("Did Raj write by mail or on Slack?", True), ("Did Slack send me an invoice?", False)],
+)
+def test_slack_is_asked_if_the_question_names_it_as_a_place(
+    ollama: StubOllama, question: str, asked: bool
+) -> None:
+    ollama.replies["planner"] = [plan("inbox")]
+    assert cli.main(["--fake", question]) == 0
+    assert ollama.prompts["email"]
+    assert bool(ollama.prompts["slack"]) is asked
 
 
 def test_the_default_question_asks_email_and_slack(
@@ -273,7 +304,7 @@ def test_what_was_said_about_slack_cannot_become_a_gmail_search(
 ) -> None:
     said = iter([QUESTION, "What else did he say?", "Did he also email me about that?", "/quit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(said))
-    ollama.replies["planner"] = [plan("slack"), plan("slack"), plan("inbox")]
+    ollama.replies["planner"] = [plan("slack"), plan("other"), plan("inbox")]
     assert cli.main(["--chat", "--fake"]) == 0
     prompt = ollama.prompts["email"][0]
     assert QUESTION in prompt, "it does see what the user asked before"

@@ -47,7 +47,16 @@ from harness.schemas.news import (
     NewsReport,
     NewsSummary,
 )
-from harness.schemas.plan import Plan, PlanPart, PlanReport, PlanStep, Specialist, Topic
+from harness.schemas.plan import (
+    Plan,
+    PlanPart,
+    PlanReport,
+    PlanReportWithSlack,
+    PlanStep,
+    Specialist,
+    Topic,
+    TopicWithSlack,
+)
 from harness.schemas.slack import (
     ConversationKind,
     ConversationView,
@@ -110,6 +119,7 @@ __all__ = [
     "Plan",
     "PlanPart",
     "PlanReport",
+    "PlanReportWithSlack",
     "PlanStep",
     "ReportItem",
     "RunStatus",
@@ -132,4 +142,5 @@ __all__ = [
     "ToolCallRecord",
     "ToolCallStatus",
     "Topic",
+    "TopicWithSlack",
 ]

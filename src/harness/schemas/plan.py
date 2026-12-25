@@ -28,13 +28,21 @@ class Topic(StrEnum):
 
     INBOX = "inbox"
     AI_NEWS = "ai_news"
-    SLACK = "slack"
     OTHER = "other"
     """No agent can look it up. The model needs a name for this: without one it picks some agent, or
     leaves out a part that an agent could answer."""
 
 
-class PlanPart(_PlanModel):
+class TopicWithSlack(StrEnum):
+    """The choice for a question that may be about Slack."""
+
+    INBOX = "inbox"
+    AI_NEWS = "ai_news"
+    SLACK = "slack"
+    OTHER = "other"
+
+
+class _Part(_PlanModel):
     # First, so that the model has written the part down when it sorts it.
     question: str = Field(
         min_length=1,
@@ -43,13 +51,26 @@ class PlanPart(_PlanModel):
         "The whole question if it asks for one thing.",
         repr=False,
     )
+
+
+class PlanPart(_Part):
     topic: Topic
+
+
+class PlanPartWithSlack(_Part):
+    topic: TopicWithSlack
 
 
 class PlanReport(_PlanModel):
     """What the planner model must return."""
 
     parts: list[PlanPart] = Field(min_length=1, max_length=6)
+
+
+class PlanReportWithSlack(_PlanModel):
+    """What the planner model must return for a question that may be about Slack."""
+
+    parts: list[PlanPartWithSlack] = Field(min_length=1, max_length=6)
 
 
 class PlanStep(_PlanModel):
