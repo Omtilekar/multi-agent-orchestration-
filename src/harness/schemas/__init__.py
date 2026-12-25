@@ -29,7 +29,7 @@ from harness.schemas.email import (
     SenderKind,
     SummaryReport,
 )
-from harness.schemas.feedback import Feedback, Verdict
+from harness.schemas.feedback import AlikeReport, Feedback, Verdict
 from harness.schemas.github import (
     FailedRun,
     GitHubThread,
@@ -116,6 +116,7 @@ __all__ = [
     "UPDATE_CHOICES",
     "Agenda",
     "AgentActivity",
+    "AlikeReport",
     "Article",
     "Briefing",
     "BriefingDraft",

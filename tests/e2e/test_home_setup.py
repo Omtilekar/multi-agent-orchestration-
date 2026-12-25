@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 from typing import cast
 
 from harness.api.home import Desk, Home
@@ -18,6 +19,7 @@ class QuietDesk:
 
     settings = HomeSettings(name="Om", cards=())
     feedback = ()
+    notes = SimpleNamespace(on=True, all=list)
     updated_at = None
     outside = None
     accounts: dict[str, object] = {}  # noqa: RUF012

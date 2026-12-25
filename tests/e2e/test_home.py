@@ -23,7 +23,7 @@ import pytest
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
 from harness import cli
-from harness.agents.lessons import sorting_examples
+from harness.agents.lessons import corrected
 from harness.agents.outside import OutsideNews, pretend_to_ask, pretend_to_connect
 from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
@@ -1190,25 +1190,48 @@ def _forms(text: str) -> str:
     return " ".join(re.findall(r"<button[^>]*>([^<]*)</button>", text))
 
 
-def test_a_mark_moves_a_mail_and_teaches_the_email_agent(page: Page, ollama: StubOllama) -> None:
+def _sort_again(page: Page) -> None:
+    page.desk.sorting.value = None
+    page.desk._sorted = ()
+    page.post("/refresh")
+
+
+def test_a_mark_moves_a_mail_and_counts_after_sorting(page: Page, ollama: StubOllama) -> None:
     contract = page.mail("Re: Vendor contract").split("?")[0]
     apply = page.mail("It's time to re-apply").split("?")[0]
-    assert "corrected how" not in "".join(ollama.asked("You are the email agent"))
     assert "Not important" in _forms(page.settled(contract))
-    text = page.post(f"{contract}/mark", important="no")
-    assert "Mark as important" in _forms(text)
+    assert "Mark as important" in _forms(page.post(f"{contract}/mark", important="no"))
     assert "Not important" in _forms(page.post(f"{apply}/mark", important="yes"))
+    _sort_again(page)
     text = page.settled("/")
     assert "3 important" in text and "You marked it" in text
+    assert ollama.asked("You compare") == [], "nobody has written again"
 
-    page.post("/refresh")
-    page.desk.sorting.value = None
-    page.desk._sorted = None
-    page.desk.refresh()
-    page.settled("/")
-    [*_, prompt] = ollama.asked("You are the email agent")
-    assert 'NOT IMPORTANT: "Re: Vendor contract' in prompt
-    assert "3 important" in page.settled("/"), "the word of the user beats that of the model"
+
+@pytest.mark.parametrize(
+    ("verdict", "subject", "shown"),
+    [
+        (Verdict.NOT_IMPORTANT, "Re: Vendor contract", "Not important, like one you marked"),
+        (Verdict.IMPORTANT, "It's time to re-apply", "Important: like one you marked"),
+    ],
+)
+def test_a_new_mail_like_a_marked_one_gets_its_mark(
+    page: Page, ollama: StubOllama, verdict: Verdict, subject: str, shown: str
+) -> None:
+    address = page.mail(subject).split("?")[0]
+    [email] = [e for e in page.desk.mails.value.emails if e.subject == subject]  # type: ignore[union-attr]
+    page.desk._learn(email.model_copy(update={"id": "older", "subject": "The one before"}), verdict)
+    ollama.answers["You compare"] = {
+        "matches": [{"new_email": 1, "difference": "the date", "same_as": 1}]
+    }
+    _sort_again(page)
+    important = 4 if verdict is Verdict.IMPORTANT else 2
+    assert f"{important} important" in page.settled("/")
+    assert shown in page.settled(address)
+    other = "yes" if verdict is Verdict.NOT_IMPORTANT else "no"
+    assert "like one you marked" not in page.post(f"{address}/mark", important=other)
+    page.post("/profile/forget")
+    assert page.desk.alike == {} and "3 important" in page.settled("/")
 
 
 def test_a_marked_mail_makes_no_pop_up(page: Page) -> None:
@@ -1283,7 +1306,9 @@ def test_disconnecting_gmail_forgets_what_was_learned(page: Page) -> None:
 def test_a_rating_does_not_lose_what_is_typed(page: Page) -> None:
     address = page.mail("Re: Vendor contract").split("?")[0]
     text = page.settled(address)
-    assert text.count('form="reply"') == 7, "every button of the mail, and the one for Enter"
+    assert text.count('form="reply"') == 10, (
+        "every button of the mail, the note, and the one for Enter"
+    )
     page.post(f"{address}/reply", wish=IDEA)
     typed = {"text": DRAFT.replace("sign", "read"), "wish": "shorter"}
     text = page.post(f"{address}/rate", verdict="too_long", **typed)
@@ -1296,7 +1321,7 @@ def test_a_mail_that_the_critic_doubts_is_no_example(page: Page) -> None:
     page.desk.sorting.value.doubtful.append(email.id)  # type: ignore[union-attr]
     page.post(f"{address}/mark", important="no")
     assert [entry.subject for entry in page.desk.feedback] == [""]
-    assert sorting_examples(page.desk.feedback, []) == "" and page.desk.marks
+    assert corrected(page.desk.feedback) == [] and page.desk.marks
 
 
 def test_corrections_are_not_used_when_the_file_cannot_be_rebuilt(

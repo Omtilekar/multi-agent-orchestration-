@@ -8,7 +8,7 @@ Milestone: asked for by Om, outside the roadmap
 The user corrects the AI on the home page, and it does better the next time. Everything stays on the PC.
 
 ## Scope
-- In: marking mails, rating summaries, learning from copied replies, `harness.agents.lessons`, the table `feedback`, its card in Profile, `evals/feedback.py`.
+- In: marking mails, rating summaries, learning from copied replies, `harness.agents.lessons`, `harness.agents.alike`, the table `feedback`, its card in Profile, `evals/feedback.py`.
 - Out: retraining the model (tried separately first), feedback on news, the terminal commands.
 
 ## Acceptance

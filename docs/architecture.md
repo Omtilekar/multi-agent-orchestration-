@@ -213,8 +213,9 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
   adverts and nothing suspicious.
 - **Learning from corrections** (`agents/lessons.py`, ADR 0022): the user marks a mail, rates a summary or changes a draft before copying it, and `FeedbackRepository` keeps
-  that. The model is not changed. The email agent sees corrected mails as examples, first those from the same sender. For summaries and replies, code
-  reads a habit out of the corrections, such as "short", and says it in our words. `uv run python evals/feedback.py` compares the model with and without them.
+  that. The model is not changed. After sorting, `harness.agents.alike` says which new mails are of the same kind as a marked one of the same sender, by number, and
+  code gives them its mark. For summaries and replies, code reads a habit out of the corrections, such as a shorter length, and says it in our words.
+  `uv run python evals/feedback.py` compares sorting with and without marks.
 - **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.
 - **Two modes** (ADR 0020): `Desk.technical` holds the switch of the Profile page and the options that only the technical mode has, saved as `technical`
   in the table `settings`. `with_options` lays them over the settings of the installation for each run. `words.py` says what went wrong in the simple mode.
