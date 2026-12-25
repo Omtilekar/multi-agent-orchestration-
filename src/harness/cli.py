@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import logging
 import re
 import sqlite3
 import sys
 import textwrap
+import time
 import webbrowser
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import wait
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -36,7 +38,16 @@ from harness.agents.reply import (
 )
 from harness.agents.run import AgentOutputError, Run
 from harness.api.dashboard import serve
+from harness.api.github_page import error_page, to_page, to_text
 from harness.clipboard import ClipboardError, can_copy, copy
+from harness.connectors.github import (
+    NEW_TOKEN_URL,
+    FakeGitHub,
+    GitHubError,
+    RealGitHub,
+    WindowsTokenStore,
+)
+from harness.connectors.github import log_in as log_in_to_github
 from harness.connectors.gmail import (
     AccessToken,
     FakeInbox,
@@ -56,7 +67,9 @@ from harness.connectors.gmail.google import (
 )
 from harness.connectors.gmail.tools import MAX_DAYS, describe_time
 from harness.connectors.news import NewsClient, NewsError, open_news
+from harness.core.daily import DailyError, next_start, start_daily, stop_daily
 from harness.core.errors import ToolError
+from harness.core.github_update import collect_updates
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
@@ -104,6 +117,7 @@ _GMAIL_HELP[GmailAnswerUnreadableError.__name__] = (
 )
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
 FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
+FAKE_GITHUB = PROJECT_ROOT / "tests" / "fixtures" / "github" / "update.json"
 
 DEFAULT_QUESTION = "What needs my attention?"
 MAX_BRIEFING_DAYS = 7
@@ -152,9 +166,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument(
         "--check", action="store_true", help="test the Gmail connection; shows no email text"
     )
+    mode.add_argument(
+        "--github", action="store_true", help="show what is new on GitHub and what waits for you"
+    )
+    mode.add_argument(
+        "--github-page", action="store_true", help="the same, as a page in the browser"
+    )
+    mode.add_argument(
+        "--github-daily",
+        metavar="TIME",
+        help="open that page every day at this time, such as 07:00; 'off' stops it",
+    )
+    mode.add_argument("--github-login", action="store_true", help="connect GitHub, read-only")
+    mode.add_argument("--github-logout", action="store_true", help="forget the GitHub token")
     args = parser.parse_args(argv)
     if args.fake and (args.login or args.logout or args.check):
         parser.error("--fake does not go with --login, --logout or --check")
+    if (
+        args.github
+        or args.github_page
+        or args.github_daily is not None
+        or args.github_login
+        or args.github_logout
+    ):
+        if args.question is not None:
+            parser.error("the --github options take no question")
+        if args.github or args.github_page:
+            return _github(fake=args.fake, page=args.github_page)
+        if args.fake:
+            parser.error("--fake goes only with --github and --github-page")
+        if args.github_daily is not None:
+            return _github_daily(args.github_daily)
+        return _github_sign_in() if args.github_login else _github_sign_out()
     if args.dashboard:
         if args.question is not None:
             parser.error("--dashboard takes no question")
@@ -278,6 +321,7 @@ def _open_database(keep_days: int, *, fake: bool) -> Database | None:
     try:
         database = Database(path)
         delete_old_records(database, keep_days)
+        _delete_old_github_page(keep_days, fake=fake)
     except (OSError, sqlite3.Error) as error:
         _fail(f"Cannot use the database {path}: {type(error).__name__}")
         return None
@@ -670,6 +714,117 @@ def _news(fake_folder: Path | None) -> int:
         return _fail("Stopped.")
     except Exception as error:
         return _fail(f"The news server did not start: {type(error).__name__} (run {run_id})")
+
+
+def _github(*, fake: bool, page: bool) -> int:
+    """No model is asked. As a page, it runs without a terminal, so problems go on the page too."""
+    now = datetime.now().astimezone()
+    try:
+        load_env()
+        keep_days = retention_days()
+    except ValueError as error:  # these messages never quote a value
+        return _github_failed(f"Settings problem: {error}", now, fake=fake, page=page)
+    if (database := _open_database(keep_days, fake=fake)) is None:
+        return _github_failed("The harness cannot use its database.", now, fake=fake, page=page)
+    github = FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(WindowsTokenStore())
+    try:
+        update = collect_updates(github, database, now, daily=page)
+        if page:
+            _open_github_page(to_page(update, made_up=fake), fake=fake)
+        else:
+            _print(to_text(update))
+    except GitHubError as error:
+        return _github_failed(f"{error}.", now, fake=fake, page=page)
+    except KeyboardInterrupt:
+        return _fail("Stopped.")
+    except Exception as error:  # the message could quote a private title
+        return _github_failed(
+            f"The update failed: {type(error).__name__}", now, fake=fake, page=page
+        )
+    return 0
+
+
+def _github_failed(message: str, now: datetime, *, fake: bool, page: bool) -> int:
+    if page:
+        with suppress(OSError):
+            _open_github_page(error_page(message, now), fake=fake)
+    return _fail(message)
+
+
+def _github_page_path(*, fake: bool) -> Path:
+    name = "github-update-demo.html" if fake else "github-update.html"
+    return database_path().with_name(name)
+
+
+def _delete_old_github_page(keep_days: int, *, fake: bool) -> None:
+    path = _github_page_path(fake=fake)
+    if path.exists() and time.time() - path.stat().st_mtime > keep_days * 24 * 3600:
+        path.unlink()
+
+
+def _open_github_page(html: str, *, fake: bool) -> None:
+    """There is only ever one page: each update replaces the one before."""
+    path = _github_page_path(fake=fake)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html, encoding="utf-8")
+    webbrowser.open(path.as_uri())
+
+
+def _github_daily(text: str) -> int:
+    try:
+        if text.lower() == "off":
+            stop_daily()
+            print("The daily GitHub update is off.")
+            return 0
+        start = next_start(text, datetime.now())
+        if WindowsTokenStore().load() is None:
+            return _fail("Connect GitHub first. Run: uv run harness --github-login")
+        start_daily(start)
+    except (DailyError, GitHubError) as error:
+        return _fail(f"{error}.")
+    print(
+        f"Every day at {start:%H:%M}, your GitHub update opens in the browser, first on {start:%A %Y-%m-%d}."
+        " If the PC is off or asleep then, it opens soon after you are back."
+        "\nAnother time: run this again. To stop it: uv run harness --github-daily off"
+    )
+    return 0
+
+
+def _github_sign_in() -> int:
+    print(
+        "GitHub opens in your browser with the form for a new token, which can only read."
+        " Under 'Repository access', choose 'All repositories'. Then create the token and copy it."
+        f"\nIf the browser does not open, go to:\n{NEW_TOKEN_URL}\n",
+        flush=True,
+    )
+    webbrowser.open(NEW_TOKEN_URL)
+    try:
+        token = getpass.getpass("Paste the token here (it stays invisible) and press Enter: ")
+        login = log_in_to_github(token.strip(), WindowsTokenStore())
+    except GitHubError as error:
+        return _fail(f"{error}.")
+    except (EOFError, KeyboardInterrupt):
+        return _fail("Stopped.")
+    _print(f"Connected to GitHub as {login}. Now try: uv run harness --github")
+    return 0
+
+
+def _github_sign_out() -> int:
+    try:
+        WindowsTokenStore().delete()  # first, so that no other problem can leave it here
+    except GitHubError as error:
+        return _fail(f"{error}.")
+    print(
+        "The GitHub token is deleted from this computer. To end it for good, also delete it at"
+        " https://github.com/settings/personal-access-tokens"
+        "\nIf you have a daily update, stop it with: uv run harness --github-daily off"
+    )
+    try:
+        load_env()
+        _github_page_path(fake=False).unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        return _fail(f"But the last update page could not be deleted: {type(error).__name__}")
+    return 0
 
 
 def _dashboard(*, fake: bool) -> int:

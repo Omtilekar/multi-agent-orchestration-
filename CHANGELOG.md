@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - `harness --reply`, and `/reply` in the chat: drafts an answer to an email from a rough idea, to copy into Gmail. Nothing is sent
   or saved (task 016).
+- `harness --github`: what is new on GitHub and what waits for you, read-only and without a model. `--github-daily 07:00`
+  opens it as a page every morning, `--github-login` connects the account (task 017).
 - `harness --dashboard --fake`: the dashboard with made-up runs only, to show to others. It can play a sample run (task 015).
 - An overview page: architecture, last seven days, safety, results and roadmap (task 015).
 - `harness --chat`: follow-up questions, and a memory of earlier chats that survives a restart. `/forget` deletes it (task 014).

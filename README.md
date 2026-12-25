@@ -50,6 +50,9 @@ to say, ask for changes, and copy the draft into Gmail. The harness cannot send 
 
 For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
 
+For a GitHub update every morning, follow [docs/github-setup.md](docs/github-setup.md). To see what it looks like, run
+`uv run harness --fake --github-page`.
+
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this
 PC only, and closes with Ctrl+C. To show the project to others, use `uv run harness --dashboard --fake`: all runs in it are made up,
 and it needs no model.
