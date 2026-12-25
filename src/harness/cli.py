@@ -1,4 +1,4 @@
-"""The `harness` command: ask one question, get one answer. Also signs in to Gmail."""
+"""The `harness` command: ask one question, get one answer from the agents that the planner picks."""
 
 from __future__ import annotations
 
@@ -18,16 +18,17 @@ from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
-from harness.agents.flow import answer_question, write_briefing
+from harness.agents.dispatch import Answer, carry_out
+from harness.agents.flow import write_briefing
 from harness.agents.markdown import notes, to_markdown
 from harness.agents.news import NewsOutputError, summarize_article
+from harness.agents.planner import make_plan
 from harness.agents.run import AgentOutputError, Run
 from harness.api.dashboard import serve
 from harness.connectors.gmail import (
     AccessToken,
     FakeInbox,
     GmailInbox,
-    Inbox,
     InboxError,
     WindowsSignInStore,
     log_in,
@@ -54,7 +55,11 @@ from harness.schemas import (
     EmailResult,
     Headline,
     HeadlineList,
+    NewsAnswer,
     NewsSummary,
+    Plan,
+    PlanStep,
+    Specialist,
 )
 from harness.storage import (
     AuditRepository,
@@ -83,11 +88,14 @@ FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
 
 DEFAULT_QUESTION = "What needs my attention?"
 MAX_BRIEFING_DAYS = 7
+NO_AGENT = "None of the agents can answer that. They can look in your email inbox, and at this week's AI news."
+_NAMES = {Specialist.EMAIL: "Your email", Specialist.NEWS: "AI news"}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="harness", description="Ask the email agent about your Gmail inbox. It can only read."
+        prog="harness",
+        description="Ask about your Gmail inbox and this week's AI news. The agents can only read.",
     )
     parser.add_argument("question", nargs="?", help=f"default: {DEFAULT_QUESTION}")
     parser.add_argument("--fake", action="store_true", help="use the made-up inbox or news")
@@ -222,52 +230,69 @@ def _run(question: str | None, *, fake: bool) -> int:
         return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
 
     now = datetime.now().astimezone()
-    inbox: Inbox
-    if fake:
-        inbox = FakeInbox.from_file(FAKE_INBOX, now)
-    else:
-        token = AccessToken(WindowsSignInStore())
-        try:
-            token.get()  # a missing sign-in is explained now, not after a model call
-        except InboxError as error:
-            return _fail(f"{error}.")
-        except KeyboardInterrupt:
-            return _fail("Stopped.")
-        inbox = GmailInbox(token)
-
+    token = None if fake else AccessToken(WindowsSignInStore())
     run_id = uuid4().hex
     run = Run(
         run_id=run_id,
-        inbox=inbox,
+        inbox=GmailInbox(token) if token else FakeInbox.from_file(FAKE_INBOX, now),
         settings=settings,
         audit=AuditRepository(database),
         board=TaskBoard(TaskRepository(database)),
         now=now,
     )
-    print(
-        f"Asking {settings.model} about {'the made-up' if fake else 'your Gmail'} inbox...\n",
-        flush=True,
-    )
     try:
         if question is None:
+            _start_reading({Specialist.EMAIL}, token, settings)
             text = _briefing(run, BriefingRepository(database), save=not fake)
         else:
-            result = asyncio.run(answer_question(run, question))
-            text = f"{render(result, now)}\n\nConfidence: {result.confidence}."
-    except ModelCallError as error:
-        return _fail(f"{error}. Is Ollama running, and is the model installed? (run {run_id})")
-    except ToolError as error:
-        help_text = _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-        return _fail(f"{help_text} (run {run_id})")
-    except AgentOutputError as error:
-        return _fail(f"The email agent gave up: {error} (run {run_id})")
+            text = _answer(run, question, token)
+    except InboxError as error:
+        return _fail(f"{error}.")
     except KeyboardInterrupt:
         return _fail(f"Stopped (run {run_id})")
-    except Exception as error:  # the message could quote an email
-        return _fail(f"The run failed: {type(error).__name__} (run {run_id})")
+    except Exception as error:
+        return _fail(f"{_explain(error)} (run {run_id})")
     _print(text)
     _print(f"\nRun {run_id}, saved in {database_path()}")
     return 0
+
+
+def _answer(run: Run, question: str, token: AccessToken | None) -> str:
+    """`token` is None for the made-up inbox and news."""
+    if question == DEFAULT_QUESTION:  # it is always about email
+        plan = Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)])
+    else:
+        print("Choosing who can answer that...", flush=True)
+        plan = asyncio.run(make_plan(run, question))
+    if not plan.steps:
+        return NO_AGENT
+    _start_reading(plan.agents, token, run.settings)
+    answer = asyncio.run(carry_out(run, plan, None if token else FAKE_NEWS))
+    return render_answer(answer, plan, run.now)
+
+
+def _start_reading(
+    agents: set[Specialist], token: AccessToken | None, settings: LlmSettings
+) -> None:
+    if token and agents == {Specialist.EMAIL}:
+        token.get()  # a missing sign-in is explained now, not after a model call
+    inbox, news = ("your Gmail inbox", "the AI news") if token else ("the made-up inbox", "news")
+    names = {Specialist.EMAIL: inbox, Specialist.NEWS: news}
+    places = " and ".join(name for agent, name in names.items() if agent in agents)
+    print(f"Asking {settings.model} about {places}...\n", flush=True)
+
+
+def _explain(error: Exception) -> str:
+    """For the user. The message of an unknown error could quote an email, so only its name is used."""
+    if isinstance(error, ModelCallError):
+        return f"{error}. Is Ollama running, and is the model installed?"
+    if isinstance(error, ToolError):
+        return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
+    if isinstance(error, AgentOutputError):
+        return f"The email agent gave up: {error}"
+    if isinstance(error, NewsError):
+        return f"The news agent gave up: {error}"
+    return f"The run failed: {type(error).__name__}"
 
 
 def _briefing(run: Run, briefings: BriefingRepository, *, save: bool) -> str:
@@ -426,6 +451,43 @@ def render_summary(result: NewsSummary) -> str:
     if result.cut:
         lines += ["", "The article is long: only its first part was summarized."]
     return "\n".join([*lines, "", f"{result.headline.source}: {_line(result.headline.url)}"])
+
+
+def render_answer(answer: Answer, plan: Plan, now: datetime) -> str:
+    """One part per agent, in the order of the plan. No model sees the parts together."""
+    parts = []
+    for step in plan.steps:
+        if step.agent is Specialist.EMAIL and answer.email:
+            text = f"{render(answer.email, now)}\n\nConfidence: {answer.email.confidence}."
+        elif step.agent is Specialist.NEWS and answer.news:
+            text = render_news(answer.news, now)
+        else:
+            text = f"No answer. {_explain(answer.failures[step.agent])}"
+        if len(plan.steps) > 1:
+            text = f"== {_NAMES[step.agent]} ==\n\n{text}"
+        parts.append(text)
+    if plan.not_covered:
+        parts.append(f"Not answered, because no agent can look it up: {_line(plan.not_covered)}")
+    if plan.fallback:
+        parts.append("The planner gave no usable plan, so only your email was searched.")
+    return "\n\n".join(parts)
+
+
+def render_news(result: NewsAnswer, now: datetime) -> str:
+    parts = [render_summary(summary) for summary in result.summaries]
+    if result.headlines:
+        lines = ["Other headlines that fit:"] if parts else []
+        for item in result.headlines:
+            when = describe_time(item.published_at, now)
+            lines.append(f"- {_line(item.title)}\n  {item.source}, {when}\n  {_line(item.url)}")
+        parts.append("\n".join(lines))
+    if not parts:
+        fits = f"None of the {result.listed} AI headlines of the last 7 days fits your question."
+        none = "No news site answered." if result.failed_sources else "No AI news found."
+        parts.append(fits if result.listed else none)
+    if result.failed_sources:
+        parts.append(f"Could not read: {', '.join(result.failed_sources)}")
+    return "\n\n".join([*parts, *result.warnings])
 
 
 def render(result: EmailResult, now: datetime) -> str:

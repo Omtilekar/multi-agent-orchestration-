@@ -34,6 +34,7 @@ copy .env.example .env
 uv run pytest
 uv run harness --fake "What needs my attention?"
 uv run harness --fake --briefing
+uv run harness --fake "What does the school want, and is there news about Quillmind?"  # two agents
 ```
 
 The last two commands need Ollama and the model in `.env`. They use a made-up inbox, so no real email is read.

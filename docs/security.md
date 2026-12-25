@@ -5,7 +5,7 @@
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
 model. Gmail itself receives the search words of each search. The news sites receive plain requests for their public
-feeds and for the articles the user opens, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
+feeds and for the articles the user opens, or that fit the user's question, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
 
 ## Permissions (V1)
 | Connector | Scope | Tier | Approval |
@@ -22,7 +22,9 @@ feeds and for the articles the user opens, and nothing else. A cloud model may o
 | Email text posing as part of the briefing | Markdown characters in email text are escaped, so it cannot add headings, pictures or links with another text. A plain web address can still be clickable in some viewers |
 | An email that makes the agent drop other emails | The briefing names, by code, the emails from people and programs that were read but not listed |
 | Prompt injection in a news article | The model that reads it has no tools and sees no personal data, so the worst case is a bad summary; the text sits in a labelled block |
-| Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline |
+| Email content reaching the news agent | The planner and the news agent see only the user's own question. If a question needs both, each gets its part, or the whole question if the part points back to it. The agents never see each other's results, and code, not a model, puts their answers together (ADR 0009) |
+| A headline that steers the news agent | The model that picks headlines has no tools and can only answer with numbers from the list. The worst case is a wrong pick |
+| Personal data in a news request | The server is a separate process that gets no settings or data. It reaches only the sites in `sources.py`, and reads articles only by the ID of a listed headline. Which article is opened can depend on the user's question, so a site could guess the topic of interest |
 | Terminal codes in an email | Control characters are removed before printing, also for news |
 | OAuth token theft | Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |

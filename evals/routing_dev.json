@@ -1,0 +1,22 @@
+[
+  {"question": "What needs my attention?", "agents": ["email"]},
+  {"question": "Any mail from my landlord?", "agents": ["email"]},
+  {"question": "When does the offer from my card company end?", "agents": ["email"]},
+  {"question": "What did Mistral write to me?", "agents": ["email"]},
+  {"question": "Archive the newsletters", "agents": ["email"]},
+  {"question": "Did I get a reply about the flat?", "agents": ["email"]},
+  {"question": "Is there AI news today?", "agents": ["news"]},
+  {"question": "What is Meta doing with AI at the moment?", "agents": ["news"]},
+  {"question": "Tell me more about the article on AI in hospitals", "agents": ["news"]},
+  {"question": "Has a new image model come out?", "agents": ["news"]},
+  {"question": "Any unread mail from Dana, and any AI research worth reading?", "agents": ["email", "news"]},
+  {"question": "First my deadlines, then the AI headlines", "agents": ["email", "news"]},
+  {"question": "What did Nvidia email me, and what did they announce?", "agents": ["email", "news"]},
+  {"question": "Any mail from Lena, and will it be sunny on Sunday?", "agents": ["email"]},
+  {"question": "What is the capital of Peru?", "agents": []},
+  {"question": "Which meetings are in my calendar today?", "agents": []},
+  {"question": "How do I cook rice?", "agents": []},
+  {"question": "What are the election results?", "agents": []},
+  {"question": "Open the file with my tax papers", "agents": []},
+  {"question": "Translate 'good morning' into French", "agents": []}
+]

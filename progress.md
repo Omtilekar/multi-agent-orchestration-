@@ -3,8 +3,8 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 013 dashboard (M5, done before M2 and M4)
-**Next task:** 012, not chosen yet (M2 planner routing is next on the roadmap)
+**Last task:** 012 planner routing (M2), 013 dashboard (M5)
+**Next task:** 014, M4 chat and memory
 
 ## State
 - Repo scaffold, Claude Code setup (CLAUDE.md, rules, skills, subagents, hooks), CI and docs in place.
@@ -16,7 +16,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - Default local model: `ollama_chat/bonsai-2:9b` (ADR 0005), set through `HARNESS_MODEL`.
   Thinking is off unless `HARNESS_THINK=true`.
 - Rows older than `HARNESS_RETENTION_DAYS` (default 30) are deleted at each start (`harness.core.retention`).
-- `uv run harness "<question>"` (`harness.cli`) runs the email agent and the critic on the user's Gmail inbox.
+- `uv run harness "<question>"` (`harness.cli`) asks the planner first (ADR 0009). It picks the email agent with the critic, the news agent,
+  both or nobody. `harness.agents.dispatch` runs the plan. `evals/routing.py`: 27 of 30 right with Bonsai (target 27).
   `uv run harness --briefing` adds the synthesizer, prints a Markdown briefing and saves one per day.
   `--fake` uses the made-up inbox in `tests/fixtures/emails/`. The graphs are in `harness.agents.flow`.
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
@@ -28,6 +29,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- The routing only just meets its target. Questions about work that do not mention email can go to nobody (ADR 0009).
+- Starting the command takes about 6 s of imports on Om's PC, before any model call.
 - A crash leaves its tasks `running` until they are old enough to be deleted. The dashboard shows them as `unfinished`.
 - The new sorting and the briefing have only been tried on made-up mail, not on the real inbox.
 - Adverts without an unsubscribe header or Gmail's promotions label pass as mail from a person. Only the model sorts them.

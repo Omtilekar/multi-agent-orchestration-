@@ -9,7 +9,7 @@ Each milestone ends in something runnable, on fake data first. Full plan:
       after the other, every call lands in the audit log, and the benchmark picks the model.
 - [ ] **M1. Email agent and synthesizer:** read-only Gmail tool (`gmail.readonly`), Email agent,
       synthesizer, briefing graph. *Done when* `briefing run` produces a Markdown briefing from the real inbox.
-- [ ] **M2. Planner routing:** coordinator picks specialists per request.
+- [x] **M2. Planner routing:** coordinator picks specialists per request.
       *Done when* the planner routes 30 eval questions correctly at least 90% of the time.
 - [x] **M3. Critic loop:** schema checks, prompt-injection flags, bounded retry (max 2).
 - [ ] **M4. Chat and memory:** local chat, `nomic-embed-text` memory in SQLite.
