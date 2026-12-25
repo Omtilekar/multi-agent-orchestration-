@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Timer
+from urllib.parse import urljoin
 from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
@@ -47,6 +48,7 @@ from harness.api.github_page import error_page, to_page, to_text
 from harness.api.home import Desk, Home, serve_home
 from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
+from harness.api.home.notices import Notices
 from harness.api.home.profile import Startup
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.github import (
@@ -108,6 +110,7 @@ from harness.env import load_env
 from harness.llm import LlmSettings, LocalEmbedder, ModelCallError
 from harness.llm.setup import ModelSetup
 from harness.memory import ChatMemory
+from harness.notifications import NotificationError, can_notify, notify
 from harness.schemas import (
     MAX_GOAL_CHARS,
     Card,
@@ -1067,11 +1070,23 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                     explain=_explain,
                     fake_news=FAKE_NEWS if fake else None,
                     clean=lambda: _clean(database),
+                    delete_records=partial(_delete_records, database, fake=fake),
                     accounts=fake_accounts(accounts) if fake else accounts,
                     open_browser=webbrowser.open,
                     first_settings=HomeSettings(name="Om") if fake else HomeSettings(),
                 )
             )
+            notices = Notices(desk, notify)
+            if can_notify():
+                desk.changed = notices.check
+
+            def show_link(url: str) -> None:
+                notices.url = urljoin(url, "/")  # without the key
+                if opened:
+                    opened(url)
+                else:
+                    _open_home(url, fake=fake)
+
             desk.refresh()
             desk.keep_updated()
             startup = Startup(starts_with_windows, set_start_with_windows)
@@ -1079,6 +1094,7 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                 desk,
                 copy=copy if can_copy() else None,
                 made_up=fake,
+                test_notice=partial(_try_notice, notices) if can_notify() else None,
                 ai=ai,
                 pc=look_at_pc(),
                 save_model=partial(saved.set, CHOSEN_MODEL),
@@ -1086,13 +1102,27 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                 startup=startup if can_start_with_windows() and not fake else None,
                 close=_close_soon,
             )
-            serve_home(home, opened or partial(_open_home, fake=fake))
+            serve_home(home, show_link)
     # Out here: an exception makes the portal stop the news server instead of waiting for it.
     except KeyboardInterrupt:
         print("Home page closed.")
     except Exception as error:
         return _fail(f"The home page could not start: {type(error).__name__}")
     return 0
+
+
+def _try_notice(notices: Notices) -> str:
+    try:
+        notify("This is a test", "New important mail will show up like this.", notices.url)
+    except NotificationError as error:
+        return f"{error}."
+    return "The test pop-up is on its way."
+
+
+def _delete_records(database: Database, *, fake: bool) -> None:
+    delete_old_records(database, days=-1)  # also what was written just now
+    if not fake:
+        _github_page_path(fake=False).unlink(missing_ok=True)
 
 
 def _close_soon() -> None:

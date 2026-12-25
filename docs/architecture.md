@@ -202,6 +202,11 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **GitHub and Slack:** no model takes part. The page does not count as the daily GitHub update.
 - **Profile** (`profile.py`, ADR 0016) changes `HomeSettings`, saved in the table `settings`, and connects accounts through `accounts.py`, which calls the
   sign-ins of the connectors. A new card needs a value in `Card`, a slot in `desk.py`, and a card and a page in `pages.py`.
+- **Read** (`Desk.mark_read`): the checkbox of a mail. The IDs of ticked mails are saved in the table `settings`, the newest 2000. Gmail is not told,
+  because the harness cannot change anything there. Important mail always has a star.
+- **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
+  adverts and nothing suspicious.
+- **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.
 - **Without a terminal:** `harness.start` is what the icon runs. `core/one_copy.py` lets a second start wake the first, `core/windows_start.py` holds the
   choice to open with Windows, and the page has a Quit button (ADR 0018).
 - **The AI:** `llm/setup.py` finds out whether Ollama and the model are there, and `/ai` (`engine.py`) installs them after a click.
@@ -263,4 +268,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0014 Slack through the user's own app](decisions/0014-slack-with-the-users-own-app.md)
 - [0015 The home page keeps everything in memory](decisions/0015-home-page-in-memory.md)
 - [0016 Settings and sign-ins on the home page](decisions/0016-settings-and-sign-in-on-the-page.md)
+- [0017 Pop-ups through Windows PowerShell](decisions/0017-pop-ups-through-windows-powershell.md)
 - [0018 One setup file for Windows](decisions/0018-setup-file-for-windows.md)

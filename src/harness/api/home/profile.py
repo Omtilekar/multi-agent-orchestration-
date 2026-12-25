@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from harness.api.dashboard.html import Child, Markup, element
+from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.home.accounts import Account
 from harness.api.home.pages import (
     CARD_NAMES,
@@ -16,23 +16,46 @@ from harness.api.home.pages import (
     outside,
     title,
 )
-from harness.schemas import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings
+from harness.schemas import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings, Theme, Tone
 
 _EVERY = {0: "Only when I press Refresh", 60: "Every hour"}
+_THEMES = {Theme.LIGHT: "Light", Theme.DARK: "Dark", Theme.SYSTEM: "Same as Windows"}
+_TONES = {
+    Tone.AS_EMAIL: "Same as the mail",
+    Tone.FORMAL: "Formal",
+    Tone.FRIENDLY: "Friendly",
+}
 _DAYS = {1: "Today only", 7: "The last week"}
 
 
-def read_settings(form: Mapping[str, str]) -> HomeSettings | None:
+def read_settings(form: Mapping[str, str], old: HomeSettings) -> HomeSettings | None:
     """None if the form holds something that the page does not offer."""
+    cards = [card for card in ordered_cards(old) if form.get(f"card_{card}")]
+    if (up := form.get("up", "")) in cards and cards[0] != up:
+        place = cards.index(Card(up))
+        cards[place - 1 : place + 1] = [cards[place], cards[place - 1]]
+    lines = (" ".join(line.split()) for line in form.get("people", "").splitlines())
     try:
         return HomeSettings(
             name=" ".join(form.get("name", "").split()),
             update_every_minutes=int(form.get("update", "")),
             days=int(form.get("days", "")),
-            cards=tuple(card for card in Card if form.get(f"card_{card}")),
+            cards=tuple(cards),
+            theme=Theme(form.get("theme", "")),
+            tone=Tone(form.get("tone", "")),
+            important_people=tuple(dict.fromkeys(line for line in lines if line)),
+            notify_mail="notify_mail" in form,
+            notify_slack="notify_slack" in form,
+            quiet_from=int(form.get("quiet_from", "")),
+            quiet_to=int(form.get("quiet_to", "")),
         )
     except (ValueError, ValidationError):
         return None
+
+
+def ordered_cards(settings: HomeSettings) -> list[Card]:
+    """Those that are shown in their order, then the others."""
+    return [*settings.cards, *(card for card in Card if card not in settings.cards)]
 
 
 @dataclass(frozen=True)
@@ -47,6 +70,8 @@ def profile_page(
     frame: Frame,
     *,
     saved: bool = False,
+    note: str = "",
+    can_notify: bool = False,
     startup: Startup | None = None,
     can_close: bool = False,
     model: str | None = None,
@@ -65,19 +90,66 @@ def profile_page(
     return frame.page(
         "Profile",
         title("Profile"),
+        element("p", note, class_="note told", role="status") if note else None,
         element(
             "div",
             element(
                 "div",
                 accounts if frame.desk.accounts else None,
                 _app_card(startup, can_close, model) if startup or can_close or model else None,
+                _notice_card() if can_notify else None,
+                _data_card(),
                 class_="column",
             ),
-            element(
-                "section", element("h2", "Settings"), _settings_form(frame, saved), class_="card"
-            ),
+            element("section", _settings_form(frame, saved), class_="card", id="settings"),
             class_="profile",
         ),
+    )
+
+
+def _notice_card() -> Markup:
+    return element(
+        "section",
+        element("h2", "Try a pop-up"),
+        element(
+            "p",
+            "If nothing shows up, look in the Windows settings under System, Notifications: they must be on, and Do"
+            " not disturb must be off.",
+        ),
+        element(
+            "form",
+            element("button", "Show a test pop-up", type="submit"),
+            method="post",
+            action="/profile/try-notice",
+        ),
+        class_="card",
+    )
+
+
+def _data_card() -> Markup:
+    return element(
+        "section",
+        element("h2", "Your data"),
+        element(
+            "p",
+            "Mail, messages and drafts on these pages are forgotten when the app is closed. Past questions, briefings,"
+            " chats and records of what the agents did are saved on this PC for a while.",
+        ),
+        element(
+            "details",
+            element("summary", "Delete what is saved"),
+            element(
+                "p",
+                "This deletes all past questions, briefings, chats and records for good. Accounts and settings stay.",
+            ),
+            element(
+                "form",
+                element("button", "Delete for good", type="submit"),
+                method="post",
+                action="/profile/delete-records",
+            ),
+        ),
+        class_="card",
     )
 
 
@@ -147,8 +219,18 @@ def _account_row(frame: Frame, account: Account) -> Markup:
 
 def _settings_form(frame: Frame, saved: bool) -> Markup:
     now = frame.desk.settings
+    every = {n: _EVERY.get(n) or _every(n) for n in UPDATE_CHOICES}
+    days = {n: _DAYS.get(n) or f"The last {n} days" for n in DAY_CHOICES}
+    hours = {hour: _hour(hour) for hour in range(24)}
     return element(
         "form",
+        # Enter in a field presses the first button, and that must not be one that moves a card.
+        element("button", "Save", type="submit", class_="enter", tabindex=-1, aria_hidden="true"),
+        element(
+            "h2",
+            "Settings",
+            element("span", "Saved", class_="tag", role="status") if saved else None,
+        ),
         element("label", "Your name", for_="name"),
         element(
             "input",
@@ -160,36 +242,59 @@ def _settings_form(frame: Frame, saved: bool) -> Markup:
             spellcheck="false",
         ),
         element("label", "Update automatically", for_="update"),
-        _select(
-            "update",
-            {n: _EVERY.get(n) or _every(n) for n in UPDATE_CHOICES},
-            now.update_every_minutes,
-        ),
+        _select("update", every, now.update_every_minutes),
         element("label", "Show mail and Slack messages of", for_="days"),
-        _select("days", {n: _DAYS.get(n) or f"The last {n} days" for n in DAY_CHOICES}, now.days),
+        _select("days", days, now.days),
+        element("label", "Colors", for_="theme"),
+        _select("theme", _THEMES, now.theme),
+        element("label", "Tone of new reply drafts", for_="tone"),
+        _select("tone", _TONES, now.tone),
+        element("h2", "Important people"),
         element(
-            "fieldset",
-            element("legend", "Show these cards"),
-            *(
-                element(
-                    "label",
-                    element(
-                        "input",
-                        type="checkbox",
-                        name=f"card_{card}",
-                        value="on",
-                        checked="" if card in now.cards else None,
-                    ),
-                    CARD_NAMES[card],
-                    class_="check",
-                )
-                for card in Card
-            ),
+            "label",
+            "Their mail and Slack messages always count as important",
+            for_="people",
         ),
+        element(
+            "textarea",
+            multiline("\n".join(now.important_people)),
+            id="people",
+            name="people",
+            rows=max(3, len(now.important_people) + 1),
+            placeholder="One per line, such as: Ada Lovelace",
+            autocomplete="off",
+            spellcheck="false",
+            aria_describedby="people-help",
+        ),
+        element(
+            "p",
+            "A name, an address, or @school.edu for everyone there. An address is safer, because anyone can use a name.",
+            class_="quiet",
+            id="people-help",
+        ),
+        element("h2", "Pop-ups"),
+        _check("notify_mail", "New important mail", now.notify_mail),
+        _check("notify_slack", "Slack messages for you", now.notify_slack),
+        element(
+            "div",
+            element(
+                "div",
+                element("label", "Quiet from", for_="quiet_from"),
+                _select("quiet_from", hours, now.quiet_from),
+            ),
+            element(
+                "div",
+                element("label", "until", for_="quiet_to"),
+                _select("quiet_to", hours, now.quiet_to),
+            ),
+            class_="pair",
+        ),
+        element("p", "Choose the same hour twice for no quiet hours.", class_="quiet"),
+        element("h2", "Cards"),
+        *(_card_row(card, now) for card in ordered_cards(now)),
         element(
             "div",
             element("button", "Save", type="submit", class_="primary"),
-            element("span", "Saved.", class_="note", role="status") if saved else None,
             class_="end",
         ),
         method="post",
@@ -198,11 +303,39 @@ def _settings_form(frame: Frame, saved: bool) -> Markup:
     )
 
 
+def _card_row(card: Card, settings: HomeSettings) -> Markup:
+    movable = card in settings.cards[1:]
+    up = element(
+        "button",
+        "Move up",
+        type="submit",
+        name="up",
+        value=card,
+        class_="plain",
+        aria_label=f"Move {CARD_NAMES[card]} up",
+    )
+    return element(
+        "div",
+        _check(f"card_{card}", CARD_NAMES[card], card in settings.cards),
+        up if movable else None,
+        class_="card-row",
+    )
+
+
+def _check(name: str, text: str, on: bool) -> Markup:
+    box = element("input", type="checkbox", name=name, value="on", checked="" if on else None)
+    return element("label", box, text, class_="check")
+
+
+def _hour(hour: int) -> str:
+    return f"{(hour - 1) % 12 + 1} {'AM' if hour < 12 else 'PM'}"
+
+
 def _every(minutes: int) -> str:
     return f"Every {minutes} minutes" if minutes < 60 else f"Every {minutes // 60} hours"
 
 
-def _select(name: str, choices: Mapping[int, str], chosen: int) -> Markup:
+def _select[T: (int, Theme, Tone)](name: str, choices: Mapping[T, str], chosen: T) -> Markup:
     return element(
         "select",
         *(
