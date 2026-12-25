@@ -18,6 +18,7 @@ class QuietDesk:
 
     settings = HomeSettings(name="Om", cards=())
     updated_at = None
+    outside = None
     accounts: dict[str, object] = {}  # noqa: RUF012
 
     technical = TechnicalSettings()

@@ -4,8 +4,9 @@ A local multi-agent assistant for Windows. Each morning it reads your inbox (and
 Calendar and GitHub), and a team of local AI agents writes you a one-page briefing. You can also
 chat with it about your own data.
 
-**Privacy model:** every model runs on your machine through [Ollama](https://ollama.com). Email and
-other personal content never go to a cloud service. V1 is read-only: it cannot send, delete or post
+**Privacy model:** the models run on your machine through [Ollama](https://ollama.com). Email and
+other personal content never go to a cloud model. If you connect the AI of another company yourself, it
+gets only public news articles ([guide](docs/outside-ai.md)). V1 is read-only: it cannot send, delete or post
 anything. One exception: a meeting that you add to your own Google calendar with a click.
 
 > Status: pre-alpha, milestone M1. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).

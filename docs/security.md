@@ -5,7 +5,7 @@
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
 model. Gmail itself receives the search words of each search. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
-feeds and for the articles the user opens, or that fit the user's question, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
+feeds and for the articles the user opens, or that fit the user's question, and nothing else. The AI of another company receives a public news article only, and only after the user has connected one with an API key (ADR 0021).
 
 ## Permissions (V1)
 | Connector | Scope | Tier | Approval |
@@ -15,6 +15,7 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Slack | `:read` and `:history` of channels, private channels, direct and group messages; `users:read` | read | none needed (read-only) |
 | GitHub | fine-grained token: actions, issues, pull requests (read) | read | none needed (read-only) |
 | AI news | public websites | read | none needed (read-only) |
+| AI of another company | an API key of the user | gets public news articles | the user connects it on the Profile page |
 | Any other write action | n/a | write | not available in V1 |
 
 ## Threats and defences
@@ -34,6 +35,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | An email that steers the reply to it | The reply agent has no tools and sees only that email and the user's words, so the worst case is a bad draft, which the user reads before sending. An email with a known order to an AI gets no draft, and the critic looks for others. Links, and numbers that are in neither text, are pointed out. A wrong detail taken from the email itself, such as an account number, is not |
 | A draft leaking through the clipboard | It is copied only when the user types `c`, and marked so that Windows keeps it out of the clipboard history and its cloud copy. Other clipboard programs may ignore that, and so does selecting the text in the terminal |
 | Terminal codes in an email | Control characters are removed before printing, also for news |
+| Private data reaching the AI of another company | One function sends text there, and it takes only an `Article`, which only the news connector makes. Tests notice other code that imports what asks the providers, makes an `Article`, or uses the network. They guard against mistakes, not against somebody who wants to get around them. There is no setting for more. Each send is recorded first and listed on the page |
+| The AI of another company keeping or training on the text | It is public. The page says for each company what its terms promise. The company still learns which articles the user opens |
+| Theft of the API key | Only in Windows Credential Manager. It goes only to the company that the user chose, without redirects, and none is chosen beforehand. A key that looks like that of another company is not sent, but the keys of Mistral and DeepSeek, and old ones of OpenAI, cannot be told apart. Programs that run as the same Windows user can still read it, so the guide advises a spending limit |
 | OAuth token theft | If only one of Gmail and Google Calendar is signed out, Google still lists its access until the other one is signed out too. Refresh token only in Windows Credential Manager, access tokens only in memory. Programs that run as the same Windows user can still read it. The sign-in uses PKCE and a random state |
 | A write to Slack | Only scopes that read are asked for, any other grant is refused and ended, and the code can call only methods that read, besides those for signing in and out |
 | Theft of the Slack token | Only in Windows Credential Manager. It has no end date, so `harness --logout slack` ends it at Slack too. Programs that run as the same Windows user can still read it |
@@ -74,6 +78,8 @@ and forgets an email older than the chosen number of days at the next refresh, u
 
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
 `--fake` delete its old rows, and `harness --dashboard --fake` empties it.
+
+For each article sent to an outside AI, the database keeps its title, the name of the AI, the length and the time. These rows are deleted like all others.
 
 The settings of the home page are kept until they are changed: a name for the greeting, how often to update, how many days to show, the cards, the important people (names and addresses), the mode and its options for the AI, and the Client ID of the Slack app, which is not a secret.
 

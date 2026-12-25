@@ -845,6 +845,12 @@ def _open_headline(frame: Frame, item: Headline, slot: Slot[NewsSummary]) -> Mar
         if slot.value.cut:
             text = "The article is long: only its first part was summed up."
             content.append(element("p", text, class_="by"))
+        if slot.value.made_by:
+            text = f"Sent outside: {slot.value.made_by} wrote this summary from the public article."
+            content.append(element("p", text, class_="by"))
+        elif slot.value.outside_problem:
+            text = f"The outside AI did not write this: {slot.value.outside_problem}. The AI on this PC did."
+            content.append(element("p", text, class_="by"))
     elif slot.busy:
         content.append(element("p", "Reading the article...", class_="working"))
     else:

@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -39,6 +39,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   `tests/integration/test_meetings_ollama.py` with Bonsai: 16 of 16 made-up mails right. Not yet tried with a real calendar.
 - The home page starts in a simple mode. The technical mode, switched on in Profile, adds an Agents tab and options for the AI (task 024, ADR 0020). Tried with
   made-up data and a stub model: the options have not been tried with Bonsai.
+- The Profile page can connect the AI of another company with an API key, for the summaries of public news only (task 025, ADR 0021, `docs/outside-ai.md`).
+  Tried with made-up data only: no provider has been asked with a real key.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.

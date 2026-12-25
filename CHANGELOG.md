@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Outside AI on the Profile page: connect Claude, OpenAI, Gemini, Mistral, Grok, DeepSeek or OpenRouter with an API key to sum up AI news. Only public articles
+  are sent, never mail, messages or anything else private. Guide: docs/outside-ai.md (task 025).
 - The home page has a simple and a technical mode. The technical one adds an Agents tab (what each agent does, runs, tasks, audit log, critic flags) and
   options for the AI. The simple one, which it starts in, explains problems without technical words (task 024).
 - Google Calendar on the home page: the next 30 days, and meetings that people suggest in a mail. One click adds such a meeting to the calendar, with a

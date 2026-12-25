@@ -50,9 +50,9 @@ _BYTES_PER_TOKEN = 3
 _TAG = "untrusted_article"
 _LIST_TAG = "untrusted_headlines"
 _TAG_IN_TEXT = re.compile(f"{_TAG}|{_LIST_TAG}", re.IGNORECASE)
-_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
+FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
-_INSTRUCTION = f"""\
+SUMMARY_INSTRUCTION = f"""\
 You summarize one AI news article for a busy reader who has seen only its headline.
 
 - Use only what the article says. Do not add facts, opinions or guesses of your own.
@@ -181,7 +181,7 @@ def build_news_agent(model: LocalLlm) -> LlmAgent:
         name=AGENT_NAME,
         description="Summarizes one public news article.",
         model=model,
-        instruction=_INSTRUCTION,
+        instruction=SUMMARY_INSTRUCTION,
         output_schema=NewsReport,  # no tools: keep it that way, the article is untrusted
         generate_content_config=types.GenerateContentConfig(
             temperature=0, max_output_tokens=MAX_OUTPUT_TOKENS
@@ -195,14 +195,14 @@ async def _summarize(
     max_bytes = (settings.num_ctx - _RESERVED_TOKENS) * _BYTES_PER_TOKEN
     if max_bytes <= 0:
         raise ValueError(f"HARNESS_NUM_CTX must be above {_RESERVED_TOKENS} for the news agent")
-    prompt, cut = _prompt(article, max_bytes)
+    prompt, cut = article_prompt(article, max_bytes)
     agent = build_news_agent(LocalLlm(settings, audit))
     app = App(name="harness", root_agent=agent, plugins=[AuditPlugin(audit)])
     runner = InMemoryRunner(app=app)
     try:
         for _ in range(MAX_ATTEMPTS):
             try:
-                report = NewsReport.model_validate_json(_FENCE.sub("", await _ask(runner, prompt)))
+                report = NewsReport.model_validate_json(FENCE.sub("", await _ask(runner, prompt)))
             except ValidationError:
                 prompt += "\n\n(Your last answer was not valid. Keep it shorter.)"
                 continue
@@ -218,7 +218,7 @@ async def _summarize(
     raise NewsOutputError("the model gave no usable summary")
 
 
-def _prompt(article: Article, max_bytes: int) -> tuple[str, bool]:
+def article_prompt(article: Article, max_bytes: int) -> tuple[str, bool]:
     """The article in its labelled block, and whether it had to be cut."""
     raw = _clean(f"{article.headline.title}\n\n{article.text}").encode()
     kept = raw[:max_bytes].decode(errors="ignore")

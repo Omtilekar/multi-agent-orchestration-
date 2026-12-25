@@ -55,6 +55,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   `schemas/` Pydantic messages, `api/` dashboard.
 - Every tool returns a Pydantic model. Every model output is validated against a schema.
 - Core never imports UI or API code. Scheduler only enqueues jobs; no business logic in it.
+- Only `harness.agents.outside` may ask the AI of another company, and only about a public `Article` (ADR 0021). Never give it another input.
 
 ## Gotchas
 - LiteLlm model strings must be `ollama_chat/<model>`, not `ollama/` (that loops on tool calls).
