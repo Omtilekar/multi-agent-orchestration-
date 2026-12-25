@@ -38,5 +38,7 @@ uv run harness --fake "What needs my attention?"
 The last command needs Ollama and the model in `.env`. It asks the first agent about a made-up inbox, so no
 real email is read. To use your own Gmail, read-only, follow [docs/gmail-setup.md](docs/gmail-setup.md).
 
+For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
+
 Developer guide: [docs/development.md](docs/development.md). Security model:
 [docs/security.md](docs/security.md).

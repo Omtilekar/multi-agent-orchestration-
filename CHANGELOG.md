@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `harness --news`: AI headlines from eight sites, and a summary by the local model of the one you pick. The news comes
+  from a local MCP server (task 011).
 - `harness --check` tests the Gmail connection and prints only counts and error codes (task 007).
 - Real Gmail, read-only: `harness --login`, `harness --logout`, and answers from the user's own inbox. The sign-in is
   kept in Windows Credential Manager (task 007).

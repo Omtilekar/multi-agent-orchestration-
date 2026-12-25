@@ -14,8 +14,8 @@ Each milestone ends in something runnable, on fake data first. Full plan:
 - [ ] **M3. Critic loop:** schema checks, prompt-injection flags, bounded retry (max 2).
 - [ ] **M4. Chat and memory:** local chat, `nomic-embed-text` memory in SQLite.
 - [ ] **M5. Dashboard:** task board, runs, audit log, critic flags.
-- [ ] **M6. MCP:** Gmail (and Slack) as local MCP servers through `McpToolset` with `tool_filter`.
+- [ ] **M6. MCP:** AI news (task 011, done early at Om's request). Gmail (and Slack) as local MCP servers through `McpToolset` with `tool_filter`.
 - [ ] **M7. Packaging:** Tauri desktop app, Ollama check on start, scheduled morning briefing.
 - [ ] **M8. Slack (after V1, pending decision):** read-only Slack agent as an MCP server.
 
-**V2:** Calendar, GitHub, News.
+**V2:** Calendar, GitHub.

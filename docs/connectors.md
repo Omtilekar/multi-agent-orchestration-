@@ -22,12 +22,24 @@ Setup for the user: [gmail-setup.md](gmail-setup.md). Why there is no client lib
 - `message.py` prefers the plain text of an email, else turns its HTML into text without hidden parts. Attachments
   are never read. An email that cannot be read is skipped and counted as not read. Long links are cut to their site, to save context.
 
+## AI news
+`harness.connectors.news` is a local MCP server and its client (ADR 0007).
+
+- `sources.py` lists the sites: TechCrunch, The Verge, Ars Technica, The Decoder, MIT Technology Review, OpenAI, Google
+  DeepMind and Hugging Face. To add one, add its feed and its host names there.
+- `web.py` is the only module that talks to them: https GET to the listed hosts, also after a redirect.
+- `page.py` turns feeds and pages into text. `reader.py` picks at most 15 headlines of the last 7 days, 3 per site.
+- `server.py` serves `list_headlines` and `read_article`. `client.py` starts it as a process and writes the audit log.
+- If a page cannot be read, the text is the description from the feed. A summary of a short text says that it may miss
+  most of the article.
+
 | Connector | Status | Tools | Scope |
 | --- | --- | --- | --- |
 | Gmail | real mail (M1), and a made-up inbox for tests and `--fake` | `search_emails` | `gmail.readonly` |
+| AI news | public websites, and made-up news for tests and `--fake` | `list_headlines`, `read_article` | none |
 | Slack | planned (M8) | channel and DM history | read scopes |
 | Calendar | V2 | | read |
 | GitHub | V2 | | read |
 
-MCP: from M6, connectors are also served as local MCP servers and consumed with
+MCP: the news connector is an MCP server already. From M6, the others are also served as local MCP servers and consumed with
 `McpToolset(tool_filter=[...])`.
