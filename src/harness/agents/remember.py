@@ -89,5 +89,5 @@ async def _suggest(run: Run, email: Email) -> str:
         elif gives_orders_to_an_ai(note) or may_give_orders_to_an_ai(note):
             return ""
         else:
-            return note
+            return run.cleaned(note)
     raise NoteOutputError("the model gave no usable note")

@@ -97,9 +97,11 @@ class _Steps:
         run.begin(critic.AGENT_NAME, "Check the email agent's answer")
         checked = critic.review(self._text, tools)
         self._problems = checked.problems
-        for number in sorted(tools.withheld - self._withheld):  # now, as a retry can fail the run
-            run.flag(CriticFlagKind.WITHHELD, critic.WITHHELD_SUMMARY, tools.shown[number].id)
-        self._withheld |= tools.withheld
+        # Now, because a retry can fail the run.
+        for number in sorted(tools.withheld.keys() - self._withheld):
+            detail = f"{critic.WITHHELD_SUMMARY} {tools.withheld[number]}"
+            run.flag(CriticFlagKind.WITHHELD, detail, tools.shown[number].id)
+        self._withheld |= tools.withheld.keys()
         for problem in checked.problems:
             run.flag(CriticFlagKind.MISTAKE, f"Draft {self._retries + 1}: {problem}")
         if checked.problems and self._retries < MAX_RETRIES:
@@ -112,7 +114,7 @@ class _Steps:
             run.flag(CriticFlagKind.DOUBTFUL, critic.DOUBTFUL_NOTE, tools.shown[number].id)
         for warning in warnings:
             run.flag(CriticFlagKind.WARNING, warning)
-        self.result = critic.to_result(checked, tools, doubtful, warnings)
+        self.result = critic.to_result(checked, tools, doubtful, warnings, run.cleaned)
         run.end(critic.AGENT_NAME, TaskStatus.PARTIAL if warnings else TaskStatus.DONE)
         run.end(
             email_agent.AGENT_NAME,

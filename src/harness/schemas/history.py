@@ -24,6 +24,8 @@ class CriticFlagKind(StrEnum):
     """Something wrong in a draft."""
     WARNING = "warning"
     """The answer was given, but a check or a part of it is missing."""
+    BLOCKED = "blocked"
+    """Something that an agent may not do was stopped by code: a tool call, too much work, or a link in an answer."""
 
 
 class CriticFlag(_HistoryModel):

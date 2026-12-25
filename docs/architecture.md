@@ -137,6 +137,18 @@ briefings are not saved.
   class. The audit log records that class.
   `LocalLlm` writes nested tool types out in full, because Ollama drops JSON schema references.
 
+## Guardrails
+None of these depends on the model (ADR 0024).
+
+- **Rights** (`core/rights.py`): the tools of each agent. `Run.agent` refuses any other, and `GuardPlugin` checks again before each call.
+- **Limits** (`core/guard.py`): `GuardPlugin` counts the tool calls of one `Run.ask` and refuses repeated ones. After that, or in the last model call, the agent has no tools and can only answer. `Budget` counts the model calls and seconds until the
+  open tasks of a run are done.
+- **Orders to an AI** (`core/injection.py`): undoes disguises and names the reason. `connectors/gmail/message.py` looks for them in hidden HTML.
+- **Answers** (`core/answers.py`): takes links out of what a model wrote. `Run.cleaned` also records it.
+- **Attacks** (`evals/attacks.json`): made up, used by `tests/unit/test_attacks.py` and, with the real model, by `evals/attacks.py`.
+
+What was stopped is a critic flag: `withheld`, `doubtful` or `blocked`. `api/home/protection.py` shows them.
+
 ## Reply agent
 `harness --reply [name or topic]`, or `/reply` in a chat, drafts an answer to one email for the user to copy (`harness.agents.reply`).
 No model picks the email: code lists them and the user types a number. The agent has no tools and works in two steps:
@@ -290,6 +302,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0018 One setup file for Windows](decisions/0018-setup-file-for-windows.md)
 - [0019 The user can add a meeting to their calendar](decisions/0019-user-adds-meetings-to-the-calendar.md)
 - [0020 Two modes in one app](decisions/0020-two-modes-in-one-app.md)
+- [0024 Guardrails that do not depend on the model](decisions/0024-guardrails-in-code.md)
 - [0021 An outside AI for public news only](decisions/0021-outside-ai-for-public-news-only.md)
 - [0022 The AI learns from corrections](decisions/0022-learning-from-corrections.md)
 - [0023 The agents remember notes that only the user saves](decisions/0023-notes-that-only-the-user-saves.md)

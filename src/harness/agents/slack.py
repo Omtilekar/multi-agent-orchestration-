@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -132,7 +133,8 @@ async def _answer(run: Run, question: str, background: str) -> SlackResult:
             break
         message = f"{prompt}\n\n(Your last answer was not accepted: {'; '.join(problems)}.)"
     for number in sorted(tools.withheld):
-        run.flag(CriticFlagKind.WITHHELD, WITHHELD_SUMMARY, tools.shown[number].id)
+        detail = f"{WITHHELD_SUMMARY} {tools.withheld[number]}"
+        run.flag(CriticFlagKind.WITHHELD, detail, tools.shown[number].id)
     if report is None:
         raise SlackOutputError(problems[0])
     doubtful, warnings = await critic.find_orders(
@@ -142,7 +144,7 @@ async def _answer(run: Run, question: str, background: str) -> SlackResult:
         run.flag(CriticFlagKind.DOUBTFUL, DOUBTFUL_NOTE, tools.shown[number].id)
     for warning in warnings:
         run.flag(CriticFlagKind.WARNING, warning)
-    return _to_result(report, problems, tools, doubtful, warnings)
+    return _to_result(report, problems, tools, doubtful, warnings, run.cleaned)
 
 
 def _review(text: str, tools: SlackTools) -> tuple[SlackReport | None, list[str]]:
@@ -176,13 +178,14 @@ def _to_result(
     tools: SlackTools,
     doubtful: list[int],
     checks: list[str],
+    cleaned: Callable[[str], str],
 ) -> SlackResult:
     """What is still wrong after the last try is left out, and said in `warnings`."""
     items = {
         item.conversation: SlackItem(
             conversation_id=tools.shown[item.conversation].id,
             category=item.category,
-            summary=item.summary[:MAX_SUMMARY_CHARS],
+            summary=cleaned(item.summary)[:MAX_SUMMARY_CHARS],
         )
         for item in report.items
         if item.conversation in tools.shown
@@ -199,7 +202,7 @@ def _to_result(
     if problems:
         warnings.insert(0, "The answer still had mistakes after the last try. Check the messages.")
     return SlackResult(
-        answer=report.answer,
+        answer=cleaned(report.answer),
         items=[*items.values(), *withheld],
         sources=[
             SlackSource(

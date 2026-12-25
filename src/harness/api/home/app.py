@@ -17,6 +17,7 @@ from harness.api.home import engine, memory, outside, pages, profile, technical
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
+from harness.api.home.protection import stopped_or_none
 from harness.clipboard import ClipboardError
 from harness.connectors.outside_ai import OutsideAiError, find_provider
 from harness.core.hardware import Pc
@@ -172,6 +173,7 @@ class Home:
                     startup=self._startup,
                     can_close=self._close is not None,
                     model=self._ai.model if self._ai else None,
+                    stopped=stopped_or_none(desk.database),
                 )
                 return Response(200, page)
             case ["ai"] if self._ai:

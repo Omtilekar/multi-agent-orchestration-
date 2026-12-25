@@ -31,6 +31,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Planner routing eval (made-up questions, needs Ollama): `uv run python evals/routing.py`
 - Chat eval (made-up, needs Ollama and `nomic-embed-text`): `uv run python evals/chat.py`
 - Memory eval (made-up, needs Ollama): `uv run python evals/memory.py`
+- Attacks eval (made-up, needs Ollama): `uv run python evals/attacks.py`
 - Feedback eval (made-up, needs Ollama): `uv run python evals/feedback.py`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
 
@@ -56,6 +57,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   lock, `core/` task board / job queue / audit / scheduler, `memory/`, `storage/` (all SQLite access),
   `schemas/` Pydantic messages, `api/` dashboard.
 - Every tool returns a Pydantic model. Every model output is validated against a schema.
+- An agent gets a tool only if `harness.core.rights` lists it, and what a model wrote for the user goes through `Run.cleaned` (ADR 0024).
 - Core never imports UI or API code. Scheduler only enqueues jobs; no business logic in it.
 - Only `harness.agents.outside` may ask the AI of another company, and only about a public `Article` (ADR 0021). Never give it another input.
 

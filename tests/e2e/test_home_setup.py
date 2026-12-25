@@ -6,6 +6,8 @@ import re
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
+
 from harness.api.home import Desk, Home
 from harness.api.home.profile import Startup
 from harness.core.hardware import Pc
@@ -25,6 +27,7 @@ class QuietDesk:
     accounts: dict[str, object] = {}  # noqa: RUF012
 
     technical = TechnicalSettings()
+    database = None
 
     def __getattr__(self, name: str) -> object:
         class Empty:
@@ -47,6 +50,11 @@ class FakeSetup:
         self.model = model or self.model
         self.state = State(Stage.NO_MODEL, "Downloading the AI model: 1.0 of 4.0 GB", 25)
         return True
+
+
+@pytest.fixture(autouse=True)
+def no_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("harness.api.home.app.stopped_or_none", lambda database: [])
 
 
 def make(**parts: object) -> tuple[Home, FakeSetup]:

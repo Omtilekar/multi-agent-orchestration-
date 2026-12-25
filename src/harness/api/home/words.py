@@ -6,7 +6,7 @@ from harness.agents.news import NewsOutputError
 from harness.agents.run import AgentOutputError
 from harness.connectors.news import NewsError
 from harness.core.errors import ToolError
-from harness.llm import ModelCallError
+from harness.llm import ModelCallError, RunLimitError
 
 _SERVICES = {
     "Gmail": "Gmail",
@@ -33,6 +33,8 @@ def explain_simply(error: Exception, technical: str) -> str:
             return text.format(service)
     if isinstance(error, ModelCallError) and error.status_code == 404:
         return "The AI on this PC is not set up yet: its model is missing."
+    if isinstance(error, ModelCallError) and error.error_type == RunLimitError.__name__:
+        return "The AI took too long for this one, so it was stopped. Try again."
     if isinstance(error, ModelCallError):
         return (
             "The AI on this PC does not answer. Open Ollama from the Start menu, or restart the PC, and try"
