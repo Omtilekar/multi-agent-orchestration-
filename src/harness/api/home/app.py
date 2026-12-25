@@ -58,7 +58,7 @@ class Home:
                 | ["profile", "try-notice" | "delete-records"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
-                | ["mail", _, "again" | "reply" | "copy" | "important"]
+                | ["mail", _, "again" | "reply" | "copy" | "important" | "read"]
             ):
                 return True
         return False
@@ -157,6 +157,9 @@ class Home:
             case ["news", key, "again"] if headline := desk.find_headline(key):
                 desk.article(headline, again=True)
                 return Response(303, location=f"/news/{key}")
+            case ["mail", key, "read"] if email := desk.find_mail(key):
+                desk.mark_read(email, form.get("read") == "yes")
+                return Response(303, location=f"{_behind(parts.query)}#mail-{key}")
             case ["mail", key, action] if email := desk.find_mail(key):
                 self._mail_action(email, action, form)
                 back = "?from=mails" if _behind(parts.query) == "/mails" else ""

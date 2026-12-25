@@ -201,6 +201,8 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **GitHub and Slack:** no model takes part. The page does not count as the daily GitHub update.
 - **Profile** (`profile.py`, ADR 0016) changes `HomeSettings`, saved in the table `settings`, and connects accounts through `accounts.py`, which calls the
   sign-ins of the connectors. A new card needs a value in `Card`, a slot in `desk.py`, and a card and a page in `pages.py`.
+- **Read** (`Desk.mark_read`): the checkbox of a mail. The IDs of ticked mails are saved in the table `settings`, the newest 2000. Gmail is not told,
+  because the harness cannot change anything there. Important mail always has a star.
 - **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
   adverts and nothing suspicious.
 - **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.

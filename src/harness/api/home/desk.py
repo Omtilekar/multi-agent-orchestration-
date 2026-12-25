@@ -58,6 +58,9 @@ RETRY_AFTER = timedelta(minutes=5)
 """For a part that failed, because a PC that just woke up may need a moment to get online."""
 MAX_RETRIES = 3
 SETTINGS = "home"
+READ_MAILS = "read_mails"
+MAX_READ_MAILS = 2000
+"""The ones marked last. Only their IDs are kept."""
 _NOT_CONNECTED = {
     "GmailSignInNeededError",
     "SlackSignInNeededError",
@@ -156,6 +159,7 @@ class Desk:
         self._sources = sources
         self._saved = SettingsRepository(sources.database)
         self.settings = self._load_settings()
+        self._read = (self._saved.get(READ_MAILS) or "").split()
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
@@ -367,6 +371,10 @@ class Desk:
         except Exception as error:
             connection.slot.problem = self.explain(error)
         else:
+            if card is Card.MAILS:
+                with self._lock:
+                    self._saved.delete(READ_MAILS)
+                    self._read = []
             connection.note = (
                 f"{account.name} is disconnected, and its sign-in is deleted from this PC."
             )
@@ -409,6 +417,17 @@ class Desk:
     def find_headline(self, key: str) -> Headline | None:
         found = self.headlines.value
         return next((h for h in found.headlines if self.key(h.id) == key), None) if found else None
+
+    def is_read(self, email: Email) -> bool:
+        return email.id in self._read
+
+    def mark_read(self, email: Email, read: bool) -> None:
+        """Only in this app: the harness cannot change anything in Gmail."""
+        with self._lock:
+            ids = [own_id for own_id in self._read if own_id != email.id]
+            ids = [*ids, email.id][-MAX_READ_MAILS:] if read else ids
+            self._saved.set(READ_MAILS, " ".join(ids))
+            self._read = ids
 
     def was_opened(self, email: Email) -> bool:
         with self._lock:

@@ -70,6 +70,8 @@ Commands with `--fake` keep everything in `demo.db` instead. It holds no real ma
 
 The settings of the home page are kept until they are changed: a name for the greeting, how often to update, how many days to show, the cards, the important people (names and addresses), and the Client ID of the Slack app, which is not a secret.
 
+So are the IDs of the mails that you ticked as read, without anything else about them, until you disconnect Gmail.
+
 "Delete what is saved" on the Profile page deletes all past questions, briefings, chats and records, but not these settings and the sign-ins.
 
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
