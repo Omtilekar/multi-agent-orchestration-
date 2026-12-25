@@ -1,0 +1,28 @@
+# 0009. The planner returns a plan, and code runs it
+
+- Status: Accepted
+- Date: 2026-12-25
+
+## Context
+A question can be for the email agent, the news agent, both or neither. ADK can let a coordinator agent hand over to
+sub-agents, or call them as tools. Then all agents share one conversation: email text would be in the context of the model that
+decides what to ask the news agent, and an email could steer that. A small model also has to get a chain of tool calls
+right, where one short answer is enough.
+
+## Decision
+- The planner is an agent without tools. It sees only the user's question and returns a `PlanReport`: which agents, and
+  which part of the question each one gets. `harness.agents.dispatch` runs that plan.
+- The agents never see each other's results. Code puts their answers side by side. No model merges them.
+- If only one agent is needed, it gets the question exactly as the user wrote it, not as the model repeated it.
+- If the planner gives no usable plan twice, the email agent gets the question, and the answer says so.
+- `harness` without a question, and `--briefing`, skip the planner: they are always about email.
+- Routing is measured by our own `evals/routing.py`, not `adk eval`: ADK's command loads all of `.env`, and it compares
+  tool calls, which this planner does not make. The prompt is tuned on `routing_dev.json` only, so that the score on the 30
+  questions of `routing.json` stays honest.
+
+## Consequences
+- No email content can reach the news agent or a website, whatever an email says.
+- A question where one agent needs what the other found, such as "is there news about the company Tom wrote about?", does
+  not work.
+- Each typed question costs one more short model call.
+- A new specialist needs a name in `Specialist`, a description in the planner, a branch in `dispatch`, and new eval questions.

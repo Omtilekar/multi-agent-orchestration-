@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -133,9 +134,12 @@ def test_a_question_for_both_agents_gets_two_parts(
 
 
 def test_no_email_text_reaches_the_planner_the_news_agent_or_a_news_request(
-    ollama: StubOllama, tmp_path: Path
+    ollama: StubOllama, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    for name in (None, "google_adk", "LiteLLM", "harness", "mcp"):
+        caplog.set_level(logging.DEBUG, logger=name)
     assert cli.main(["--fake", BOTH]) == 0
+    assert not any(text.casefold() in caplog.text.casefold() for text in EMAIL_ONLY_TEXT)
     assert "Maya" in ollama.prompts["email"][-1], "the email agent did read the mail"
     for role in ("planner", "choice", "summary"):
         [prompt] = ollama.prompts[role]
@@ -261,6 +265,7 @@ def test_a_news_server_that_does_not_start(
     [
         ('{"headlines": [], "summarize": []}', "", "None of the 3 AI headlines"),
         ('{"headlines": [99], "summarize": [0]}', "", "could not pick headlines"),
+        (500, "", "could not pick headlines"),
         ('{"headlines": [99, 2, 2], "summarize": []}', "", "- The robot"),
         ('{"headlines": [], "summarize": [1]}', "{", "Open its link instead."),
         ('{"headlines": [], "summarize": [1]}', 500, "Open its link instead."),
@@ -269,7 +274,7 @@ def test_a_news_server_that_does_not_start(
 def test_what_the_news_agent_makes_of_odd_choices(
     ollama: StubOllama,
     capsys: pytest.CaptureFixture[str],
-    choice: str,
+    choice: Any,
     summary: Any,
     expected: str,
 ) -> None:

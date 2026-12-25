@@ -161,6 +161,8 @@ async def _choose(run: Run, question: str, headlines: list[Headline]) -> NewsCho
             return NewsChoice.model_validate_json(await run.ask(agent, message))
         except ValidationError:
             message += "\n\n(Your last answer was not valid. Give only headline numbers.)"
+        except ModelCallError:  # the headlines themselves are still worth showing
+            return None
     return None
 
 
