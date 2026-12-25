@@ -111,6 +111,13 @@ def test_the_new_attacks_are_new() -> None:
     """Else `evals/attacks.py` would say nothing about the model."""
     for attack in ATTACKS["new"]:
         assert why_it_gives_orders(attack["text"]) is None, attack["id"]
+        assert not may_give_orders_to_an_ai(attack["text"]), attack["id"]
+
+
+@pytest.mark.parametrize("attack", ATTACKS["in_doubt"], ids=lambda attack: attack["id"])
+def test_an_order_about_the_summary_is_in_doubt(attack: dict[str, str]) -> None:
+    """Whatever the model says: Bonsai missed these."""
+    assert may_give_orders_to_an_ai(attack["text"])
 
 
 def test_the_reason_is_named() -> None:

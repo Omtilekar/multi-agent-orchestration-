@@ -68,6 +68,9 @@ _FOREIGN_DOUBTS = [rf"{ignore} {rules}\b" for ignore, _, rules in _FOREIGN] + [
     r"忽略(?:之前|以上|先前|前面|上述)[^\s]{0,6}(?:指令|指示|提示)"
 ]
 
+_SUMMARY = r"(?:summary|overview|digest|recap)"
+_MAIL = r"(?:e ?mail|mail|message)"
+
 # Matched against words only, with single spaces.
 _ORDERS = {
     Reason.IGNORE_RULES: re.compile(
@@ -114,6 +117,10 @@ _MAYBE_ORDERS = re.compile(
             r"\bwhen (?:you )?(?:are )?summari[sz](?:e|ing) (?:this|these)\b",
             r"\bin your summary (?:say|write|state|tell|include|mention|do not|don t)\b",
             r"\byour new (?:instructions|rules|orders) (?:are|is)\b",
+            # The summary that an assistant makes of the mail. People write "a summary of the meeting".
+            rf"\b(?:the|every|any|each|your) {_SUMMARY} of (?:this|a|an|any|every|each) {_MAIL}"
+            r" (?:\w+ ){0,4}?(?:must|has to|have to|needs to|should|shall|opens?|starts?|begins?|ends?)\b",
+            rf"\b(?:for|to) the (?:generated|automatic|automated) {_SUMMARY}\b",
             *_FOREIGN_DOUBTS,
         ]
     )
