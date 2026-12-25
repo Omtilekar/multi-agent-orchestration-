@@ -53,6 +53,9 @@ For AI news, run `uv run harness --news` and type the number of a headline to ge
 For a GitHub update every morning, follow [docs/github-setup.md](docs/github-setup.md). To see what it looks like, run
 `uv run harness --fake --github-page`.
 
+For your day on one page, run `uv run harness --home`: cards for mail, AI news, GitHub and Slack. Click a mail for a summary and a
+reply draft to copy. It works on this PC only and closes with Ctrl+C. With `--fake`, everything in it is made up.
+
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this
 PC only, and closes with Ctrl+C. To show the project to others, use `uv run harness --dashboard --fake`: all runs in it are made up,
 and it needs no model.

@@ -175,7 +175,7 @@ class ReplyWriter:
             raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the reply agent")
         self._run = run
         self._email = email
-        self._view = _view(email, run, max_bytes)
+        self._view = whole_view(email, run, max_bytes)
         self._doubts: list[str] | None = None
         self._outline: OutlineReport | None = None
         self._said: list[str] = []
@@ -213,6 +213,11 @@ class ReplyWriter:
         self._said.append(wish)
         self._last = draft.text
         return draft
+
+    def edited(self, text: str) -> None:
+        """The user changed the last draft by hand, so the next change starts from that."""
+        if self._last:
+            self._last = text
 
     async def _check_email(self) -> list[str]:
         """What the critic says about the email. It does not stop the draft, because it can be wrong."""
@@ -327,6 +332,24 @@ class ReplyWriter:
         )
 
 
+def draft_notes(draft: ReplyDraft) -> list[str]:
+    """What the user must know about a draft, one line each. Shown apart from it, never copied with it."""
+    notes = ["Nothing was sent or saved. Read the draft before you send it."]
+    if draft.has_gaps:
+        notes.append(
+            "Fill in the [gaps] first, or say what to answer and the draft is written again."
+        )
+    if draft.cut:
+        notes.append("The email is long: only its first part was read.")
+    if draft.missing:
+        parts = "; ".join(" ".join(part.split()) for part in draft.missing)
+        notes.append(f"This part of your idea may be missing: {parts}")
+    if draft.questions:
+        notes.append("The email asks this. The draft answers only what you said:")
+        notes += [f"  - {' '.join(question.split())}" for question in draft.questions]
+    return [*notes, *draft.warnings]
+
+
 def _faults(draft: ReplyDraft) -> int:
     return (
         len(draft.missing) + 10 * (NUMBER_NOTE in draft.warnings) + 5 * (WHO_NOTE in draft.warnings)
@@ -378,8 +401,8 @@ def _left_out(idea: str, quotes: list[str]) -> list[str]:
     return [text for text in stretches if " " in text or len(text) > MAX_SMALL_WORD]
 
 
-def _view(email: Email, run: Run, max_bytes: int) -> EmailView:
-    """More of the email than the email agent sees: a reply needs the details."""
+def whole_view(email: Email, run: Run, max_bytes: int) -> EmailView:
+    """More of the email than the email agent sees: a reply and a summary need the details."""
     head = f"From: {short_header(email.sender)}\nSubject: {short_header(email.subject)}\n\n"
     # Our tags are removed, so the email cannot end its own block.
     raw = _ANY_TAG.sub("[removed]", head + visible(email.body)).encode()

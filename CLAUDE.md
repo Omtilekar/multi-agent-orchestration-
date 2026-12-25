@@ -18,6 +18,8 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   repositories. Never run `--github-daily`: it changes the Windows Task Scheduler of the PC
 - Dashboard with made-up runs, to show or test: `uv run harness --dashboard --fake`. It replaces what is in `demo.db`. Without `--fake` it
   shows Om's real data: never run or open that yourself
+- Home page (mail, news, GitHub and Slack as cards, needs Ollama): `uv run harness --home --fake`. Never without `--fake`: it shows Om's
+  real mail and messages
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
 - Real Gmail (manual only, never CI): `uv run pytest -m integration`
 - Real Ollama (manual only): `uv run pytest -m ollama`

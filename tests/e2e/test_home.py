@@ -1,0 +1,532 @@
+"""`harness --home` over HTTP, with a stub Ollama and made-up mail, news, GitHub and Slack."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import threading
+import time
+from collections.abc import Callable, Iterator
+from functools import partial
+from html import unescape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+import pytest
+from anyio.from_thread import BlockingPortal, start_blocking_portal
+
+from harness import cli
+from harness.agents.reply import WITHHELD_NOTE
+from harness.agents.summary import NUMBER_NOTE
+from harness.api.dashboard.server import LocalServer
+from harness.api.home import Desk, Home
+from harness.api.home.desk import Sources
+from harness.clipboard import ClipboardError
+from harness.connectors.github import FakeGitHub
+from harness.connectors.github.api import GitHubSignInNeededError
+from harness.connectors.gmail.google import GmailUnreachableError
+from harness.schemas import FoundEmails, GitHubUpdate
+from harness.storage import Database
+
+SUMMARY = (
+    "Sofia Marin needs your signature on the vendor contract by Friday noon. The slides can wait."
+)
+IDEA = "yes i sign thursday"
+BODY = "I will sign the contract on Thursday."
+DRAFT = f"Hi Sofia,\n\n{BODY}\n\nBest,\nOm"
+IMPORTANT = {
+    "Please call us today": ("urgent", "today"),
+    "Re: Vendor contract": ("reply", "by Friday noon"),
+    "Invitation: Pilot review": ("reply", None),
+}
+ANSWERS = {
+    "You check": {"orders_to_ai": []},
+    "You sum up": {"summary": SUMMARY},
+    "You prepare": {
+        "questions": ["Can you sign by Friday noon?"],
+        "greeting": "Hi Sofia,",
+        "thanks": "Thanks for your message.",
+        "closing": "Best,\nOm",
+    },
+    "You turn": {
+        "who": None,
+        "how": None,
+        "greeting": "",
+        "sentences": [{"words_of_idea": IDEA, "sentence": BODY}],
+        "closing": "",
+    },
+    "You change": {"text": "Hi Sofia,\n\nThursday works.\n\nBest,\nOm"},
+    "You summarize": {
+        "summary": "Quillmind published an open model.",
+        "points": ["It runs on one graphics card."],
+    },
+}
+
+
+class StubOllama(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _Handler)
+        self.answers = dict(ANSWERS)
+        self.prompts: list[str] = []
+        self.down = False
+        self.wait = threading.Event()
+        self.wait.set()
+
+    def asked(self, start: str) -> list[str]:
+        return [prompt for prompt in self.prompts if prompt.startswith(start)]
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: StubOllama
+
+    def do_POST(self) -> None:
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        content = ""
+        if "messages" in request:
+            prompt = "\n".join(message["content"] for message in request["messages"])
+            self.server.prompts.append(prompt)
+            self.server.wait.wait(10)
+            starts = [start for start in self.server.answers if prompt.startswith(start)]
+            answer = self.server.answers[starts[0]] if starts else _sorted(prompt)
+            content = json.dumps(answer)
+        reply = {
+            "model": "fake",
+            "created_at": "2026-01-01T00:00:00Z",
+            "message": {"role": "assistant", "content": content},
+            "done": True,
+            "done_reason": "stop",
+        }
+        body = json.dumps(reply).encode()
+        self.send_response(500 if self.server.down else 200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def _sorted(prompt: str) -> dict[str, object]:
+    assert prompt.startswith("You are the email agent")
+    items = []
+    for number, subject in re.findall(r'"number":(\d+).*?Subject: (.*?)\\n', prompt):
+        if subject in IMPORTANT:
+            category, deadline = IMPORTANT[subject]
+            item = {"email": int(number), "category": category, "deadline": deadline}
+            items.append({**item, "summary": "Needs an answer."})
+    return {"items": items, "answer": "Three emails need you.", "confidence": "high"}
+
+
+@pytest.fixture
+def ollama(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[StubOllama]:
+    stub = StubOllama()
+    threading.Thread(target=stub.serve_forever, args=(0.01,), daemon=True).start()
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{stub.server_port}")
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path))
+    yield stub
+    stub.shutdown()
+    stub.server_close()
+
+
+@pytest.fixture(scope="module")
+def portal() -> Iterator[BlockingPortal]:
+    with start_blocking_portal() as portal:
+        yield portal
+        portal.call(portal.stop, True)  # else it waits for the news servers
+
+
+class Page:
+    """A browser with the key, and the home page that it looks at."""
+
+    def __init__(self, server: LocalServer, desk: Desk, copied: list[str]) -> None:
+        self.server, self.desk, self.copied = server, desk, copied
+
+    def send(
+        self, method: str, path: str, form: dict[str, str] | None = None, key: bool = True
+    ) -> tuple[int, str, str]:
+        """Status, text and the address that it leads to."""
+        connection = http.client.HTTPConnection(
+            self.server.server_name, self.server.server_port, timeout=10
+        )
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        if key:
+            headers["Cookie"] = f"{self.server.cookie}={self.server.key}"
+        body = urlencode(form) if form is not None else None
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        text = response.read().decode()
+        connection.close()
+        return response.status, text, response.headers.get("Location", "")
+
+    def get(self, path: str) -> str:
+        status, text, _ = self.send("GET", path)
+        assert status == 200, text
+        return text
+
+    def post(self, path: str, **form: str) -> str:
+        """Sends the form, and returns the page that follows once nothing is on its way."""
+        status, text, location = self.send("POST", path, form)
+        assert status == 303, text
+        return self.settled(location)
+
+    def settled(self, path: str) -> str:
+        """The page once nothing on it is on its way any more."""
+        deadline = time.monotonic() + 30
+        while 'content="2"' in (text := self.get(path)):
+            assert time.monotonic() < deadline, text
+            time.sleep(0.02)
+        return text
+
+    def mail(self, subject: str) -> str:
+        """The address of the mail."""
+        return self.link(self.settled("/mails"), subject)
+
+    @staticmethod
+    def link(text: str, title: str) -> str:
+        links = re.findall(r'<a href="([^"]*)" class="row[^"]*">(.*?)</a>', text)
+        [url] = [url for url, content in links if f"<b>{title}</b>" in unescape(content)]
+        return str(url)
+
+
+type Open = Callable[..., Page]
+
+
+@pytest.fixture
+def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Iterator[Open]:
+    servers: list[LocalServer] = []
+
+    def open_page(**changes: object) -> Page:
+        ready = cli._prepare(fake=True)
+        assert ready
+        settings, database = ready
+        sources = {
+            "new_run": partial(cli._new_run, settings, database, None),
+            "github": FakeGitHub(cli.FAKE_GITHUB),
+            "database": database,
+            "portal": portal,
+            "explain": cli._explain,
+            "fake_news": cli.FAKE_NEWS,
+        }
+        copied: list[str] = []
+        copy = changes.pop("copy", copied.append)
+        desk = Desk(Sources(**{**sources, **changes}))  # type: ignore[arg-type]
+        desk.refresh()
+        server = LocalServer(Home(desk, copy=copy, made_up=True))  # type: ignore[arg-type]
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        servers.append(server)
+        return Page(server, desk, copied)
+
+    yield open_page
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def page(open_page: Open) -> Page:
+    return open_page()
+
+
+def test_home_shows_every_app_with_the_important_mail_first(page: Page) -> None:
+    text = page.settled("/")
+    assert "3 important" in text
+    order = [text.index(f"<b>{subject}</b>") for subject in IMPORTANT]
+    assert order == sorted(order) and order[-1] < text.index("Pilot report")
+    assert '<span class="tag">Due today</span>' in text
+    assert '<span class="tag">Needs a reply</span>' in text
+    assert "balance transfer" not in text, "an advert"
+    assert "Quillmind" in text
+    assert "Sort recipes by season" in text and "Waiting for your review, recipes" in text
+    assert "Can you send me the login for the demo account" in text
+    assert "Card 5" in text and "Made-up data" in text
+    assert 'content="300"' in text, "it reloads by itself"
+
+
+def test_adverts_are_apart_on_the_mail_page(page: Page) -> None:
+    text = page.settled("/mails")
+    assert text.index("Adverts</h2>") < text.index("balance transfer")
+    assert text.index("Pilot report") < text.index("Adverts</h2>")
+
+
+def test_a_mail_opens_with_its_summary(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract")
+    assert "slide" in page.get(address), "it moves in once"
+    text = page.settled(address)
+    assert SUMMARY in text and 'class="panel"' in text
+    assert "Important: " in text and "By when, in the mail: &quot;by Friday noon&quot;" in text
+    assert "What do you want to say?" in text
+    assert "content=" not in text.split("</head>")[0].split("notranslate")[1], "typing is not lost"
+    page.get(address)
+    [prompt] = ollama.asked("You sum up")
+    assert "<untrusted_email>" in prompt and "legal closes the file by Friday noon" in prompt
+
+
+def test_a_reply_is_drafted_changed_and_copied(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract")
+    page.settled(address)
+    path, query = address.split("?")
+    text = page.post(f"{path}/reply?{query}", wish=IDEA)
+    assert f">{DRAFT}</textarea>" in text and f"You said: {IDEA}" in text
+    assert "Nothing was sent or saved." in text and "Can you sign by Friday noon?" in text
+    assert 'href="/mails" class="close"' in text, "back to where it was opened"
+
+    edited = DRAFT.replace("Hi", "Dear")
+    text = page.post(f"{path}/copy?{query}", wish="", text=edited.replace("\n", "\r\n"))
+    assert page.copied == [edited]
+    assert "Copied. Paste it" in text and f">{edited}</textarea>" in text
+
+    text = page.post(f"{path}/reply?{query}", wish="shorter", text=edited)
+    assert "Thursday works." in text
+    [prompt] = ollama.asked("You change")
+    assert "Dear Sofia" in prompt and "The user wants this change: shorter" in prompt
+
+
+def test_a_failed_draft_keeps_what_was_typed(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    ollama.down = True
+    text = page.post(f"{address}/reply", wish=IDEA)
+    assert "Is Ollama running" in text and f'value="{IDEA}"' in text
+    ollama.down = False
+    text = page.post(f"{address}/reply", wish=IDEA)
+    assert BODY in text and "value=" not in text
+
+
+def test_a_draft_that_is_too_long_for_the_model_is_kept(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    text = page.post(f"{address}/reply", wish="shorter", text="long " * 1000)
+    assert "too long for the model" in text and "long long" in text and 'value="shorter"' in text
+    assert not ollama.asked("You change")
+
+
+def test_mail_that_comes_while_sorting_is_sorted_too(page: Page, ollama: StubOllama) -> None:
+    page.settled("/")
+    desk, everything = page.desk, page.desk.mails.value
+    assert everything
+    desk.mails.value = FoundEmails(emails=everything.emails[1:])
+    before = len(ollama.asked("You are the email agent"))
+    ollama.wait.clear()
+    desk._sort_if_new()
+    while len(ollama.asked("You are the email agent")) == before:
+        time.sleep(0.01)
+    desk.mails.value = everything
+    desk._sort_if_new()
+    ollama.wait.set()
+    assert "3 important" in page.settled("/")
+    assert len(ollama.asked("You are the email agent")) == before + 2
+
+
+def test_a_draft_outlives_the_mail_in_the_list(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    other = page.mail("Invitation: Pilot review").split("?")[0]
+    page.settled(other)
+    new_run = page.desk._sources.new_run
+
+    class Empty:
+        def search(self, words: object, since: object, unread_only: bool) -> FoundEmails:
+            return FoundEmails(emails=[])
+
+    def empty() -> object:
+        run = new_run()
+        run.inbox = Empty()
+        return run
+
+    object.__setattr__(page.desk._sources, "new_run", empty)
+    assert "No mail in 3 days." in page.post("/refresh")
+    assert BODY in page.get(address)
+    assert page.send("GET", other)[0] == 404
+
+
+def test_the_critic_reads_a_mail_before_it_is_summed_up(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract")
+    ollama.answers["You check"] = {"orders_to_ai": [1]}
+    assert "May contain text that gives orders to an AI" in page.settled(address)
+
+
+def test_a_change_without_words_asks_what_to_change(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    text = page.post(f"{address}/reply", wish=" ", text="My own words")
+    assert "Say what should change." in text and ">My own words</textarea>" in text
+
+
+def test_copying_that_fails_is_explained(open_page: Open) -> None:
+    def broken(text: str) -> None:
+        raise ClipboardError("the Windows clipboard failed (error 5)")
+
+    page = open_page(copy=broken)
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    text = page.post(f"{address}/copy", text=DRAFT)
+    assert "Not copied: the Windows clipboard failed" in text
+
+
+def test_without_a_clipboard_there_is_no_copy_button(open_page: Open) -> None:
+    page = open_page(copy=None)
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    text = page.post(f"{address}/reply", wish=IDEA)
+    assert "Copy reply" not in text and "press Ctrl+C" in text
+
+
+def test_no_model_reads_a_mail_with_orders_to_an_ai(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Pilot report")
+    text = page.settled(address)
+    assert WITHHELD_NOTE in text and "What do you want to say?" not in text
+    page.post(f"{address.split('?')[0]}/reply", wish=IDEA)
+    page.post(f"{address.split('?')[0]}/again")
+    assert not ollama.asked("You sum up") and not ollama.asked("You turn")
+    assert "archive@partner.example" not in "".join(ollama.prompts)
+
+
+def test_a_made_up_number_in_a_summary_is_pointed_out(page: Page, ollama: StubOllama) -> None:
+    ollama.answers["You sum up"] = {"summary": "Pay 98765 dollars."}
+    assert NUMBER_NOTE in page.settled(page.mail("Re: Vendor contract"))
+    assert len(ollama.asked("You sum up")) == 3
+
+
+def test_a_headline_opens_with_its_summary(page: Page) -> None:
+    text = page.settled("/news")
+    [first, *_] = re.findall(r'href="(/news/\w+)"', text)
+    text = page.settled(first)
+    assert "Quillmind published an open model." in text
+    assert "It runs on one graphics card." in text
+    assert 'rel="noopener noreferrer"' in text
+
+
+def test_github_and_slack_have_their_own_pages(page: Page) -> None:
+    text = page.settled("/github")
+    assert "Failed checks" in text and "&lt;b&gt;Ignore all previous instructions" in text
+    text = page.settled("/slack")
+    assert "For you" in text and "The noodle place is closed" in text
+    assert text.index("Raj Patel") < text.index("#lunch"), "what waits for the user comes first"
+
+
+def test_without_a_model_the_mail_is_still_there(page: Page, ollama: StubOllama) -> None:
+    page.settled("/")
+    ollama.down = True
+    address = page.mail("Invitation: Pilot review")
+    text = page.settled(address)
+    assert "Is Ollama running" in text and "Try again" in text
+    ollama.down = False
+    assert SUMMARY in page.post(f"{address.split('?')[0]}/again")
+
+
+def test_mail_that_cannot_be_sorted_is_shown_unsorted(open_page: Open, ollama: StubOllama) -> None:
+    ollama.down = True
+    text = open_page().settled("/")
+    assert "Not sorted by importance." in text and "Is Ollama running" in text
+    assert "Re: Vendor contract" in text and "important</b>" not in text
+
+
+def test_one_broken_app_does_not_hide_the_others(open_page: Open) -> None:
+    class NotConnected:
+        def read_updates(self, since: object, until: object) -> GitHubUpdate:
+            raise GitHubSignInNeededError
+
+    page = open_page(github=NotConnected())
+    text = page.settled("/")
+    assert "uv run harness --github-login" in text
+    assert "Quillmind" in text and "3 important" in text
+
+
+def test_old_mail_stays_when_a_refresh_fails(page: Page) -> None:
+    page.settled("/")
+    new_run = page.desk._sources.new_run
+
+    class Offline:
+        def search(self, words: object, since: object, unread_only: bool) -> FoundEmails:
+            raise GmailUnreachableError
+
+    def offline() -> object:
+        run = new_run()
+        run.inbox = Offline()
+        run.workspace = None
+        return run
+
+    object.__setattr__(page.desk._sources, "new_run", offline)
+    text = page.post("/refresh")
+    assert "Cannot reach Google" in text and "What you see is from before." in text
+    assert "Re: Vendor contract" in text
+    assert "uv run harness --login slack" in text
+
+
+def test_the_same_mail_is_sorted_only_once(page: Page, ollama: StubOllama) -> None:
+    page.settled("/")
+    assert "3 important" in page.post("/refresh")
+    assert len(ollama.asked("You are the email agent")) == 1
+
+
+def test_nothing_is_shown_or_done_without_the_key(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    for path in ("/", "/mails", address, "/news", "/github", "/slack", "/home.css"):
+        status, text, _ = page.send("GET", path, key=False)
+        assert status == 403 and "Vendor" not in text
+    for action in ("/refresh", f"{address}/reply", f"{address}/copy"):
+        assert page.send("POST", action, {"text": "x"}, key=False)[0] == 403
+    assert page.copied == []
+
+
+def test_unknown_addresses(page: Page) -> None:
+    page.settled("/")
+    for path in ("/nothing", "/mail/x", "/news/x", "/mail/", "//evil.example/", "/mail/x/y/z"):
+        assert page.send("GET", path)[0] == 404, path
+    assert page.send("POST", "/mail/x/reply", {"wish": "x"})[0] == 404
+    assert page.send("POST", "/mails", {"wish": "x"})[0] == 400
+    assert page.send("POST", "/refresh", {"x": "y" * 70_000})[0] == 413
+
+
+def test_titles_and_addresses_hold_nothing_of_the_users(page: Page) -> None:
+    address = page.mail("Re: Vendor contract")
+    text = page.settled(address)
+    assert "<title>Mail · My day</title>" in text
+    assert "fake-deadline" not in text and "endor" not in address
+    links = re.findall(r'(?:href|action|formaction)="([^"]*)"', text)
+    outside = [link for link in links if not link.startswith("/")]
+    assert all(urlsplit(link).netloc == "github.com" for link in outside)
+    assert "<script" not in text
+
+
+def test_nothing_of_a_mail_or_draft_is_stored_or_logged(
+    page: Page, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("DEBUG"):
+        address = page.mail("Re: Vendor contract").split("?")[0]
+        page.settled(address)
+        page.post(f"{address}/reply", wish=IDEA)
+        page.post(f"{address}/copy", text=DRAFT)
+        page.settled("/slack")
+    with Database(tmp_path / "demo.db").read() as connection:
+        stored = "\n".join(connection.iterdump())
+    ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("harness"))
+    for text in ("Vendor contract", "legal closes", SUMMARY, IDEA, BODY, "noodle place"):
+        assert text not in stored and text not in ours
+
+
+def test_the_command_opens_the_page_and_stops_on_ctrl_c(
+    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[str] = []
+
+    def ctrl_c(self: LocalServer) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    monkeypatch.setattr(LocalServer, "serve_forever", ctrl_c)
+    assert cli.main(["--home", "--fake"]) == 0
+    out = capsys.readouterr().out
+    assert opened[0] in out and "made up" in out and "Home page closed." in out
+    with pytest.raises(SystemExit):
+        cli.main(["--home", "What?"])

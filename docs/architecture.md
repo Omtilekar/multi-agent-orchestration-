@@ -28,7 +28,7 @@ flowchart LR
     SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only four kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+Only four kinds of calls leave the machine (`harness --home` makes all four at its start, and again when a page is loaded after 30 minutes): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it.
 
@@ -42,7 +42,7 @@ quote an email or an earlier chat, to Google. No model call leaves it.
 | `harness.memory` | Finds earlier chat turns for a new question |
 | `harness.storage` | Repositories over SQLite |
 | `harness.schemas` | Pydantic messages and results |
-| `harness.api` | The dashboard; later the backend of the chat and desktop app |
+| `harness.api` | The home page and the dashboard; later the backend of the chat and desktop app |
 
 ## Settings
 Settings are environment variables. Each harness entry point must call `harness.env.load_env()` once at startup,
@@ -189,6 +189,17 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Every day:** `harness.core.daily` makes a task in the Windows Task Scheduler that starts `--github-page` without a terminal. If the
   PC was off or asleep, Windows starts it later. The harness waits up to about 4 minutes for the internet. If it fails, the page says why.
 
+## Home page
+`harness --home` serves `harness.api.home` to the browser on this PC until Ctrl+C (ADR 0015), with the server of the dashboard.
+
+- **`desk.py`** gets mail, news, GitHub and Slack in threads, each in a `Slot` of its own, so one that fails does not hide the others. A page that
+  still waits for something reloads every 2 seconds, others every 5 minutes. What is older than 30 minutes is fetched again when a page loads.
+- **Mail:** the last three days. The email agent and the critic sort it as for a briefing (`flow.sort_mail`), and `urgent` and `reply` count as
+  important. The same emails are sorted once a day. `harness.agents.summary` sums up an email when it is opened, and `ReplyWriter` drafts the reply.
+- **News:** headlines first. An article is summed up when its headline is opened.
+- **GitHub and Slack:** no model takes part. The page does not count as the daily GitHub update.
+- **Copy** puts the draft on the clipboard through `harness.clipboard`, because the page has no scripts.
+
 ## Dashboard
 `/` is an overview for people who do not know the project: the architecture, counts of the last seven days, how it was built. It
 holds no stored text. `project.py` has its words and numbers, `pictures.py` draws them as SVG, and a test compares the roadmap and
@@ -240,3 +251,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0011 The chat remembers whole answers](decisions/0011-chat-memory-of-whole-answers.md)
 - [0013 The GitHub update is made by code](decisions/0013-github-update-by-code.md)
 - [0014 Slack through the user's own app](decisions/0014-slack-with-the-users-own-app.md)
+- [0015 The home page keeps everything in memory](decisions/0015-home-page-in-memory.md)

@@ -13,10 +13,12 @@ from harness.schemas.email import (
     EmailResult,
     EmailSearchResult,
     EmailSource,
+    EmailSummary,
     EmailView,
     FoundEmails,
     ReportItem,
     SenderKind,
+    SummaryReport,
 )
 from harness.schemas.github import (
     FailedRun,
@@ -107,6 +109,7 @@ __all__ = [
     "EmailResult",
     "EmailSearchResult",
     "EmailSource",
+    "EmailSummary",
     "EmailView",
     "FailedRun",
     "FlagEntry",
@@ -147,6 +150,7 @@ __all__ = [
     "SlackSearchResult",
     "SlackSource",
     "Specialist",
+    "SummaryReport",
     "Task",
     "TaskStatus",
     "ThreadKind",

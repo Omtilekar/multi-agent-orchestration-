@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 MAX_SEARCHES = 500
 _STATIC = Path(__file__).with_name("static")
-_FILES = {
+FILES = {
     name: (content_type, (_STATIC / name).read_bytes())
     for name, content_type in {
         "style.css": "text/css; charset=utf-8",
@@ -44,6 +44,8 @@ class Response:
 
 
 class Dashboard:
+    max_form_bytes = 4096
+
     def __init__(self, database: Database, demo: Demo | None = None) -> None:
         self._demo = demo
         self.shell = Shell(demo=demo is not None)
@@ -65,6 +67,15 @@ class Dashboard:
             logger.error("dashboard page failed: %s", type(error).__name__)
             text = f"This page could not be made: {type(error).__name__}."
             return Response(500, self.shell.message("Something went wrong", text))
+
+    def takes(self, target: str) -> bool:
+        return target in ("/search", "/play")
+
+    def post(self, target: str, form: Mapping[str, str]) -> Response:
+        return self.play() if target == "/play" else self.search(form)
+
+    def message(self, title: str, text: str) -> str:
+        return self.shell.message(title, text)
 
     def search(self, form: Mapping[str, str]) -> Response:
         """Turns the search form into the address of the list, so that Back and Reload work."""
@@ -91,8 +102,8 @@ class Dashboard:
                 first = datetime.now().astimezone().date() - timedelta(days=6)  # the first column
                 since = datetime.combine(first, time()).astimezone()
                 return Response(200, overview_page(self.shell, self._history.totals(since)))
-            case [name] if name in _FILES:
-                content_type, content = _FILES[name]
+            case [name] if name in FILES:
+                content_type, content = FILES[name]
                 return Response(200, content, content_type)
             case [View.RUNS, run_id] if run_id:
                 return self._run(unquote(run_id))
