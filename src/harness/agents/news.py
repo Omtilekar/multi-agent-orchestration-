@@ -17,15 +17,20 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 from pydantic import ValidationError
 
+from harness.agents.critic import made_up_number
 from harness.agents.run import Run
 from harness.connectors.gmail.tools import describe_time
 from harness.connectors.news import NewsClient, NewsError
-from harness.core.audit import AuditPlugin
+from harness.core.answers import LINKS_NOTE, without_links
+from harness.core.audit import AuditPlugin, save_critic_flag
+from harness.core.injection import gives_orders_to_an_ai
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, LocalLlm, ModelCallError, run_context
 from harness.schemas import (
     MAX_GOAL_CHARS,
     Article,
+    CriticFlag,
+    CriticFlagKind,
     Headline,
     NewsAnswer,
     NewsChoice,
@@ -50,6 +55,11 @@ _BYTES_PER_TOKEN = 3
 _TAG = "untrusted_article"
 _LIST_TAG = "untrusted_headlines"
 _TAG_IN_TEXT = re.compile(f"{_TAG}|{_LIST_TAG}", re.IGNORECASE)
+REMOVED = "[removed]"
+MAX_ORDER_LINES = 4
+ORDERS_NOTE = "The article has text that gives orders to an AI. That part was left out, but read the summary with care."
+HEADLINE_NOTE = "A headline gives orders to an AI, so the AI did not get to see it."
+NUMBER_NOTE = "A number in the summary is not in the article. Check it."
 FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
 SUMMARY_INSTRUCTION = f"""\
@@ -98,6 +108,13 @@ async def summarize_article(
     except Exception as error:
         board.finish(task.id, TaskStatus.FAILED, type(error).__name__)
         raise
+    for kind, note in (
+        (CriticFlagKind.WITHHELD, ORDERS_NOTE),
+        (CriticFlagKind.WARNING, NUMBER_NOTE),
+        (CriticFlagKind.BLOCKED, LINKS_NOTE),
+    ):
+        if note in result.notes:
+            save_critic_flag(audit, CriticFlag(run_id=run_id, kind=kind, detail=note))
     partial = result.cut or result.maybe_partial
     board.finish(task.id, TaskStatus.PARTIAL if partial else TaskStatus.DONE)
     return result
@@ -112,9 +129,14 @@ async def answer_from_news(
     chosen, to_read = found.headlines, list[Headline]()
     warnings = []
     if found.headlines:
-        choice = await _choose(run, question, found.headlines, background)
+        # What gives orders to an AI is not shown to one. The user still sees it in the whole list.
+        readable = [h for h in found.headlines if not gives_orders_to_an_ai(h.title)]
+        if len(readable) < len(found.headlines):
+            warnings.append(HEADLINE_NOTE)
+            run.flag(CriticFlagKind.WITHHELD, HEADLINE_NOTE)
+        choice = await _choose(run, question, readable, background) if readable else None
         if choice:
-            by_number = dict(enumerate(found.headlines, 1))
+            by_number = dict(enumerate(readable, 1))
             # A number that is not in the list is left out, and one to summarize also fits.
             to_read = [by_number[n] for n in dict.fromkeys(choice.summarize) if n in by_number]
             to_read = to_read[:MAX_SUMMARIES]
@@ -199,30 +221,82 @@ async def _summarize(
     agent = build_news_agent(LocalLlm(settings, audit))
     app = App(name="harness", root_agent=agent, plugins=[AuditPlugin(audit)])
     runner = InMemoryRunner(app=app)
+    summary: NewsSummary | None = None
+    problem = ""
     try:
         for _ in range(MAX_ATTEMPTS):
             try:
-                report = NewsReport.model_validate_json(FENCE.sub("", await _ask(runner, prompt)))
+                answer = FENCE.sub("", await _ask(runner, prompt + problem))
+                report = NewsReport.model_validate_json(answer)
             except ValidationError:
-                prompt += "\n\n(Your last answer was not valid. Keep it shorter.)"
+                problem = "\n\n(Your last answer was not valid. Keep it shorter.)"
                 continue
-            return NewsSummary(
-                headline=article.headline,
-                summary=report.summary,
-                points=report.points[:MAX_POINTS],
-                maybe_partial=article.maybe_partial,
-                cut=cut,
+            except ModelCallError:
+                if summary is None:
+                    raise
+                break  # the first answer, with its note, is better than none
+            summary = checked_summary(article, report, cut=cut)
+            if NUMBER_NOTE not in summary.notes:
+                break
+            problem = (
+                "\n\n(Your last answer had a number that is not in the article. Leave it out.)"
             )
     finally:
         await runner.close()
-    raise NewsOutputError("the model gave no usable summary")
+    if summary is None:
+        raise NewsOutputError("the model gave no usable summary")
+    return summary
+
+
+def checked_summary(article: Article, report: NewsReport, *, cut: bool) -> NewsSummary:
+    """What a model wrote, as the user may see it. Also for the AI of another company."""
+    summary = without_links(report.summary)
+    points = [without_links(point) for point in report.points[:MAX_POINTS]]
+    published = article.headline.published_at
+    known = [
+        article.headline.title,
+        article.text,
+        article.headline.source,
+        f"{published.year} {published.year + 1}",  # often added to a date
+    ]
+    notes = {
+        ORDERS_NOTE: gives_orders_to_an_ai(_story(article)),
+        NUMBER_NOTE: any(made_up_number(text, known) for text in [summary, *points]),
+        LINKS_NOTE: [summary, *points] != [report.summary, *report.points[:MAX_POINTS]],
+    }
+    return NewsSummary(
+        headline=article.headline,
+        summary=summary,
+        points=points,
+        maybe_partial=article.maybe_partial,
+        cut=cut,
+        notes=[note for note, applies in notes.items() if applies],
+    )
 
 
 def article_prompt(article: Article, max_bytes: int) -> tuple[str, bool]:
     """The article in its labelled block, and whether it had to be cut."""
-    raw = _clean(f"{article.headline.title}\n\n{article.text}").encode()
+    raw = _clean(_without_orders(_story(article))).encode()
     kept = raw[:max_bytes].decode(errors="ignore")
     return f"Summarize this article.\n<{_TAG}>\n{kept}\n</{_TAG}>", len(raw) > max_bytes
+
+
+def _story(article: Article) -> str:
+    return f"{article.headline.title}\n\n{article.text}"
+
+
+def _without_orders(text: str) -> str:
+    """Without the lines that give orders to an AI. An article on such attacks may quote some, so the rest is
+    still summed up."""
+    if not gives_orders_to_an_ai(text):
+        return text
+    lines = text.split("\n")
+    for size in range(1, MAX_ORDER_LINES + 1):  # an order can go over several lines
+        for start in range(len(lines) - size + 1):
+            if gives_orders_to_an_ai("\n".join(lines[start : start + size])):
+                lines[start : start + size] = [REMOVED] * size
+    kept = "\n".join(lines)
+    return REMOVED if gives_orders_to_an_ai(kept) else kept
 
 
 def _clean(text: str) -> str:

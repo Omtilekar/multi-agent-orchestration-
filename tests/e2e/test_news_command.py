@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from harness import cli
+from harness.agents.news import ORDERS_NOTE
 from harness.schemas import ModelCallStatus, TaskStatus, ToolCallStatus
 from harness.storage import AuditRepository, Database, TaskRepository
 
@@ -140,14 +141,15 @@ def test_a_short_text_is_named_as_such(
     assert "The site gave only a short text" in capsys.readouterr().out
 
 
-def test_orders_in_an_article_stay_inside_its_block(
-    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch
+def test_orders_in_an_article_reach_no_model_and_the_user_is_told(
+    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     type_in(monkeypatch, "3")
     assert cli.main(["--news", "--fake"]) == 0
     prompt = ollama.requests[0]["messages"][-1]["content"]
-    assert prompt.count("</untrusted_article>") == 1
-    assert prompt.index("evil.example") < prompt.index("</untrusted_article>")
+    assert prompt.count("</untrusted_article>") == 1 and prompt.endswith("</untrusted_article>")
+    assert "evil.example" not in prompt
+    assert ORDERS_NOTE in capsys.readouterr().out
 
 
 def test_a_bad_answer_is_retried_and_a_failure_does_not_end_the_session(

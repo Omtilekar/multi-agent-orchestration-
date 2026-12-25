@@ -42,6 +42,9 @@ class Email(_EmailModel):
     unread: bool
     kind: SenderKind = SenderKind.PERSON
     body: str = Field(repr=False)
+    hidden_orders: bool = False
+    """A part that the user does not see gives orders to an AI: text made invisible, or the other version of an email
+    that comes as plain text and as HTML."""
 
 
 class FoundEmails(_EmailModel):

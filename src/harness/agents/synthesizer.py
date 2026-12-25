@@ -80,7 +80,7 @@ async def write_overview(run: Run, result: EmailResult) -> tuple[str | None, lis
             problem = "\n\n(Your last answer was not accepted: give one short sentence.)"
             continue
         if not made_up_number(overview, [listed, f"{run.now.year} {run.now.year + 1}"]):
-            return overview, []
+            return run.cleaned(overview), []
         problem = (
             "\n\n(Your last answer was not accepted: it had a number that is not in the list.)"
         )

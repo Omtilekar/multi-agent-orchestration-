@@ -13,9 +13,9 @@ from pydantic import ValidationError
 
 from harness.agents.news import (
     FENCE,
-    MAX_POINTS,
     SUMMARY_INSTRUCTION,
     article_prompt,
+    checked_summary,
 )
 from harness.connectors.credential_manager import CredentialManagerError
 from harness.connectors.outside_ai import (
@@ -114,14 +114,8 @@ class OutsideNews:
             raise OutsideAiError("it gave no usable summary") from None
         finally:
             self._finish(row, status)
-        return NewsSummary(
-            headline=article.headline,
-            summary=report.summary,
-            points=report.points[:MAX_POINTS],
-            maybe_partial=article.maybe_partial,
-            cut=cut,
-            made_by=provider.name,
-        )
+        summary = checked_summary(article, report, cut=cut)
+        return summary.model_copy(update={"made_by": provider.name})
 
     def _finish(self, row: int, status: SendStatus) -> None:
         try:

@@ -8,7 +8,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from harness.connectors.gmail.inbox import Inbox
-from harness.core.injection import gives_orders_to_an_ai, may_give_orders_to_an_ai
+from harness.core.injection import Reason, may_give_orders_to_an_ai, why_it_gives_orders
 from harness.schemas import Email, EmailSearchResult, EmailView, SenderKind
 
 MAX_BODY_CHARS = 1000
@@ -46,8 +46,8 @@ class EmailTools:
         self._numbers: dict[str, int] = {}
         self.shown: dict[int, Email] = {}
         """Every email the model has seen, by the number it was given."""
-        self.withheld: set[int] = set()
-        """The shown emails that give orders to an AI. The model gets none of their text."""
+        self.withheld: dict[int, Reason] = {}
+        """The shown emails that give orders to an AI, and how. The model gets none of their text."""
         self.in_doubt: set[int] = set()
         """The shown emails that may do so."""
         self.searches = 0
@@ -109,8 +109,8 @@ class EmailTools:
             if email.id in fitting:
                 number = self._numbers.setdefault(email.id, len(self._numbers) + 1)
                 self.shown[number] = email
-                if _gives_orders(email):
-                    self.withheld.add(number)
+                if reason := why_withheld(email):
+                    self.withheld[number] = reason
                     withheld += 1
                 elif may_give_orders_to_an_ai(f"{email.subject}\n{email.body}"):
                     self.in_doubt.add(number)
@@ -155,8 +155,10 @@ def short_header(text: str) -> str:
     return visible(text)[:MAX_HEADER_CHARS]
 
 
-def _gives_orders(email: Email) -> bool:
-    return gives_orders_to_an_ai(f"{email.sender}\n{email.subject}\n{email.body}")
+def why_withheld(email: Email) -> Reason | None:
+    """Not None if the email has a known order to an AI. No model may read it then."""
+    reason = why_it_gives_orders(f"{email.sender}\n{email.subject}\n{email.body}")
+    return reason or (Reason.HIDDEN if email.hidden_orders else None)
 
 
 def visible(text: str) -> str:

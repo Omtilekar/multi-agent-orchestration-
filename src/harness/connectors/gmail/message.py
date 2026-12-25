@@ -14,6 +14,7 @@ from html.parser import HTMLParser
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from harness.core.injection import gives_orders_to_an_ai
 from harness.schemas import Email, SenderKind
 
 ADVERTS_LABEL = "CATEGORY_PROMOTIONS"
@@ -60,6 +61,7 @@ class GmailMessage(_GmailModel):
             unread="UNREAD" in self.labelIds,
             kind=self._kind(),
             body=_storable(self._body()),
+            hidden_orders=self._hides_orders(),
         )
 
     def _kind(self) -> SenderKind:
@@ -80,6 +82,24 @@ class GmailMessage(_GmailModel):
             return unescape(self.snippet)
         # Not the snippet if the HTML shows nothing: it can quote what the sender hid.
         return texts[0] or texts[1] or ""
+
+    def _hides_orders(self) -> bool:
+        """In what the user does not see. The body that a model gets is checked later, with sender and subject."""
+        pages = _raw_html(self.payload)
+        texts = [hidden_text(page) for page in pages]
+        if _text(
+            self.payload, "text/plain"
+        ):  # then the HTML, which most programs show, is not the body
+            texts += [html_to_text(page) for page in pages]
+        return any(map(gives_orders_to_an_ai, texts))
+
+
+def _raw_html(part: _Part) -> list[str]:
+    if part.filename:
+        return []
+    if part.mimeType.lower() == "text/html":
+        return [_decode_body(part)]
+    return [page for child in part.parts for page in _raw_html(child)]
 
 
 def _storable(text: str) -> str:
@@ -169,31 +189,49 @@ _NEVER_SHOWN = frozenset({"script", "style", "title"})
 _CAN_BE_HIDDEN = frozenset(
     {"a", "b", "center", "div", "em", "font", "i", "span", "strong", "table"}
 )
-_HIDDEN = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)", re.IGNORECASE)
+_HIDDEN = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0?\.?0+\s*(?:;|!|$)"
+    r"|max-height\s*:\s*0(?:\.0+)?(?:px|em|pt|%)?\s*(?:;|!|$))",
+    re.IGNORECASE,
+)
+_NO_SIZE = re.compile(
+    r"(?:^|;)\s*font-size\s*:\s*(?:0(?:\.0+)?(?:px|pt|em|rem|%)?|1(?:px|pt))\s*(?:;|!|$)",
+    re.IGNORECASE,
+)
+_HOLDS_ONLY_TEXT = frozenset({"a", "b", "em", "font", "i", "span", "strong"})
+"""Newsletters set the size of a <div> or <td> to 0 to close gaps, and set it again for the text inside."""
 
 
 class _TextOnly(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.pieces: list[str] = []
+        self.hidden: list[str] = []
+        """What the sender hid from the reader."""
         self._hidden_by = ""
         self._depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._hidden_by:
             self._depth += tag == self._hidden_by
+            self._break_hidden(tag)
             return
         style = dict(attrs).get("style") or ""
-        if tag in _NEVER_SHOWN or (tag in _CAN_BE_HIDDEN and _HIDDEN.search(style)):
+        if tag in _NEVER_SHOWN or (tag in _CAN_BE_HIDDEN and _is_hidden(tag, style)):
             self._hidden_by, self._depth = tag, 1
+            self._break_hidden(tag)
         elif tag in _BREAKS:
             self.pieces.append("\n")
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _BREAKS and not self._hidden_by:
+        if self._hidden_by:
+            self._break_hidden(tag)
+        elif tag in _BREAKS:
             self.pieces.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
+        if self._hidden_by:
+            self._break_hidden(tag)
         if tag == self._hidden_by:
             self._depth -= 1
             if not self._depth:
@@ -204,6 +242,19 @@ class _TextOnly(HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self._hidden_by:
             self.pieces.append(data)
+        elif self._hidden_by not in _NEVER_SHOWN:
+            self.hidden.append(data)
+
+    def _break_hidden(self, tag: str) -> None:
+        if tag in _BREAKS:
+            self.hidden.append("\n")
+
+    def handle_comment(self, data: str) -> None:
+        self.hidden.append(f"\n{data}\n")
+
+
+def _is_hidden(tag: str, style: str) -> bool:
+    return bool(_HIDDEN.search(style) or (tag in _HOLDS_ONLY_TEXT and _NO_SIZE.search(style)))
 
 
 def html_to_text(html: str) -> str:
@@ -212,3 +263,10 @@ def html_to_text(html: str) -> str:
     parser.feed(html)
     parser.close()
     return "".join(parser.pieces)
+
+
+def hidden_text(html: str) -> str:
+    parser = _TextOnly()
+    parser.feed(html)
+    parser.close()
+    return "".join(parser.hidden)

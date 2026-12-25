@@ -17,9 +17,12 @@ from pydantic import BaseModel
 
 from harness.connectors.gmail import Inbox
 from harness.connectors.slack import Workspace
+from harness.core.answers import LINKS_NOTE, without_links
 from harness.core.audit import AuditPlugin, save_critic_flag
+from harness.core.guard import Budget, GuardPlugin
+from harness.core.rights import require_rights
 from harness.core.task_board import TaskBoard
-from harness.llm import LlmSettings, LocalLlm
+from harness.llm import LlmSettings, LocalLlm, ModelCallError, RunLimitError
 from harness.schemas import CriticFlag, CriticFlagKind, Task, TaskStatus
 from harness.storage import AuditRepository
 
@@ -45,9 +48,13 @@ class Run:
     workspace: Workspace | None = None
     """None if the user has not connected Slack."""
     _open: dict[str, Task] = field(default_factory=dict, init=False)
+    _budget: Budget = field(default_factory=Budget, init=False)
 
     def begin(self, agent: str, goal: str) -> None:
         """Put a task on the board and start it, unless the agent already has one open."""
+        if not self._open:
+            # A run can go on for long, such as one that changes a draft again and again.
+            self._budget.start()
         if agent not in self._open:
             task = self.board.add(self.run_id, agent, goal)
             self.board.start(task.id)
@@ -65,6 +72,16 @@ class Run:
         flag = CriticFlag(run_id=self.run_id, kind=kind, detail=detail, email_id=email_id)
         save_critic_flag(self.audit, flag)
 
+    def cleaned(self, text: str) -> str:
+        """An answer of a model as the user may see it."""
+        clean = without_links(text)
+        if clean != text:
+            self.flag(CriticFlagKind.BLOCKED, LINKS_NOTE)
+        return clean
+
+    def _blocked(self, detail: str) -> None:
+        self.flag(CriticFlagKind.BLOCKED, detail)
+
     def agent(
         self,
         name: str,
@@ -73,10 +90,11 @@ class Run:
         max_output_tokens: int,
         tools: list[Any] | None = None,
     ) -> LlmAgent:
-        """`tools` is the allow-list: never add a tool that changes anything."""
+        """`tools` must be in `harness.core.rights`."""
+        require_rights(name, (tool.name for tool in tools or []))
         return LlmAgent(
             name=name,
-            model=LocalLlm(self.settings, self.audit),
+            model=LocalLlm(self.settings, self.audit, budget=self._budget),
             instruction=lambda _: instruction,  # as it is: ADK would fill in {braces} in a string
             tools=tools or [],
             output_schema=output,
@@ -88,7 +106,8 @@ class Run:
     async def ask(self, root: LlmAgent | Workflow, message: str) -> str:
         """Run in a new session, so nothing of earlier answers fills the context. Returns the answer,
         without the code fence that models like to put around JSON."""
-        app = App(name="harness", root_agent=root, plugins=[AuditPlugin(self.audit)])
+        plugins = [AuditPlugin(self.audit), GuardPlugin(self._blocked)]
+        app = App(name="harness", root_agent=root, plugins=plugins)
         runner = InMemoryRunner(app=app)  # emails stay in memory and are gone after the run
         text = ""
         try:
@@ -102,6 +121,11 @@ class Run:
                 if event.is_final_response():
                     parts = event.content.parts if event.content else None
                     text = "".join(part.text or "" for part in parts or [] if not part.thought)
+        except ModelCallError as error:
+            # A graph asks its agents through this function too: only the agent itself records it.
+            if error.error_type == RunLimitError.__name__ and isinstance(root, LlmAgent):
+                self._blocked("The work was stopped, because it took too many steps or too long.")
+            raise
         finally:
             await runner.close()
         return _FENCE.sub("", text)

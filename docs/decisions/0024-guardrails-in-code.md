@@ -1,0 +1,33 @@
+# 0024. Guardrails that do not depend on the model
+
+- Status: Accepted
+- Date: 2026-12-25
+
+## Context
+Om asked for stronger guardrails and security of the agents (task 028). Until now, known orders to an AI were withheld (ADR 0008), but not if they were
+disguised or hidden in the HTML of an email. News articles were not checked at all. Which agent has which tool was a matter of care in
+the code, and an agent that repeated itself was only stopped after six model calls. A small local model cannot be trusted to refuse on its own.
+
+## Decision
+- **Rights in one place.** `harness.core.rights` lists the tools of each agent. An agent that is not listed gets none. It is checked when an agent is built and
+  again before each tool call.
+- **Limits.** 4 tool calls for each try to answer, none of them twice. 60 model calls or 30 minutes of the model for the work of an agent and its critic. The wait for the graphics
+  card does not count, or a busy PC would lose good answers.
+- **Disguises are undone before the check:** look-alike letters, digits as letters, spelled-out words, Base64, and characters that no program shows. The
+  usual order to ignore the rules is also known in Spanish, French, German, Portuguese, Italian, Dutch and Chinese.
+- **An order that is hidden from the user** withholds the email, even though the hidden text would not reach the model: nobody hides such a text by mistake.
+- **News articles** lose the lines that give orders, and the summary says so. The rest is still summed up, because articles about such attacks quote them. The
+  same goes for what is sent to an outside AI.
+- **No links in what a model writes** in an answer, summary or briefing. A link in the words of the app looks like its advice. Reply drafts keep theirs, with a note.
+- **What people also write to each other only puts a text in doubt.** It is still read, and the answer has a note.
+- **Everything that was stopped is recorded** as a critic flag in our own words, and shown on the page Protection of the technical mode. The simple mode has a
+  card in Profile without technical words.
+- **The attacks are kept in `evals/attacks.json`.** Those that code must catch are unit tests. Those with new wordings go to the real model
+  with `evals/attacks.py`.
+
+## Consequences
+- An answer cannot repeat a useful link, such as one to a video call. The user opens the mail for it.
+- A name with a slash, such as "Booking.com/Expedia", counts as a link.
+- The rules know wordings, not meanings. A new wording still reaches the model, where the critic agent may miss it. That can spoil an answer, but it cannot send,
+  change or delete anything.
+- White text on white is not seen as hidden. Its words are still checked, because they are part of the text.

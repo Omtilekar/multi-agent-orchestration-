@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -17,9 +17,10 @@ from harness.api.home.pages import (
     outside,
     title,
 )
+from harness.api.home.protection import protection_card
 from harness.api.home.technical import mode_card, options_card
 from harness.llm import LlmSettings
-from harness.schemas import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings, Theme, Tone
+from harness.schemas import DAY_CHOICES, UPDATE_CHOICES, Card, FlagEntry, HomeSettings, Theme, Tone
 
 _EVERY = {0: "Only when I press Refresh", 60: "Every hour"}
 _THEMES = {Theme.LIGHT: "Light", Theme.DARK: "Dark", Theme.SYSTEM: "Same as Windows"}
@@ -80,6 +81,7 @@ def profile_page(
     startup: Startup | None = None,
     can_close: bool = False,
     model: str | None = None,
+    stopped: Sequence[FlagEntry] | None = None,
 ) -> str:
     technical = frame.desk.technical
     accounts = element(
@@ -108,6 +110,7 @@ def profile_page(
                 _app_card(startup, can_close, model) if startup or can_close or model else None,
                 _notice_card() if can_notify else None,
                 outside_card(frame.desk.outside) if frame.desk.outside else None,
+                protection_card(stopped, technical=technical.on),
                 _data_card(),
                 class_="column",
             ),

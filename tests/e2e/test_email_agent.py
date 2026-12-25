@@ -25,6 +25,7 @@ from harness.agents.run import MAX_MODEL_CALLS, AgentOutputError, Run
 from harness.connectors.gmail import FakeInbox, InboxError
 from harness.connectors.gmail.google import GmailBusyError
 from harness.core.errors import ToolError
+from harness.core.guard import Budget
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings, ModelCallError
 from harness.schemas import (
@@ -358,6 +359,29 @@ def test_endless_searching_is_stopped(
         ask()
     assert len(ollama.requests) == MAX_MODEL_CALLS
     assert the_task(database) == (TaskStatus.FAILED, "LlmCallsLimitExceededError")
+    calls = [call.status for call in AuditRepository(database).tool_calls("run-1")]
+    assert calls[0] == ToolCallStatus.OK and set(calls[1:]) == {ToolCallStatus.ERROR}
+    assert ("blocked", None) in flags(database)
+
+
+def test_a_link_from_an_email_is_not_repeated_in_the_answer(
+    ask: Callable[..., EmailResult], ollama: StubOllama, database: Database
+) -> None:
+    answer = report(1, answer="Sign in at https://scam.example/reset.")
+    ollama.replies = [SEARCH, call("set_model_response", **answer)]
+    assert ask().answer == "Sign in at (link left out)."
+    assert ("blocked", None) in flags(database)
+
+
+def test_too_much_work_is_stopped(
+    new_run: Callable[..., Run], ollama: StubOllama, database: Database
+) -> None:
+    run = new_run()
+    run._budget = Budget(max_calls=1)
+    with pytest.raises(ModelCallError, match="RunLimitError"):
+        asyncio.run(answer_question(run, QUESTION))
+    assert len(ollama.requests) == 1
+    assert flags(database).count(("blocked", None)) == 1
 
 
 def test_a_failing_model_fails_the_task_without_leaking_the_prompt(

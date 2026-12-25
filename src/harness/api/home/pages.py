@@ -23,6 +23,7 @@ from harness.api.home.calendar_page import (
 )
 from harness.api.home.desk import CALENDAR_DAYS, Desk, Reply, Slot
 from harness.api.home.parts import clock, day_name, moment
+from harness.connectors.gmail.tools import why_withheld
 from harness.schemas import (
     MAX_GOAL_CHARS,
     Card,
@@ -507,9 +508,9 @@ def important_ids(desk: Desk, people: Sequence[str] | None = None) -> set[str]:
 def _is_from_important(desk: Desk, email: Email, people: Sequence[str] | None = None) -> bool:
     return (
         email.kind is not SenderKind.ADVERTISING
-        and not is_withheld(email)
-        and not _is_suspicious(desk, email)
         and is_important(email.sender, desk.settings.important_people if people is None else people)
+        and not _is_suspicious(desk, email)
+        and not is_withheld(email)  # last, because it reads the whole mail
     )
 
 
@@ -711,6 +712,7 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
         )
     if view.summary is None:
         content.append(element("p", WITHHELD_NOTE, class_="problem"))
+        content.append(element("p", why_withheld(email), class_="quiet"))
         return _aside(content, view)
     warnings = list(view.summary.value.warnings) if view.summary.value else []
     if result and email.id in result.doubtful:
@@ -845,6 +847,7 @@ def _open_headline(frame: Frame, item: Headline, slot: Slot[NewsSummary]) -> Mar
         if slot.value.cut:
             text = "The article is long: only its first part was summed up."
             content.append(element("p", text, class_="by"))
+        content += [element("p", note, class_="problem") for note in slot.value.notes]
         if slot.value.made_by:
             text = f"Sent outside: {slot.value.made_by} wrote this summary from the public article."
             content.append(element("p", text, class_="by"))

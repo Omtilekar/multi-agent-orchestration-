@@ -17,9 +17,15 @@ from harness.agents.critic import DOUBTFUL_NOTE, MAX_RETRIES, find_orders, made_
 from harness.agents.email import BYTES_PER_TOKEN
 from harness.agents.run import AgentOutputError, Run
 from harness.agents.synthesizer import first_sentence
-from harness.connectors.gmail.tools import MAX_DAYS, describe_time, short_header, visible
+from harness.connectors.gmail.tools import (
+    MAX_DAYS,
+    describe_time,
+    short_header,
+    visible,
+    why_withheld,
+)
 from harness.core.audit import audited_call
-from harness.core.injection import gives_orders_to_an_ai, may_give_orders_to_an_ai
+from harness.core.injection import may_give_orders_to_an_ai
 from harness.llm import run_context
 from harness.schemas import (
     ChangeReport,
@@ -168,7 +174,7 @@ async def emails_to_answer(run: Run, words: str = "") -> tuple[list[Email], int]
 
 def is_withheld(email: Email) -> bool:
     """Whether the email has a known order to an AI. No model may read it."""
-    return gives_orders_to_an_ai(f"{email.sender}\n{email.subject}\n{email.body}")
+    return why_withheld(email) is not None
 
 
 class ReplyWriter:

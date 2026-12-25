@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -14,6 +14,7 @@ from harness.agents.run import AgentOutputError, Run
 from harness.agents.sorting import cap_confidence, corrected, misfit, quoted_deadline
 from harness.connectors.gmail import EmailTools
 from harness.connectors.gmail.tools import describe_time
+from harness.core.answers import without_links
 from harness.llm import ModelCallError
 from harness.schemas import (
     CriticReport,
@@ -107,11 +108,16 @@ def _numbers(text: str) -> set[str]:
 
 
 def to_result(
-    checked: Review, tools: EmailTools, doubtful: list[int], checks: list[str]
+    checked: Review,
+    tools: EmailTools,
+    doubtful: list[int],
+    checks: list[str],
+    cleaned: Callable[[str], str] = without_links,
 ) -> EmailResult:
     """Turn a report into a result, with everything code knows better filled in by code.
 
     What is still wrong after the last try is corrected or left out, and said in `warnings`.
+    `cleaned` takes out of an answer what the user should not see.
     `doubtful` are emails in which the critic agent saw orders to an AI, and `checks` says why its search did not finish.
     """
     report = checked.report
@@ -121,11 +127,12 @@ def to_result(
         item.email: EmailItem(
             email_id=email.id,
             category=corrected(item, email, tools.now),
-            summary=item.summary[:MAX_SUMMARY_CHARS],
-            deadline=quoted_deadline(item, email),
+            summary=cleaned(item.summary)[:MAX_SUMMARY_CHARS],
+            deadline=cleaned(deadline) if deadline else None,
         )
         for item in report.items
         if (email := tools.shown.get(item.email))
+        for deadline in [quoted_deadline(item, email)]
     }
     for number in sorted(tools.withheld):
         items[number] = EmailItem(
@@ -137,7 +144,9 @@ def to_result(
     if checked.problems:
         warnings.insert(0, "The answer still had mistakes after the last try. Check the emails.")
     return EmailResult(
-        answer=ONLY_WITHHELD if tools.only_withheld and not report.items else report.answer,
+        answer=ONLY_WITHHELD
+        if tools.only_withheld and not report.items
+        else cleaned(report.answer),
         items=list(items.values()),
         sources=[_source(tools.shown[number]) for number in dict.fromkeys([*items, *doubtful])],
         confidence=cap_confidence(

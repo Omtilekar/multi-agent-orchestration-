@@ -81,6 +81,8 @@ async def _summarize(run: Run, email: Email) -> EmailSummary:
     if doubtful:
         run.flag(CriticFlagKind.DOUBTFUL, DOUBTFUL_NOTE, email.id)
         warnings.append(DOUBTFUL_NOTE)
+    for problem in problems:
+        run.flag(CriticFlagKind.WARNING, problem)
     warnings += problems
     prompt, problem, text = f"Received: {view.received}\n{view.text}\n\nSum it up.", "", ""
     for _ in range(1 + MAX_RETRIES):
@@ -91,8 +93,8 @@ async def _summarize(run: Run, email: Email) -> EmailSummary:
             continue
         text = " ".join(visible(report.summary).split())[:MAX_SUMMARY_CHARS]
         if text and not made_up_number(text, known):
-            return EmailSummary(text=text, warnings=warnings)
+            return EmailSummary(text=run.cleaned(text), warnings=warnings)
         problem = "\n\n(Your last answer had a number that is not in the email. Leave it out.)"
     if not text:
         raise SummaryOutputError("the model gave no usable summary")
-    return EmailSummary(text=text, warnings=[*warnings, NUMBER_NOTE])
+    return EmailSummary(text=run.cleaned(text), warnings=[*warnings, NUMBER_NOTE])

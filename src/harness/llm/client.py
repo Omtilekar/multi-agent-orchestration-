@@ -71,6 +71,19 @@ class ModelCallError(Exception):
         super().__init__(f"model call failed: {self.error_type} (status {self.status_code})")
 
 
+class RunLimitError(Exception):
+    """One piece of work used more of the model than it may. Reaches the agents as a `ModelCallError`."""
+
+
+class CallBudget(Protocol):
+    """How much one piece of work may use the model. In the harness this is `harness.core.guard.Budget`."""
+
+    def take(self) -> None:
+        """Raises `RunLimitError` if nothing is left."""
+
+    def spent(self, seconds: float) -> None: ...
+
+
 class ModelCallRecorder(Protocol):
     """Where call records go. In the harness this is `harness.storage.AuditRepository`."""
 
@@ -183,6 +196,7 @@ class LocalLlm(LiteLlm):
 
     _api_base: str = PrivateAttr()
     _recorder: ModelCallRecorder = PrivateAttr()
+    _budget: CallBudget | None = PrivateAttr()
 
     def __init__(
         self,
@@ -190,6 +204,7 @@ class LocalLlm(LiteLlm):
         recorder: ModelCallRecorder,
         *,
         llm_client: LiteLLMClient | None = None,
+        budget: CallBudget | None = None,
     ) -> None:
         super().__init__(
             model=settings.model,
@@ -201,6 +216,7 @@ class LocalLlm(LiteLlm):
         )
         self._api_base = settings.api_base
         self._recorder = recorder
+        self._budget = budget
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
@@ -214,6 +230,11 @@ class LocalLlm(LiteLlm):
         queued_at = time.perf_counter()
         started_at: float | None = None
         try:
+            if self._budget:
+                try:
+                    self._budget.take()
+                except RunLimitError as error:
+                    raise ModelCallError(error) from None
             _check_request(llm_request, model)
             _inline_tool_refs(llm_request)
             _prepare_litellm(self._api_base)
@@ -255,6 +276,8 @@ class LocalLlm(LiteLlm):
             raise
         finally:
             ended_at = time.perf_counter()
+            if self._budget and started_at:
+                self._budget.spent(ended_at - started_at)
             record_call(
                 self._recorder,
                 ModelCallRecord(
