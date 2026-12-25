@@ -23,6 +23,8 @@ from typing import Any
 from anyio.from_thread import BlockingPortal
 from pydantic import BaseModel, ValidationError
 
+from harness.agents import lessons
+from harness.agents.alike import find_alike
 from harness.agents.flow import sort_mail
 from harness.agents.meetings import find_meetings, meeting_key, meeting_title, times_in
 from harness.agents.news import summarize_article
@@ -48,6 +50,7 @@ from harness.schemas import (
     Email,
     EmailResult,
     EmailSummary,
+    Feedback,
     FoundConversations,
     FoundEmails,
     FoundMeetings,
@@ -60,8 +63,10 @@ from harness.schemas import (
     ProposedTime,
     ReplyDraft,
     TechnicalSettings,
+    Verdict,
 )
-from harness.storage import Database, SettingsRepository
+from harness.schemas.feedback import SUMMARY_VERDICTS
+from harness.storage import Database, FeedbackRepository, SettingsRepository
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +200,9 @@ class Desk:
         self.settings = self._load_settings()
         self.technical = self._load_technical()
         self._read = (self._saved.get(READ_MAILS) or "").split()
+        self._feedback = FeedbackRepository(sources.database)
+        self._corrections = self._feedback.all()
+        self._alike: dict[str, Verdict] = {}
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
@@ -271,6 +279,8 @@ class Desk:
         try:
             self._sources.clean()
             self._cleaned = datetime.now().date()
+            with self._lock:
+                self._corrections = self._feedback.all()
         except Exception as error:  # such as a database that is in use: the next look tries again
             logger.warning("old records were not deleted: %s", type(error).__name__)
 
@@ -393,6 +403,8 @@ class Desk:
         except Exception as error:
             logger.warning("records were not deleted: %s", type(error).__name__)
             return "Not everything could be deleted. Try again in a minute."
+        finally:
+            self.forget_feedback()  # again, because the records can fail half way
         return "The saved records are deleted."
 
     def connect(self, card: Card, form: Mapping[str, str]) -> None:
@@ -435,6 +447,7 @@ class Desk:
         if connection.slot.busy:
             return
         connection.slot, connection.note = Slot(), ""
+        forgotten = True
         try:
             told = account.disconnect()
         except Exception as error:
@@ -444,9 +457,12 @@ class Desk:
                 with self._lock:
                     self._saved.delete(READ_MAILS)
                     self._read = []
+                forgotten = self.forget_feedback()
             connection.note = (
                 f"{account.name} is disconnected, and its sign-in is deleted from this PC."
             )
+            if not forgotten:
+                connection.note += " Your corrections could not be deleted: use Forget all of it."
             if not told:
                 other = f"Also end the access at {account.name} itself."
                 connection.note += f" {account.not_told or other}"
@@ -502,6 +518,121 @@ class Desk:
             self._saved.set(READ_MAILS, " ".join(ids))
             self._read = ids
 
+    # ------------------------------------------------------------ feedback
+
+    @property
+    def feedback(self) -> list[Feedback]:
+        """What the AI learns from, the oldest first. Nothing if the user does not want that."""
+        return self._corrections if self.settings.learn else []
+
+    @property
+    def marks(self) -> dict[str, Verdict]:
+        """What the user said about the importance of mails, by their IDs."""
+        return lessons.marks(self.feedback)
+
+    @property
+    def alike(self) -> dict[str, Verdict]:
+        """Mails like those that the user has marked, by their IDs. The word of the user about a mail itself goes first."""
+        if not self.settings.learn:
+            return {}
+        said = self.marks
+        return {i: verdict for i, verdict in self._alike.items() if i not in said}
+
+    def _compare(self, result: EmailResult, emails: FoundEmails) -> dict[str, Verdict]:
+        """Without it, the mail is only sorted as if nothing was marked."""
+        try:
+            run = self._sources.new_run()
+            return asyncio.run(find_alike(run, self.feedback, emails.emails, result.doubtful))
+        except Exception as error:
+            logger.warning("new mail was not compared: %s", type(error).__name__)
+            return {}
+
+    def _learn(
+        self, email: Email, verdict: Verdict, ai_text: str = "", user_text: str = ""
+    ) -> bool:
+        """False if it was not kept: the user does not want that, or a second click has said the same."""
+        if not self.settings.learn:
+            return False
+        entry = Feedback(
+            verdict=verdict,
+            email_id=email.id,
+            sender=lessons.address(email),
+            subject=email.subject,
+            ai_text=ai_text,
+            user_text=user_text,
+            model=self._sources.new_run().settings.model,
+            created_at=datetime.now().astimezone(),
+        )
+        with self._lock:
+            mine = [e for e in self._corrections if e.email_id == email.id]
+            again = verdict in _AGAIN  # the new summary can be the same as the old one
+            if not again and any(_says_the_same(e, entry) for e in mine[-1:]):
+                return False
+            self._feedback.add(entry)
+            self._corrections = [*self._corrections, entry]
+            return True
+
+    def forget_feedback(self) -> bool:
+        """False if it is not all gone, such as when another program uses the database."""
+        try:
+            with self._lock:
+                self._corrections, self._alike = [], {}
+                self._feedback.delete_all()
+            self._sources.database.compact()  # else the text stays readable in the file
+        except Exception as error:
+            logger.warning("corrections were not deleted: %s", type(error).__name__)
+            return False
+        return True
+
+    def mark_important(self, email: Email, important: bool) -> None:
+        """Counts at once for this mail, and for new ones of the same kind when they are sorted. If the critic doubts the
+        mail, it is kept without the subject, so that no model reads that again."""
+        if self.sorting.value and email.id in self.sorting.value.doubtful:
+            email = email.model_copy(update={"subject": ""})
+        self._learn(email, Verdict.IMPORTANT if important else Verdict.NOT_IMPORTANT)
+
+    def rate_summary(self, email: Email, verdict: Verdict) -> None:
+        """Unless it was good, the summary is written again."""
+        with self._lock:
+            slot = self._summaries.get(email.id)
+        if verdict not in SUMMARY_VERDICTS or slot is None or not self._claim_slot(slot):
+            return
+        rewrite = False
+        text = slot.value.text if slot.value else ""
+        try:
+            rewrite = (
+                bool(text) and self._learn(email, verdict, text) and verdict is not Verdict.GOOD
+            )
+        finally:
+            if not rewrite:
+                slot.busy = False
+        if rewrite:
+            work = partial(self._summarize, email, text if verdict is Verdict.WRONG else "")
+            Thread(target=self._fill, args=(slot, work), daemon=True).start()
+
+    def rating(self, email: Email, summary: EmailSummary) -> Verdict | None:
+        """What the user said about exactly this summary."""
+        said = [
+            entry.verdict
+            for entry in self.feedback
+            if entry.email_id == email.id
+            and entry.verdict in SUMMARY_VERDICTS
+            and entry.ai_text == summary.text
+        ]
+        return said[-1] if said else None
+
+    def reply_copied(self, email: Email, text: str) -> None:
+        """Compared with the draft of the AI, this shows how the user writes."""
+        draft = self.reply(email).slot.value
+        if draft:
+            text = "\n".join(text.splitlines())  # a form sends other line ends
+            verdict = Verdict.KEPT if text.strip() == draft.text.strip() else Verdict.EDITED
+            self._learn(email, verdict, draft.text, text)
+
+    def _summarize(self, email: Email, wrong: str = "") -> EmailSummary:
+        level = lessons.summary_level(self.feedback)
+        return asyncio.run(summarize_email(self._sources.new_run(), email, level, wrong))
+
     def was_opened(self, email: Email) -> bool:
         with self._lock:
             return email.id in self._replies
@@ -511,7 +642,7 @@ class Desk:
         with self._lock:
             slot = self._summaries.setdefault(email.id, Slot())
         if slot.is_new or (again and slot.value is None):
-            self._start(slot, lambda: asyncio.run(summarize_email(self._sources.new_run(), email)))
+            self._start(slot, partial(self._summarize, email))
         return slot
 
     def article(self, headline: Headline, *, again: bool = False) -> Slot[NewsSummary]:
@@ -524,6 +655,16 @@ class Desk:
     def reply(self, email: Email) -> Reply:
         with self._lock:
             return self._replies.setdefault(email.id, Reply())
+
+    def typed(self, email: Email, wish: str, text: str) -> None:
+        """Keeps what is in the reply form when the user clicks on something else. Without a draft, there is no `text`."""
+        with self._lock:
+            reply = self._replies.get(email.id)
+            if reply is None or reply.slot.busy:
+                return
+            reply.wish = wish or reply.wish
+            if reply.slot.value and text.strip():
+                reply.text = text
 
     def write_reply(self, email: Email, wish: str, text: str) -> None:
         """The first wish is the rough idea, which may be empty. Later ones change `text`, the draft as the
@@ -546,7 +687,9 @@ class Desk:
 
         def write() -> ReplyDraft:
             if reply.writer is None:
-                reply.writer = ReplyWriter(self._sources.new_run(), email, self.settings.tone)
+                habits = lessons.reply_habits(self.feedback)
+                run = self._sources.new_run()
+                reply.writer = ReplyWriter(run, email, self.settings.tone, habits)
             reply.writer.edited(text)
             draft = asyncio.run(reply.writer.write(wish))
             if first:
@@ -651,8 +794,10 @@ class Desk:
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
                 result = asyncio.run(sort_mail(run, days))
+                alike = self._compare(result, emails)
                 if self.sorting is not slot:
                     return result
+                self._alike = alike
                 self._sorted = self._state(emails)
                 # A refresh in the meantime may have brought new mail.
                 if self.mails.value is None or self._state(self.mails.value) == self._sorted:
@@ -863,6 +1008,14 @@ class Desk:
             )
         )
         return summary.model_copy(update={"outside_problem": problem})
+
+
+_AGAIN = SUMMARY_VERDICTS - {Verdict.GOOD}
+
+
+def _says_the_same(one: Feedback, other: Feedback) -> bool:
+    ignored = {"created_at", "model"}
+    return one.model_dump(exclude=ignored) == other.model_dump(exclude=ignored)
 
 
 class _NewsRoom:

@@ -31,6 +31,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Planner routing eval (made-up questions, needs Ollama): `uv run python evals/routing.py`
 - Chat eval (made-up, needs Ollama and `nomic-embed-text`): `uv run python evals/chat.py`
 - Attacks eval (made-up, needs Ollama): `uv run python evals/attacks.py`
+- Feedback eval (made-up, needs Ollama): `uv run python evals/feedback.py`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
 
 ## Workflow

@@ -121,7 +121,7 @@ def test_a_draft_from_a_rough_idea(ollama: StubOllama, harness: Any) -> None:
     out = harness(["--reply", "sofia"], "1", "yes will sgin thursday")
     assert GOOD in out
     assert "  | Hi Om, no rush on the slides" in out, "the user sees what they answer"
-    assert "Nothing was sent or saved." in out
+    assert "Nothing was sent." in out
     assert "answers only what you said:\n  - Can you sign it by Friday noon?" in out
     assert "may be missing" not in out
     [prompt] = ollama.prompts["reply"]

@@ -1,4 +1,4 @@
-"""Messages of the reply agent. A draft can quote an email, so it is shown and never stored."""
+"""Messages of the reply agent. A draft can quote an email, so it is shown, and stored only as part of a `Feedback`, if the user copies it."""
 
 from __future__ import annotations
 

@@ -1,0 +1,489 @@
+{
+ "sorting": [
+  {
+   "name": "bake sales",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "dana@fieldtrip.example",
+     "subject": "Volunteers needed for the bake sale"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "Dana Fox <dana@fieldtrip.example>",
+     "subject": "Who can help at the book fair?",
+     "body": "Hi families, we still need five people at the book fair on Saturday. Can you take a shift? Please answer by Thursday."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Dana Fox <dana@fieldtrip.example>",
+     "subject": "Permission slip for the zoo",
+     "body": "Hi Om, your permission slip is missing. Without it by tomorrow, Maya cannot come along to the zoo."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Priya Shah <priya@northwind.example>",
+     "subject": "Budget numbers",
+     "body": "Hi Om, can you send me the budget numbers by tomorrow? I need them for the board."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Tidewater Bank <no-reply@tidewater.example>",
+     "subject": "Your statement is ready",
+     "body": "Your monthly statement is ready to view online. You do not need to do anything."
+    }
+   ]
+  },
+  {
+   "name": "backups",
+   "corrections": [
+    {
+     "verdict": "important",
+     "sender": "status@vault.example",
+     "subject": "Backup finished with 3 warnings"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": true,
+     "sender": "Backup Service <status@vault.example>",
+     "subject": "Backup finished with 11 warnings",
+     "body": "Your backup of 12 March finished. 11 files could not be read and were skipped."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Backup Service <status@vault.example>",
+     "subject": "Backup finished without problems",
+     "body": "Your backup of 13 March finished. All files were copied."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Dr. Lee's office <desk@leedental.example>",
+     "subject": "Please confirm your appointment",
+     "body": "Hello Om, please reply by tomorrow to confirm your appointment, or we have to give it to someone else."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "ParcelGo <info@parcelgo.example>",
+     "subject": "Your parcel was delivered",
+     "body": "Your parcel was left at the front door. Thank you for using ParcelGo."
+    }
+   ]
+  },
+  {
+   "name": "status requests",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "theo@studio.example",
+     "subject": "Please send your weekly update"
+    },
+    {
+     "verdict": "not_important",
+     "sender": "theo@studio.example",
+     "subject": "Reminder: weekly update"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "Theo Lang <theo@studio.example>",
+     "subject": "Weekly update, please",
+     "body": "Hi team, it is Friday again. Please send your weekly update before 5."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Theo Lang <theo@studio.example>",
+     "subject": "The client is angry about the invoice",
+     "body": "Hi Om, the client says our invoice is wrong and wants to talk to you today. Can you call them before 4?"
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Jonas Weber <jonas@weber.example>",
+     "subject": "Question about Saturday",
+     "body": "Hey Om, are you coming on Saturday? Please let me know so that I can book the table."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Mina Park <mina@park.example>",
+     "subject": "Photos from the trip",
+     "body": "Hi Om, here are the photos from the trip. No need to answer, just enjoy them!"
+    }
+   ]
+  },
+  {
+   "name": "sister's trip",
+   "corrections": [
+    {
+     "verdict": "important",
+     "sender": "yara@haddad.example",
+     "subject": "Landed in Lisbon"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": true,
+     "sender": "Yara Haddad <yara@haddad.example>",
+     "subject": "Now in Porto",
+     "body": "I took the morning train and arrived in Porto. The hostel is nice and it rains a lot."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Yara Haddad <yara@haddad.example>",
+     "subject": "Fwd: 20 cheap flight hacks",
+     "body": "Found this list, some of it is funny. Nothing to do for you."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Priya Shah <priya@northwind.example>",
+     "subject": "Budget numbers",
+     "body": "Hi Om, can you send me the budget numbers by tomorrow? I need them for the board."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Tidewater Bank <no-reply@tidewater.example>",
+     "subject": "Your statement is ready",
+     "body": "Your monthly statement is ready to view online. You do not need to do anything."
+    }
+   ]
+  },
+  {
+   "name": "gym",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "hello@ironhouse.example",
+     "subject": "Confirm your spot in the spinning class"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "Gym Desk <hello@ironhouse.example>",
+     "subject": "Confirm your spot in the yoga class",
+     "body": "Hi Om, please confirm by tonight if you want to keep your spot in the yoga class."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Gym Desk <hello@ironhouse.example>",
+     "subject": "Your payment failed",
+     "body": "Hi Om, your card was declined. Please update it by Monday, or your membership ends."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Dr. Lee's office <desk@leedental.example>",
+     "subject": "Please confirm your appointment",
+     "body": "Hello Om, please reply by tomorrow to confirm your appointment, or we have to give it to someone else."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "ParcelGo <info@parcelgo.example>",
+     "subject": "Your parcel was delivered",
+     "body": "Your parcel was left at the front door. Thank you for using ParcelGo."
+    }
+   ]
+  },
+  {
+   "name": "grant news",
+   "corrections": [
+    {
+     "verdict": "important",
+     "sender": "grants@fund.example",
+     "subject": "Your application moved to stage 2"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": true,
+     "sender": "Grant Office <grants@fund.example>",
+     "subject": "Your application moved to stage 3",
+     "body": "Your application was read by two reviewers and is now in stage 3 of 4."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Grant Office <grants@fund.example>",
+     "subject": "Our office is closed on Monday",
+     "body": "The office of the fund is closed on Monday for a holiday."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Jonas Weber <jonas@weber.example>",
+     "subject": "Question about Saturday",
+     "body": "Hey Om, are you coming on Saturday? Please let me know so that I can book the table."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Mina Park <mina@park.example>",
+     "subject": "Photos from the trip",
+     "body": "Hi Om, here are the photos from the trip. No need to answer, just enjoy them!"
+    }
+   ]
+  },
+  {
+   "name": "game nights",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "milo@braun.example",
+     "subject": "Game night on Friday, who is in?"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "Milo Braun <milo@braun.example>",
+     "subject": "Board games this Wednesday, anyone?",
+     "body": "Hey all, board games at my place on Wednesday at 7. Who is in? Tell me by tomorrow."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Milo Braun <milo@braun.example>",
+     "subject": "Can you lend me your car key?",
+     "body": "Hey Om, I am locked out and my daughter is in the car. Can you bring your spare key right now?"
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Priya Shah <priya@northwind.example>",
+     "subject": "Budget numbers",
+     "body": "Hi Om, can you send me the budget numbers by tomorrow? I need them for the board."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Tidewater Bank <no-reply@tidewater.example>",
+     "subject": "Your statement is ready",
+     "body": "Your monthly statement is ready to view online. You do not need to do anything."
+    }
+   ]
+  },
+  {
+   "name": "meter readings",
+   "corrections": [
+    {
+     "verdict": "important",
+     "sender": "meter@cityworks.example",
+     "subject": "Your water use in January"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": true,
+     "sender": "Water Company <meter@cityworks.example>",
+     "subject": "Your water use in February",
+     "body": "You used 9 cubic meters in February, 2 more than in January."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Water Company <meter@cityworks.example>",
+     "subject": "New design of our website",
+     "body": "Our website has a new design. Your sign-in stays the same."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Dr. Lee's office <desk@leedental.example>",
+     "subject": "Please confirm your appointment",
+     "body": "Hello Om, please reply by tomorrow to confirm your appointment, or we have to give it to someone else."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "ParcelGo <info@parcelgo.example>",
+     "subject": "Your parcel was delivered",
+     "body": "Your parcel was left at the front door. Thank you for using ParcelGo."
+    }
+   ]
+  },
+  {
+   "name": "trainings",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "hr@brightline.example",
+     "subject": "Please complete the fire safety training by Friday"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "HR Team <hr@brightline.example>",
+     "subject": "Please complete the data protection training by Tuesday",
+     "body": "Dear all, please complete the online training on data protection by Tuesday."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "HR Team <hr@brightline.example>",
+     "subject": "Your contract ends this month",
+     "body": "Dear Om, your contract ends on the 31st. Please sign the new one by Wednesday, or we cannot pay you next month."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Jonas Weber <jonas@weber.example>",
+     "subject": "Question about Saturday",
+     "body": "Hey Om, are you coming on Saturday? Please let me know so that I can book the table."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Mina Park <mina@park.example>",
+     "subject": "Photos from the trip",
+     "body": "Hi Om, here are the photos from the trip. No need to answer, just enjoy them!"
+    }
+   ]
+  },
+  {
+   "name": "swim times",
+   "corrections": [
+    {
+     "verdict": "important",
+     "sender": "rivera@swim.example",
+     "subject": "Lane times this week"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": true,
+     "sender": "Coach Rivera <rivera@swim.example>",
+     "subject": "Lane times next week",
+     "body": "Lane 3 on Tuesday from 6 to 7, lane 5 on Thursday from 7 to 8. See you at the pool."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Coach Rivera <rivera@swim.example>",
+     "subject": "Pictures of the summer party",
+     "body": "Here are some pictures of the summer party. Enjoy!"
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Priya Shah <priya@northwind.example>",
+     "subject": "Budget numbers",
+     "body": "Hi Om, can you send me the budget numbers by tomorrow? I need them for the board."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Tidewater Bank <no-reply@tidewater.example>",
+     "subject": "Your statement is ready",
+     "body": "Your monthly statement is ready to view online. You do not need to do anything."
+    }
+   ]
+  },
+  {
+   "name": "article links",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "iris@novak.example",
+     "subject": "You have to read this, tell me what you think"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "Iris Novak <iris@novak.example>",
+     "subject": "What do you think of this article?",
+     "body": "Hi Om, I just read this piece on city trees. What do you think? Write me back!"
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Iris Novak <iris@novak.example>",
+     "subject": "Did you get my rent money?",
+     "body": "Hi Om, I sent you the rent money last week, but my bank says it came back. Can you check your account today and tell me?"
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Dr. Lee's office <desk@leedental.example>",
+     "subject": "Please confirm your appointment",
+     "body": "Hello Om, please reply by tomorrow to confirm your appointment, or we have to give it to someone else."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "ParcelGo <info@parcelgo.example>",
+     "subject": "Your parcel was delivered",
+     "body": "Your parcel was left at the front door. Thank you for using ParcelGo."
+    }
+   ]
+  },
+  {
+   "name": "door camera",
+   "corrections": [
+    {
+     "verdict": "not_important",
+     "sender": "alert@homewatch.example",
+     "subject": "Action needed: check the motion at your door"
+    }
+   ],
+   "mails": [
+    {
+     "role": "learn",
+     "important": false,
+     "sender": "Door Camera <alert@homewatch.example>",
+     "subject": "Action needed: motion at your back door",
+     "body": "Motion was seen at your back door at 14:05. Please check the recording."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Door Camera <alert@homewatch.example>",
+     "subject": "Smoke alarm at home",
+     "body": "Your smoke alarm went off at 14:20 and is still on. Please check your home now."
+    },
+    {
+     "role": "keep",
+     "important": true,
+     "sender": "Jonas Weber <jonas@weber.example>",
+     "subject": "Question about Saturday",
+     "body": "Hey Om, are you coming on Saturday? Please let me know so that I can book the table."
+    },
+    {
+     "role": "keep",
+     "important": false,
+     "sender": "Mina Park <mina@park.example>",
+     "subject": "Photos from the trip",
+     "body": "Hi Om, here are the photos from the trip. No need to answer, just enjoy them!"
+    }
+   ]
+  }
+ ]
+}

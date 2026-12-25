@@ -59,6 +59,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. The link to GitHub does not tell that site where the visitor came from. A browser extension can still read the pages |
 | The home page shows mail and messages | It uses the server of the dashboard: only this PC, a new key at every start, no scripts, all text escaped. Addresses hold only a code that is new at every start, so the browser history holds no subjects. Links to articles and GitHub open without telling the site where the visitor came from |
 | An email that steers its own summary | The summary agent has no tools and sees only that email. One with a known order to an AI is not summed up, and the critic agent looks for others and adds a note |
+| An email that teaches the AI something wrong | Only a click of the user makes a correction. The matching agent has no tools, sees only subjects of marked mails and new mail of the same sender, in labelled blocks, and answers with numbers. It sees no mail with a known order to an AI, and none that the critic doubted. The worst case is a wrongly marked mail, and only of a sender that the user has marked before |
+| Text of one email in the reply to another one | No model sees an earlier reply. Code takes the greeting, a closing of at most three words and a name, and whether the user writes short forms such as "I'll". A whole greeting is used again only for the same address and the same name, and a closing only after two people got it |
 | A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change mail, messages or repositories: the ones on the Profile page only start a sign-in or end one, and one in an open mail adds one of the times that were found in that mail to the calendar |
 | The Agents tab shows past runs on the home page | Only in the technical mode, with the same server, key and rules as the dashboard, and it only reads. An address holds a run ID or a code for the search words, never the words. The simple mode is there for ease and protects nothing: anyone at the page can switch |
 | A secret typed or uploaded on the Profile page | It goes only to the harness on the same PC, from there to Windows Credential Manager, and to the service that it belongs to. It is never shown again, logged, or written to the database. The fields are no password fields, because browsers offer to copy those to a cloud account. Google's downloaded file stays where the browser saved it: the user can delete it |
@@ -76,7 +78,11 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
-Reply drafts and the ideas for them are never stored. The home page keeps emails, messages, calendar events, summaries and drafts in memory until it is closed,
+What the user corrects on the home page is kept in the table `feedback`, only on this PC, for 180 days and at most 1000 entries (ADR 0022): a mail marked as important or not, a rated summary with its text, and a
+reply that was copied, as the AI wrote it and as the user copied it. Each has the address of the sender, the subject and the ID of the mail, but never the mail itself. "Learn from my corrections" on the Profile page
+switches this off, and "Forget all of it", "Delete what is saved", disconnecting Gmail and `harness --logout gmail` delete it. Connecting another Gmail account without disconnecting the first one does not. No outside AI gets any of it.
+
+Other reply drafts, those of `--reply` and `/reply`, and the ideas for all of them are never stored. The home page keeps emails, messages, calendar events, summaries and drafts in memory until it is closed,
 and forgets an email older than the chosen number of days at the next refresh, unless you drafted a reply to it.
 
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
@@ -88,7 +94,7 @@ The settings of the home page are kept until they are changed: a name for the gr
 
 So are the IDs of the mails that you ticked as read, without anything else about them, until you disconnect Gmail.
 
-"Delete what is saved" on the Profile page deletes all past questions, briefings, chats and records, but not these settings and the sign-ins.
+"Delete what is saved" on the Profile page deletes all past questions, briefings, chats, corrections and records, but not these settings and the sign-ins.
 
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not

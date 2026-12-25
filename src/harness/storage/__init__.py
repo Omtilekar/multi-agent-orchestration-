@@ -6,6 +6,7 @@ from harness.storage.audit import AuditRepository
 from harness.storage.briefings import BriefingRepository
 from harness.storage.chats import ChatRepository
 from harness.storage.database import DEMO_FILE, Database, database_path
+from harness.storage.feedback import FeedbackRepository
 from harness.storage.history import HistoryRepository, Search
 from harness.storage.outside import OutsideRepository
 from harness.storage.settings import SettingsRepository
@@ -17,6 +18,7 @@ __all__ = [
     "BriefingRepository",
     "ChatRepository",
     "Database",
+    "FeedbackRepository",
     "HistoryRepository",
     "OutsideRepository",
     "Search",

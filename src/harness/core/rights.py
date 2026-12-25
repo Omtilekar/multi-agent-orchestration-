@@ -21,6 +21,7 @@ RIGHTS = {
     "email": Rights(frozenset({"search_emails"}), "Mail"),
     "slack": Rights(frozenset({"search_slack"}), "Slack messages"),
     "critic": Rights(reads="The mail and messages that another agent has read"),
+    "alike": Rights(reads="Subjects of mails that you marked, and new mails of the same senders"),
     "summary": Rights(reads="The one mail that you open"),
     "reply": Rights(reads="The one mail that you answer, and what you type"),
     "meetings": Rights(reads="One mail at a time"),

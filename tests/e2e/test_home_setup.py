@@ -19,6 +19,7 @@ class QuietDesk:
     """Nothing to show, and nothing to fetch."""
 
     settings = HomeSettings(name="Om", cards=())
+    feedback = ()
     updated_at = None
     outside = None
     accounts: dict[str, object] = {}  # noqa: RUF012

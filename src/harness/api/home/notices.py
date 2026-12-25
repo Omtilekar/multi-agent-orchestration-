@@ -73,7 +73,8 @@ class Notices:
         desk = self._desk
         if not desk.mails.value or not desk.is_sorted:  # the critic may still find it suspicious
             return None
-        ids = important_ids(desk, people)
+        said = desk.marks  # what the user has marked is no news to them
+        ids = important_ids(desk, people) - said.keys()
         return desk.mails, {
             email.id: sender(email) for email in desk.mails.value.emails if email.id in ids
         }

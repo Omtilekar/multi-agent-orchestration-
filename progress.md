@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 028 guardrails
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 028 guardrails
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -44,6 +44,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - Guardrails that do not depend on the model (task 028, ADR 0024): `core/rights.py`, `core/guard.py`, `core/answers.py`, more disguises in `core/injection.py`, and the page
   Protection. `evals/attacks.py` with Bonsai: 0 of 36 new attacks got
   through unnoticed in the last run, 2 in the two before. 3 of 33 harmless mails were doubted.
+- The home page learns from corrections: marked mails, rated summaries and copied replies (task 026, ADR 0022, `harness.agents.lessons`). The model itself is
+  not changed. `evals/feedback.py` with Bonsai: 12 of 12 mails like marked ones right (4 to 5 without marks),
+  33 of 36 others (34 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
@@ -60,7 +63,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - An installed app does not update itself.
 - The home page suggests smaller models for weaker PCs, but only `bonsai-2:9b` was measured with our prompts.
 - A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
-- A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
+- A reply draft learns only greeting, closing and length from Om's changes, not the rest of the style, and does not know earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.
 - Meetings are found only if a mail names the day and the time in English or as a date. "Next week, afternoon" is not. A mail without a time zone counts as local time.
 - Only the main Google calendar is read, not others such as a school or family calendar. The planner and the chat cannot answer questions about it yet.

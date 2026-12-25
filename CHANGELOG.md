@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - Stronger guardrails: disguised and hidden orders to an AI are found in mail, Slack and news, each agent has fixed rights and limits, and links are left out of what
   the AI writes. Profile has a Protection card, and the technical mode a page that says what was stopped and why (task 028).
+- The home page learns from you: mark a mail as important or not, rate its summary, or change a reply draft before you copy it. The next mails are sorted, summed
+  up and answered with that in mind. All of it stays on the PC, and Profile can switch it off or forget it (task 026).
 - Outside AI on the Profile page: connect Claude, OpenAI, Gemini, Mistral, Grok, DeepSeek or OpenRouter with an API key to sum up AI news. Only public articles
   are sent, never mail, messages or anything else private. Guide: docs/outside-ai.md (task 025).
 - The home page has a simple and a technical mode. The technical one adds an Agents tab (what each agent does, runs, tasks, audit log, critic flags) and

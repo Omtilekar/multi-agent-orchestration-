@@ -56,6 +56,8 @@ class HomeSettings(BaseModel):
     tone: Tone = Tone.AS_EMAIL
     important_people: tuple[str, ...] = Field(default=(), max_length=MAX_PEOPLE, repr=False)
     """Names, addresses, or an @ with the end of an address."""
+    learn: bool = True
+    """Keep what the user corrects, and use it for the next answers."""
     notify_mail: bool = True
     notify_slack: bool = True
     quiet_from: int = Field(default=22, ge=0, le=23)
