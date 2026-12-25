@@ -7,6 +7,7 @@ import secrets
 import socket
 import socketserver
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -111,15 +112,26 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if not self._host_is_ours() or not self._has_key():
+            self._drop_form()
             return
         app, length = self.server.app, self.headers.get("Content-Length", "0")
         if not app.takes(self.path) or not length.isascii() or not length.isdigit():
             self._refuse(400, "The harness does not know this request.")
+            self._drop_form()
         elif len(length) > 9 or int(length) > app.max_form_bytes:
             self._refuse(413, "That text is too long.")
+            self._drop_form()
         else:
             kind = self.headers.get("Content-Type", "")
             self._send(app.post(self.path, _read_form(kind, self.rfile.read(int(length)))))
+
+    def _drop_form(self) -> None:
+        """Reads what the browser still sends after a refusal. Closing with unread text in the connection makes
+        Windows drop it, together with the answer. At most as much as a real form."""
+        length = self.headers.get("Content-Length", "0")
+        if length.isascii() and length.isdigit() and len(length) <= 9:
+            with suppress(OSError):  # the browser has gone, or sends nothing
+                self.rfile.read(min(int(length), self.server.app.max_form_bytes))
 
     def _host_is_ours(self) -> bool:
         """A website can point its own name at this PC, and would then count as the same site."""
