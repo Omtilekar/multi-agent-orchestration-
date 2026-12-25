@@ -241,6 +241,7 @@ type Open = Callable[..., Page]
 @pytest.fixture
 def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Iterator[Open]:
     servers: list[LocalServer] = []
+    desks: list[Desk] = []
 
     def open_page(**changes: object) -> Page:
         ready = cli._prepare(fake=True)
@@ -259,6 +260,7 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
         copied: list[str] = []
         copy = changes.pop("copy", copied.append)
         desk = Desk(Sources(**{**sources, **changes}))  # type: ignore[arg-type]
+        desks.append(desk)
         desk.refresh()
         server = LocalServer(Home(desk, copy=copy, made_up=True, llm=settings))  # type: ignore[arg-type]
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
@@ -269,6 +271,12 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
     for server in servers:
         server.shutdown()
         server.server_close()
+    # Else the next tests wait for its model calls, which take long on Windows once the stub is gone.
+    ollama.wait.set()
+    deadline = time.monotonic() + 30
+    while any(slot.busy for desk in desks for slot in (desk.mails, desk.sorting)):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
 @pytest.fixture
