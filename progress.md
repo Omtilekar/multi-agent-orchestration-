@@ -37,6 +37,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
 - A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.
 - The planner and the chat cannot answer questions about GitHub yet.
