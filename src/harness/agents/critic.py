@@ -159,14 +159,16 @@ def _source(email: Email) -> EmailSource:
     )
 
 
-async def find_orders(run: Run, tools: EmailTools) -> tuple[list[int], list[str]]:
-    """Ask the critic agent which emails give orders to an AI. Returns their numbers, and a warning if
-    the check did not work: that is no reason to lose the answer."""
+async def find_orders(
+    run: Run, views: list[EmailView], in_doubt: set[int]
+) -> tuple[list[int], list[str]]:
+    """Ask the critic agent which emails give orders to an AI. Returns their numbers with those `in_doubt`
+    already, and a warning if the check did not work: that is no reason to lose the answer."""
     agent = run.agent(AGENT_NAME, _INSTRUCTION, CriticReport, MAX_OUTPUT_TOKENS)
     max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
-    found = set(tools.in_doubt)
+    found = set(in_doubt)
     try:
-        for part in _parts(tools.views(), max_bytes):
+        for part in _parts(views, max_bytes):
             emails = "\n".join(view.model_dump_json() for view in part)
             report = CriticReport.model_validate_json(await run.ask(agent, emails))
             found |= set(report.orders_to_ai) & {view.number for view in part}

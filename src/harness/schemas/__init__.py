@@ -41,6 +41,7 @@ from harness.schemas.news import (
     NewsSummary,
 )
 from harness.schemas.plan import Plan, PlanPart, PlanReport, PlanStep, Specialist, Topic
+from harness.schemas.reply import ReplyDraft, ReplyReport
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
@@ -84,6 +85,8 @@ __all__ = [
     "PlanPart",
     "PlanReport",
     "PlanStep",
+    "ReplyDraft",
+    "ReplyReport",
     "ReportItem",
     "RunStatus",
     "RunSummary",

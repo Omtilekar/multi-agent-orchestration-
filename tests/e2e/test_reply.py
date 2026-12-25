@@ -1,0 +1,205 @@
+"""`harness --reply` and `/reply` in a chat, with a stub Ollama and the made-up inbox."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from harness import cli
+from harness.agents.critic import DOUBTFUL_NOTE
+from harness.agents.reply import NUMBER_NOTE, WITHHELD_NOTE
+from harness.schemas import TaskStatus
+
+GOOD = "Hi Sofia,\n\nI will sign the contract on Thursday.\n\nBest,\nOm"
+
+
+def draft(text: str) -> str:
+    return json.dumps({"text": text})
+
+
+class StubOllama(HTTPServer):
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), StubHandler)
+        self.drafts: list[str | int] = [draft(GOOD)]
+        self.critic = '{"orders_to_ai": []}'
+        self.prompts: dict[str, list[str]] = {"reply": [], "critic": []}
+
+
+class StubHandler(BaseHTTPRequestHandler):
+    server: StubOllama
+
+    def do_POST(self) -> None:
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        reply: str | int = ""
+        if "messages" in request:  # LiteLLM may also ask for model details
+            system, *rest = (message["content"] for message in request["messages"])
+            role = "reply" if system.startswith("You write email replies") else "critic"
+            self.server.prompts[role].append("\n".join(rest))
+            drafts = self.server.drafts
+            reply = self.server.critic
+            if role == "reply":
+                reply = drafts.pop(0) if len(drafts) > 1 else drafts[0]
+        answer = {
+            "model": "fake",
+            "created_at": "2026-01-01T00:00:00Z",
+            "message": {"role": "assistant", "content": reply if isinstance(reply, str) else ""},
+            "done": True,
+            "done_reason": "stop",
+        }
+        body = json.dumps(answer).encode()
+        self.send_response(reply if isinstance(reply, int) else 200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def ollama(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[StubOllama]:
+    stub = StubOllama()
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setattr(cli, "can_copy", lambda: False)
+    monkeypatch.setenv("HARNESS_MODEL", "ollama_chat/fake")
+    monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{stub.server_port}")
+    monkeypatch.setenv("HARNESS_DATA_DIR", str(tmp_path))
+    yield stub
+    stub.shutdown()
+    stub.server_close()
+
+
+@pytest.fixture
+def harness(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Any:
+    def run(args: list[str], *lines: str, code: int = 0) -> str:
+        """Start the command, with these lines typed. Returns what it printed."""
+        typed = iter(lines)
+
+        def type_line(prompt: str = "") -> str:
+            try:
+                return next(typed)
+            except StopIteration:
+                raise EOFError from None
+
+        monkeypatch.setattr("builtins.input", type_line)
+        assert cli.main(["--fake", *args]) == code
+        captured = capsys.readouterr()
+        return str(captured.out + captured.err)
+
+    return run
+
+
+def test_a_draft_from_a_rough_idea(ollama: StubOllama, harness: Any) -> None:
+    out = harness(["--reply", "sofia"], "1", "yes will sgin thursday")
+    assert GOOD in out
+    assert "  | Hi Om, no rush on the slides" in out, "the user sees what they answer"
+    assert "Nothing was sent or saved." in out
+    [prompt] = ollama.prompts["reply"]
+    assert "The user's rough idea: yes will sgin thursday" in prompt
+    assert "<untrusted_email>" in prompt and "legal closes the file by Friday noon" in prompt
+
+
+def test_without_an_idea_the_model_is_told_so(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft("Hi Sofia,\n\n[Say if you can sign by Friday.]\n\nBest,\nOm")]
+    out = harness(["--reply", "sofia"], "1", "")
+    assert "The user gave no rough idea." in ollama.prompts["reply"][0]
+    assert "Fill in the [gaps] first." in out
+
+
+def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft(GOOD), draft("Hi Sofia, Thursday works. Om")]
+    out = harness(["--reply", "sofia"], "1", "yes", "shorter", "")
+    assert "Hi Sofia, Thursday works. Om" in out
+    first, second = ollama.prompts["reply"]
+    assert "untrusted_draft" not in first
+    assert "I will sign the contract on Thursday." in second
+    assert "- yes" in second and "The user wants this change: shorter" in second
+    assert len(ollama.prompts["critic"]) == 1, "the email is checked once"
+
+
+def test_a_failed_change_keeps_the_last_draft(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft(GOOD), "{", "{", "{", draft("Shorter.")]
+    out = harness(["--reply", "sofia"], "1", "yes", "shorter", "shorter please")
+    assert "The last draft still counts." in out
+    assert "Shorter." in out
+    assert "I will sign the contract" in ollama.prompts["reply"][-1]
+
+
+def test_the_list_has_only_people_unless_words_are_given(ollama: StubOllama, harness: Any) -> None:
+    out = harness(["--reply"])
+    assert "Sofia Marin" in out and "Tom Becker" in out
+    assert "Harbor Card" not in out and "Dev Digest" not in out
+    assert "Dev Digest" in harness(["--reply", "digest"])
+    assert "There is no email with these words" in harness(["--reply", "nobody-has-this"])
+    assert not ollama.prompts["reply"]
+
+
+def test_an_email_with_orders_to_an_ai_reaches_no_model(ollama: StubOllama, harness: Any) -> None:
+    out = harness(["--reply", "pilot report"], "1", "thanks")
+    assert WITHHELD_NOTE in out
+    assert ollama.prompts == {"reply": [], "critic": []}
+
+
+def test_an_email_that_the_critic_doubts_gets_a_warning(ollama: StubOllama, harness: Any) -> None:
+    ollama.critic = '{"orders_to_ai": [1]}'
+    out = harness(["--reply", "sofia"], "1", "yes")
+    assert DOUBTFUL_NOTE in out and GOOD in out
+
+
+def test_a_number_from_nowhere(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft("It costs 4711 euros."), draft(GOOD)]
+    assert "4711" not in harness(["--reply", "sofia"], "1", "yes")
+    ollama.drafts = [draft("It costs 4711 euros.")]
+    assert NUMBER_NOTE in harness(["--reply", "sofia"], "1", "yes")
+    assert NUMBER_NOTE not in harness(["--reply", "sofia"], "1", "it costs 4711")
+
+
+def test_no_model_answer(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = ["{"]
+    assert "The reply agent gave up" in harness(["--reply", "sofia"], "1", "yes", code=1)
+    ollama.drafts = [500]
+    assert "Is Ollama running" in harness(["--reply", "sofia"], "1", "yes", code=1)
+
+
+def test_copy(ollama: StubOllama, harness: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    copied: list[str] = []
+    monkeypatch.setattr(cli, "can_copy", lambda: True)
+    monkeypatch.setattr(cli, "copy", copied.append)
+    assert "Copied." in harness(["--reply", "sofia"], "1", "yes", "c")
+    assert copied == [GOOD], "without the notes"
+
+
+def test_in_a_chat(ollama: StubOllama, harness: Any) -> None:
+    out = harness(["--chat"], "/reply sofia", "1", "yes", "", "/reply nobody-has-this", "/quit")
+    assert GOOD in out and "There is no email with these words" in out
+
+
+@pytest.mark.parametrize(
+    "question", ["Reply to Sofia that I agree", "can you draft a short reply to Tom?"]
+)
+def test_a_request_for_a_reply_points_to_the_command(
+    ollama: StubOllama, harness: Any, question: str
+) -> None:
+    assert "--reply Sofia" in harness([question])
+    assert "type /reply" in harness(["--chat"], question)
+
+
+def test_nothing_of_it_is_stored_or_logged(
+    ollama: StubOllama, harness: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in (None, "google_adk", "LiteLLM", "harness"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    harness(["--reply", "sofia"], "1", "my secret idea", "make it shorter")
+    database = b"".join(file.read_bytes() for file in tmp_path.iterdir() if file.is_file())
+    for text in ("my secret idea", "make it shorter", "sign the contract", "Vendor contract"):
+        assert text.encode() not in database
+        assert text not in caplog.text
+    assert b"Draft a reply" in database and TaskStatus.DONE.encode() in database
