@@ -68,8 +68,11 @@ class ChatOutputError(AgentOutputError):
     """The chat agent gave no usable answer."""
 
 
-def for_email(run: Run, context: ChatContext) -> str:
-    """Empty if there is hardly room for emails."""
+def for_email(run: Run, context: ChatContext, question: str) -> str:
+    """Empty if the question stands alone, because other text only distracts a small model, or if there is
+    hardly room for emails."""
+    if not refers_back(question):
+        return ""
     room = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
     max_bytes = min(MAX_EMAIL_BYTES, room // 4)
     chats = _earlier(context, run.now, max_bytes) if max_bytes >= MIN_EMAIL_BYTES else ""

@@ -20,7 +20,8 @@ for the chat, and `nomic-embed-text` with `sqlite-vec` for the memory.
   | Agent | Sees of earlier chats |
   | --- | --- |
   | Planner | Nothing. Code sees which agents answered last |
-  | Email agent, chat agent | Questions and answers, in a block marked as untrusted |
+  | Chat agent | Questions and answers, in a block marked as untrusted |
+  | Email agent | The same, if the question points back |
   | News agent | Only its own last answer and the part of the question it got then |
 
 - The planner's prompt is the same as for single questions. If it cannot place a question that points
@@ -36,7 +37,8 @@ for the chat, and `nomic-embed-text` with `sqlite-vec` for the memory.
 
 ## Result
 Measured on 2026-12-25 with `bonsai-2:9b`, one run: 20 of 20 follow-ups went to the right agent, and 20 of 20 on the tuning questions. The
-chat agent passed on 11 of 12 questions correctly. Not measured yet: finding older chats, because `nomic-embed-text` was not installed.
+chat agent passed on 11 of 12 questions correctly. The memory was right for 13 of 14 questions:
+the wanted answer had a similarity of 0.61 to 0.78, and all others 0.60 at most, so the limit of 0.6 stays.
 
 ## Consequences
 - Memories are as short-lived as everything else: `HARNESS_RETENTION_DAYS`. "Remember that my sister is called Ana" is gone after 30 days.

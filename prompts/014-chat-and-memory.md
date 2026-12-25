@@ -1,6 +1,6 @@
 # 014: Chat with memory
 
-Status: in progress
+Status: done
 Branch: claude/project-thread-hy1mvf
 Milestone: M4
 
@@ -24,7 +24,7 @@ refers to an earlier chat, and the memory survives a restart.
 
 ## Acceptance
 - [x] A follow-up is answered with what was said before, tried with the real model on made-up mail
-- [ ] A new start of the command still knows earlier chats, tried with the real models
+- [x] A new start of the command still knows earlier chats, tried with the real models
 - [x] No email content from a chat reaches the planner, the news agent or a log
 - [x] Old chats are deleted with all other old records, and `/forget` deletes them at once
 - [x] Without the embedding model the chat still works and says what is missing
@@ -37,4 +37,6 @@ refers to an earlier chat, and the memory survives a restart.
 - **Reviewed:** code-reviewer and security-auditor, no critical findings. Fixed: answers were kept although the critic's check had not
   finished, a saved answer could pose as something the user said, and a chat left open did not delete old rows.
 - **Changed on the way:** the first two ways to route follow-ups got at most 16 of 20 right (ADR 0011).
-- **Open:** finding older chats with the real `nomic-embed-text`, which is not on Om's PC yet.
+- **After the merge:** `nomic-embed-text` is installed on Om's PC. 13 of 14 older chats were found, also after a restart. That test showed
+  that the model can give the kind of sender as category and repeat it until the run ends. Fixed in a second pull request.
+- **Not tried:** real mail in a chat.
