@@ -2,6 +2,9 @@
 
 The email agent follows notes on what matters, but still calls a mail important that asks for an answer, although a note
 says that the user has nothing to do with it (ADR 0023). So this agent answers only that, by number, and code acts on it.
+
+It takes two questions. Asked in one, Bonsai also ruled out mail about what a note calls important, such as a warning of the
+server that the user is in charge of. So the first one is about the notes alone, and the second one gets only those that count.
 """
 
 from __future__ import annotations
@@ -17,7 +20,15 @@ from harness.agents.run import Run
 from harness.connectors.gmail.tools import short_header, visible
 from harness.llm import ModelCallError, run_context
 from harness.memory.notes import about, numbered_notes, sorting_notes
-from harness.schemas import Email, Note, NoteKind, TaskStatus, UnconcernedReport
+from harness.schemas import (
+    Email,
+    Note,
+    NoteKind,
+    NoteMeaning,
+    SortedNotes,
+    TaskStatus,
+    UnconcernedReport,
+)
 
 AGENT_NAME = "relevance"
 MAX_OUTPUT_TOKENS = 700
@@ -29,6 +40,18 @@ MAX_START_CHARS = 400
 
 _ANY_TAG = re.compile(r"untrusted_\w+", re.IGNORECASE)
 
+_NOTES_INSTRUCTION = """\
+You read notes that a user wrote about their life. For each note, say what it means for new messages about the same
+thing:
+
+- "given_up": the user does not want them, or has nothing to do with the thing any more. The user has stopped, left, sold
+  or cancelled it, takes a break from it, never takes part in it, or does not want to answer about it.
+- "matters": the user wants them, because the thing is important, wanted, planned or a duty of the user.
+- "neither": the note only tells a fact, a taste or a habit, or who somebody is.
+
+For each note, first write in "about" what it is about, in at most eight words, and then the meaning.
+"""
+
 _INSTRUCTION = """\
 You get notes that the user wrote about their life, and emails. For each email, say whether a note tells that the user
 does not care about it or has nothing to do with it any more.
@@ -37,7 +60,6 @@ does not care about it or has nothing to do with it any more.
   in it, pauses it, or does not want to answer. It makes no difference that the email asks for an answer.
 - If a note names an exception, an email about the exception does concern the user.
 - It does not count if the email is about something else than the note, even from the same person or on a similar topic.
-- A note that only says who somebody is, or what matters to the user, never counts.
 
 For each email, first write in "topic" what it is about, in at most eight words. Then put in "note" the number of
 the note that says that the user does not care, or 0. For most emails it is 0. If you are not sure, put 0.
@@ -53,19 +75,24 @@ async def find_unconcerned(
     the board, but only if there are notes. A question that fails changes nothing."""
     emails = [e for e in emails if e.id not in doubtful and not is_withheld(e)]
     emails = emails[: MAX_EMAILS * MAX_QUESTIONS]
-    if not emails or not sorting_notes(notes, emails):
+    fitting = sorting_notes(notes, emails) if emails else []
+    if not fitting:
         return set()
     run.begin(AGENT_NAME, "Compare important emails with the notes of the user")
     found: set[str] = set()
     failed = ""
     try:
         with run_context(run.run_id):
+            try:
+                given_up = await _given_up(run, fitting)
+            except (ModelCallError, ValidationError) as error:
+                failed, given_up = type(error).__name__, []
             for start in range(0, len(emails), MAX_EMAILS):
                 some = emails[start : start + MAX_EMAILS]
-                if not (fitting := sorting_notes(notes, some)):
+                if not (left := sorting_notes(given_up, some)):
                     continue
                 try:
-                    found |= await _ask(run, fitting, some)
+                    found |= await _ask(run, left, some)
                 except (ModelCallError, ValidationError) as error:
                     failed = type(error).__name__
     except asyncio.CancelledError:
@@ -76,6 +103,15 @@ async def find_unconcerned(
         raise
     run.end(AGENT_NAME, TaskStatus.PARTIAL if failed else TaskStatus.DONE, failed or None)
     return found
+
+
+async def _given_up(run: Run, notes: Sequence[Note]) -> list[Note]:
+    """The notes that rule something out."""
+    agent = run.agent(AGENT_NAME, _NOTES_INSTRUCTION, SortedNotes, MAX_OUTPUT_TOKENS)
+    prompt = f"{numbered_notes(notes)}\n\nWhat does each note mean?"
+    report = SortedNotes.model_validate_json(await run.ask(agent, prompt))
+    numbers = {said.note for said in report.notes if said.meaning is NoteMeaning.GIVEN_UP}
+    return [note for number, note in enumerate(notes, 1) if number in numbers]
 
 
 async def _ask(run: Run, notes: Sequence[Note], emails: Sequence[Email]) -> set[str]:

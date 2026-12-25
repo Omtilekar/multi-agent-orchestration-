@@ -62,6 +62,7 @@ def test_a_note_takes_a_mail_off_the_important_ones(page: Page, ollama: StubOlla
     ollama.answers["You get notes"] = {
         "emails": [{"email": n, "topic": "x", "note": 1} for n in range(1, len(emails))]
     }
+    ollama.answers["You read notes"] = {"notes": [{"note": 1, "about": "x", "meaning": "given_up"}]}
     sort_again(page)
     assert ollama.asked("You get notes")
     assert "because of what the AI remembers" in page.settled(address)

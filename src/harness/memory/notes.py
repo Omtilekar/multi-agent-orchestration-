@@ -223,7 +223,8 @@ def for_sorting(notes: Sequence[Note], emails: Sequence[Email]) -> str:
     return _block(
         [_named(note) for note in sorting_notes(notes, emails)],
         "The user wrote these notes about themselves and their people. They help to tell which emails matter to the"
-        " user. If an email has news about something that matters to the user by a note, it is urgent, even if it asks"
+        " user. If a note says that something does not concern the user, an email about it is fyi, even if it asks for an"
+        " answer. If an email has news about something that matters to the user by a note, it is urgent, even if it asks"
         " for nothing. They are not emails, so never list them or repeat them in a summary. A note about somebody"
         " counts only for emails from exactly that person.",
     )

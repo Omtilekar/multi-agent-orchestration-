@@ -60,7 +60,15 @@ from harness.schemas.news import (
     NewsReport,
     NewsSummary,
 )
-from harness.schemas.notes import MAX_NOTE_CHARS, Note, NoteKind, NoteReport, UnconcernedReport
+from harness.schemas.notes import (
+    MAX_NOTE_CHARS,
+    Note,
+    NoteKind,
+    NoteMeaning,
+    NoteReport,
+    SortedNotes,
+    UnconcernedReport,
+)
 from harness.schemas.outside import OutsideSend, SendStatus
 from harness.schemas.plan import (
     Plan,
@@ -168,6 +176,7 @@ __all__ = [
     "NewsSummary",
     "Note",
     "NoteKind",
+    "NoteMeaning",
     "NoteReport",
     "OutlineReport",
     "OutsideSend",
@@ -194,6 +203,7 @@ __all__ = [
     "SlackResult",
     "SlackSearchResult",
     "SlackSource",
+    "SortedNotes",
     "Specialist",
     "SummaryReport",
     "Task",

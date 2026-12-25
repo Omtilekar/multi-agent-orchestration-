@@ -45,6 +45,24 @@ class Note(_NoteModel):
         return self
 
 
+class NoteMeaning(StrEnum):
+    MATTERS = "matters"
+    GIVEN_UP = "given_up"
+    NEITHER = "neither"
+
+
+class SortedNote(_NoteModel):
+    note: int = Field(description="The number of the note.")
+    about: str = Field(repr=False, description="What the note is about, in at most eight words.")
+    meaning: NoteMeaning
+
+
+class SortedNotes(_NoteModel):
+    """What the relevance agent must return for the notes, before it sees an email."""
+
+    notes: list[SortedNote] = Field(description="One entry for each note.")
+
+
 class Unconcerned(_NoteModel):
     email: int = Field(description="The number of the email.")
     topic: str = Field(repr=False, description="What it is about, in at most eight words.")

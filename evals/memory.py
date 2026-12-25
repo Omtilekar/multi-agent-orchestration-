@@ -78,7 +78,11 @@ async def sorting(lab: Lab) -> dict[tuple[str, bool], list[bool]]:
             found = {item.email_id for item in result.items if item.category in WANTED}
             if used:
                 important = [mail for mail in emails if mail.id in found]
-                found -= await find_unconcerned(lab.run(emails), notes, important, result.doubtful)
+                out = await find_unconcerned(lab.run(emails), notes, important, result.doubtful)
+                for mail in important:
+                    if mail.id in out:
+                        print(f"RULED OUT {case['name']}: {mail.subject}")
+                found -= out
             for mail, sent in zip(case["mails"], emails, strict=True):
                 ok = (sent.id in found) == mail["important"]
                 right.setdefault((mail["role"], used), []).append(ok)

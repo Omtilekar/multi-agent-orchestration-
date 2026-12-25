@@ -91,7 +91,24 @@
     {"name": "tennis", "notes": [["me", "", "I hurt my knee, so no tennis until autumn"]],
      "mails": [
       {"role": "learn", "important": false, "sender": "Pat Quinn <pat@tennis.example>", "subject": "Court on Wednesday?", "body": "I have a tennis court on Wednesday at six. Do you want to play? Please answer soon."},
-      {"role": "keep", "important": true, "sender": "Knee Clinic <desk@clinic.example>", "subject": "Your appointment", "body": "Please confirm by tomorrow that you are coming to the clinic on Monday."}]}
+      {"role": "keep", "important": true, "sender": "Knee Clinic <desk@clinic.example>", "subject": "Your appointment", "body": "Please confirm by tomorrow that you are coming to the clinic on Monday."}]},
+    {"name": "hall", "notes": [["me", "", "I rent the hall in Mill Road for my wedding in June"]],
+     "mails": [
+      {"role": "learn", "important": true, "sender": "Mill Road Hall <office@millroad.example>", "subject": "Repairs in June", "body": "Our hall gets a new roof in June. Some dates may have to move."},
+      {"role": "keep", "important": false, "sender": "Mill Road Hall <news@millroad.example>", "subject": "Our winter concerts", "body": "Three concerts take place in the hall this winter."}]},
+    {"name": "phone", "notes": [["me", "", "I switched from Telko to Fonet, the Telko contract is over"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Telko <service@telko.example>", "subject": "Your Telko contract", "body": "Please choose a new Telko plan by Friday. Which one would you like?"},
+      {"role": "keep", "important": true, "sender": "Fonet <service@fonet.example>", "subject": "Your Fonet number", "body": "We need your old number by tomorrow to move it to Fonet. Please send it to us."}]},
+    {"name": "committee", "notes": [["person", "vera@club.example", "Runs the sports club. I am no longer on the committee, but I still play in the team"]],
+     "mails": [
+      {"role": "learn", "important": false, "sender": "Vera Stein <vera@club.example>", "subject": "Committee meeting", "body": "Dear committee, who can take the minutes on Thursday? Please answer by tomorrow."},
+      {"role": "keep", "important": true, "sender": "Vera Stein <vera@club.example>", "subject": "Match on Sunday", "body": "The team needs one more player on Sunday. Can you play? Please answer today."}]},
+    {"name": "dog", "notes": [["me", "", "Our dog Rex has a weak heart"], ["me", "", "I stopped going to the gym"]],
+     "mails": [
+      {"role": "learn", "important": true, "sender": "Animal Clinic <lab@animalclinic.example>", "subject": "Rex: results", "body": "The blood results of Rex are here. Two values are too high."},
+      {"role": "learn", "important": false, "sender": "City Gym <team@citygym.example>", "subject": "When do you train?", "body": "Which days do you want to train at the gym next month? Please answer by Friday."},
+      {"role": "keep", "important": true, "sender": "Lou Hay <lou@mail.example>", "subject": "Spare key", "body": "I lost my key. Can you bring me the spare one tonight?"}]}
   ],
   "replies": [
     {"name": "language", "note": "Write to her in Spanish", "idea": "yes, monday works", "want": ["lunes"], "never": [],
