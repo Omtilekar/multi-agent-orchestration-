@@ -59,6 +59,7 @@ from harness.schemas.news import (
     NewsReport,
     NewsSummary,
 )
+from harness.schemas.outside import OutsideSend, SendStatus
 from harness.schemas.plan import (
     Plan,
     PlanPart,
@@ -152,6 +153,7 @@ __all__ = [
     "NewsReport",
     "NewsSummary",
     "OutlineReport",
+    "OutsideSend",
     "Plan",
     "PlanPart",
     "PlanReport",
@@ -164,6 +166,7 @@ __all__ = [
     "ReportItem",
     "RunStatus",
     "RunSummary",
+    "SendStatus",
     "SenderKind",
     "SlackCategory",
     "SlackConversation",

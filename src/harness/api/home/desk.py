@@ -26,6 +26,7 @@ from pydantic import BaseModel, ValidationError
 from harness.agents.flow import sort_mail
 from harness.agents.meetings import find_meetings, meeting_key, meeting_title, times_in
 from harness.agents.news import summarize_article
+from harness.agents.outside import OutsideNews
 from harness.agents.reply import ReplyWriter, is_withheld
 from harness.agents.run import Run
 from harness.agents.summary import summarize_email
@@ -34,6 +35,7 @@ from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
 from harness.connectors.github import GitHub
 from harness.connectors.news import NewsClient, open_news
+from harness.connectors.outside_ai import OutsideAiError
 from harness.connectors.slack.api import SlackSignInNeededError
 from harness.core.audit import audited_call
 from harness.core.errors import ToolError
@@ -159,6 +161,8 @@ class Sources:
     explain: Callable[[Exception], str]
     """For the user, without any text from an email, a message or a title."""
     fake_news: Path | None = None
+    outside: OutsideNews | None = None
+    """The AI of another company, for news only. It is off until the user gives it a key."""
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
     delete_records: Callable[[], None] = lambda: None
@@ -223,6 +227,10 @@ class Desk:
     @property
     def database(self) -> Database:
         return self._sources.database
+
+    @property
+    def outside(self) -> OutsideNews | None:
+        return self._sources.outside
 
     def refresh(self, card: Card | None = None) -> None:
         """Get everything again, or one part. Parts that are still on their way are left alone."""
@@ -842,12 +850,19 @@ class Desk:
         article = self._news_room.read_article(headline.id)
         if not article.text:
             raise HomeError("The site does not let this app read this one. Open the article.")
+        problem = None
+        try:
+            if (gate := self._sources.outside) and (summary := gate.summarize(article)):
+                return summary
+        except OutsideAiError as error:
+            problem = str(error)
         run = self._sources.new_run()
-        return asyncio.run(
+        summary = asyncio.run(
             summarize_article(
                 article, run_id=run.run_id, settings=run.settings, audit=run.audit, board=run.board
             )
         )
+        return summary.model_copy(update={"outside_problem": problem})
 
 
 class _NewsRoom:

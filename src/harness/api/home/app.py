@@ -13,11 +13,12 @@ from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import engine, pages, profile, technical
+from harness.api.home import engine, outside, pages, profile, technical
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
+from harness.connectors.outside_ai import OutsideAiError, find_provider
 from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
 from harness.llm import LlmSettings
@@ -82,6 +83,8 @@ class Home:
                 ["refresh"]
                 | ["profile"]
                 | ["profile", "try-notice" | "delete-records" | "startup" | "mode" | "options"]
+                | ["profile", "outside-ai"]
+                | ["profile", "outside-ai", "off"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
@@ -156,6 +159,10 @@ class Home:
                     self._frame(None), self._ai.look(), self._ai.model, self._pc
                 )
                 return Response(200, page)
+            case ["profile", "outside-ai"] if desk.outside:
+                note, self._note = self._note, ""
+                page = outside.outside_page(self._frame("/profile"), desk.outside, note)
+                return Response(200, page)
             case ["profile", address] if account := self._account(address):
                 return Response(200, profile.account_page(self._frame("/profile"), account))
             case ["mail", key] if email := desk.find_mail(key):
@@ -220,6 +227,18 @@ class Home:
                 except StartupError as error:
                     return Response(500, self.message("Not saved", f"{error}."))
                 return Response(303, location="/profile")
+            case ["profile", "outside-ai", *off] if desk.outside:
+                provider = find_provider(form.get("provider", ""))
+                try:
+                    if off:
+                        desk.outside.turn_off()
+                        self._note = "Outside AI is off, and the key is deleted from this PC."
+                    elif provider:
+                        desk.outside.connect(provider, form.get("key", ""))
+                        self._note = f"{provider.name} is connected."
+                except OutsideAiError as error:
+                    self._note = f"{error}."
+                return Response(303, location=outside.PATH)
             case ["ai"] if self._ai:
                 model = form.get("model")
                 offered = {self._ai.model, *(choice.name for choice in CHOICES)}

@@ -105,6 +105,18 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     ),
     ("ALTER TABLE chat_turns ADD COLUMN slack TEXT",),
     ("CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",),
+    (
+        """
+        CREATE TABLE outside_sends (
+            id INTEGER PRIMARY KEY,
+            ai TEXT NOT NULL,
+            title TEXT NOT NULL,
+            characters INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            sent_at TEXT NOT NULL
+        ) STRICT
+        """,
+    ),
 )
 
 

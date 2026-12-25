@@ -51,6 +51,10 @@ class NewsSummary(_NewsModel):
     maybe_partial: bool
     cut: bool
     """The article was longer than what the model saw."""
+    made_by: str | None = None
+    """The company whose AI wrote it. None is the model on this PC."""
+    outside_problem: str | None = None
+    """Why the AI of another company did not write it, although it is switched on."""
 
 
 class NewsChoice(_NewsModel):

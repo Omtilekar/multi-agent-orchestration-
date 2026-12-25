@@ -28,9 +28,10 @@ flowchart LR
     SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only five kinds of calls leave the machine (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+Only five kinds of calls leave the machine by themselves (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, the Google Calendar API calls (what the user adds goes there: title, day and times), and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
-quote an email or an earlier chat, to Google. No model call leaves it. Installing the AI from the home page downloads Ollama through winget, and the model through
+quote an email or an earlier chat, to Google. No model call leaves it, with one exception that is off at first: if the user connects the AI of another
+company, the news articles that they open on the home page go there (ADR 0021). Installing the AI from the home page downloads Ollama through winget, and the model through
 Ollama. That happens only after a click, and holds nothing personal.
 
 ## Modules
@@ -199,6 +200,8 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Mail:** the last three days, or what the user chose. The email agent and the critic sort it as for a briefing (`flow.sort_mail`), and `urgent` and `reply` count as
   important. The same emails are sorted once a day. `harness.agents.summary` sums up an email when it is opened, and `ReplyWriter` drafts the reply.
 - **News:** headlines first. An article is summed up when its headline is opened.
+- **Outside AI** (`outside.py`, ADR 0021): the user can connect the AI of another company, which then sums up the opened articles. `harness.agents.outside` is the
+  gate: it takes only an `Article`, records the send in the table `outside_sends`, and asks through `connectors/outside_ai`. If that fails, the local AI does it.
 - **Calendar** (`calendar_page.py`, ADR 0019): the next 30 days. `harness.core.times` finds the days and times in each mail from a person or a program and works
   out when they are. `harness.agents.meetings` asks the model only which of them are meetings, by number. The page offers those as a form, and only
   a click on Add sends one to the calendar, with a reminder 10 minutes before. If no calendar is connected, no model looks for meetings.
@@ -279,3 +282,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0018 One setup file for Windows](decisions/0018-setup-file-for-windows.md)
 - [0019 The user can add a meeting to their calendar](decisions/0019-user-adds-meetings-to-the-calendar.md)
 - [0020 Two modes in one app](decisions/0020-two-modes-in-one-app.md)
+- [0021 An outside AI for public news only](decisions/0021-outside-ai-for-public-news-only.md)

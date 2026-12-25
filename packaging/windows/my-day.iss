@@ -25,7 +25,7 @@ WizardStyle=modern
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This installs [name] for you. It shows your mail, Slack, GitHub and AI news on one page.%n%nEverything it reads stays on this PC. It cannot send, change or delete anything.
+WelcomeLabel2=This installs [name] for you. It shows your mail, Slack, GitHub and AI news on one page.%n%nYour mail, messages and calendar are read only on this PC. It cannot send, change or delete anything.
 
 [Tasks]
 Name: icon; Description: "Put an icon on the desktop"
@@ -131,7 +131,8 @@ begin
     MsgBox('Some access may still be open. End it yourself:' + #13#10#13#10 +
       'Google: myaccount.google.com/connections' + #13#10 +
       'Slack: slack.com/apps/manage' + #13#10 +
-      'GitHub: github.com/settings/personal-access-tokens', mbInformation, MB_OK);
+      'GitHub: github.com/settings/personal-access-tokens' + #13#10 +
+      'Outside AI, if you connected one: the page of that company where you got the key', mbInformation, MB_OK);
   Deleted := DeleteFolder('data');
   Deleted := DeleteFolder('secrets') and Deleted;
   Deleted := DeleteFolder('logs') and Deleted;

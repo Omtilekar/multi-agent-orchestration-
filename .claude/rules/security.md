@@ -2,7 +2,8 @@
 
 - **Local-only boundary.** Email, Slack, calendar content, memory and the final briefing are personal
   data. They may only go to the local Ollama model. A cloud model, if ever added, receives public inputs
-  only (news, weather), behind an explicit setting, and never assembles the briefing.
+  only (news, weather), behind an explicit setting, and never assembles the briefing. The one that exists, `harness.agents.outside`, takes only a news
+  `Article` (ADR 0021).
 - **Read-only V1.** No tool may send, draft, delete, label, archive or post. Connector tool lists are
   allow-lists; a write tool must never be exposed to an agent, even unused. One exception, chosen by Om (ADR 0019): the
   user, never an agent, can add a meeting to their Google calendar with a click. No code changes or deletes events.

@@ -132,7 +132,10 @@ RESULTS = (
 )
 
 PROMISES = (
-    ("No cloud model", "The model runs on this PC, and no email is given to one in the cloud."),
+    (
+        "No email in the cloud",
+        "The model runs on this PC, and no email is given to one in the cloud.",
+    ),
     (
         "It can only read",
         "There is no code to send, delete, label or post anything. Only you can add a meeting to your calendar.",

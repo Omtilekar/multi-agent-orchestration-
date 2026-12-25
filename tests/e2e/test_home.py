@@ -21,6 +21,7 @@ import pytest
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
 from harness import cli
+from harness.agents.outside import OutsideNews, pretend_to_ask, pretend_to_connect
 from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
 from harness.api.dashboard.server import LocalServer
@@ -36,6 +37,7 @@ from harness.connectors.github import FakeGitHub, WindowsTokenStore
 from harness.connectors.github.api import GitHubSignInNeededError, GitHubUnreachableError
 from harness.connectors.gmail import AccessToken, WindowsSignInStore
 from harness.connectors.gmail.google import GmailRefusedError, GmailUnreachableError
+from harness.connectors.outside_ai import MemoryKeyStore, OutsideAiError
 from harness.connectors.slack import WindowsSlackStore
 from harness.schemas import (
     Agenda,
@@ -46,7 +48,8 @@ from harness.schemas import (
     NewEvent,
     SlackMessage,
 )
-from harness.storage import Database, SettingsRepository
+from harness.storage import Database, OutsideRepository, SettingsRepository
+from harness.storage.database import database_path
 
 SUMMARY = (
     "Sofia Marin needs your signature on the vendor contract by Friday noon. The slides can wait."
@@ -1122,3 +1125,51 @@ def test_a_pop_up_can_be_tried(page: Page) -> None:
     page.server.app._test_notice = lambda: "It is on its way."  # type: ignore[attr-defined]
     assert "Try a pop-up" in page.get("/profile")
     assert "It is on its way." in page.post("/profile/try-notice")
+
+
+def outside_news(ask: Callable[..., str] = pretend_to_ask) -> OutsideNews:
+    sends = OutsideRepository(Database(database_path(made_up=True)))
+    return OutsideNews(MemoryKeyStore(), sends, ask, pretend_to_connect)
+
+
+def open_first_article(page: Page) -> str:
+    link = re.search(r'href="(/news/[^"]+)"', page.settled("/news"))
+    assert link
+    return page.settled(link[1])
+
+
+def test_an_outside_ai_is_off_until_it_gets_a_key(open_page: Open, ollama: StubOllama) -> None:
+    page = open_page(outside=outside_news())
+    assert "Off. The AI on this PC does everything." in page.get("/profile")
+    form = page.get("/profile/outside-ai")
+    assert form.count('type="radio"') == 7 and "Nothing so far." in form
+    assert "Quillmind published an open model." in open_first_article(page)
+    assert ollama.asked("You summarize")
+
+
+def test_an_outside_ai_sums_up_news_and_nothing_else(open_page: Open, ollama: StubOllama) -> None:
+    page = open_page(outside=outside_news())
+    page.settled("/")
+    text = page.post("/profile/outside-ai", provider="mistral", key="secret-key-1")
+    assert "Mistral is connected." in text and "secret-key-1" not in text
+    assert "On: Mistral sums up the news." in page.get("/profile")
+    text = open_first_article(page)
+    assert "Sent outside: Mistral wrote this summary" in text
+    assert not ollama.asked("You summarize")
+    page.settled(page.mail("Re: Vendor contract"))
+    assert ollama.asked("You sum up"), "mail stays with the model on this PC"
+    record = page.get("/profile/outside-ai").split("What was sent")[1]
+    assert record.count('class="row"') == 1 and "answered" in record
+
+    text = page.post("/profile/outside-ai/off")
+    assert "the key is deleted" in text and 'type="radio"' in text
+
+
+def test_the_ai_on_this_pc_steps_in_for_an_outside_one(open_page: Open) -> None:
+    def refuse(*asked: object) -> str:
+        raise OutsideAiError("the account has no credit")
+
+    page = open_page(outside=outside_news(refuse))
+    page.post("/profile/outside-ai", provider="grok", key="xai-secret-1")
+    text = open_first_article(page)
+    assert "Quillmind published an open model." in text and "the account has no credit" in text

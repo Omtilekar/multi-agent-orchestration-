@@ -30,6 +30,7 @@ from harness.agents.dispatch import Answer, carry_out
 from harness.agents.flow import write_briefing
 from harness.agents.markdown import notes, to_markdown
 from harness.agents.news import NewsOutputError, summarize_article
+from harness.agents.outside import OutsideNews, pretend_to_ask, pretend_to_connect
 from harness.agents.planner import make_plan
 from harness.agents.reply import (
     RECENT_DAYS,
@@ -88,6 +89,7 @@ from harness.connectors.gmail.google import (
 )
 from harness.connectors.gmail.tools import MAX_DAYS, describe_time
 from harness.connectors.news import NewsClient, NewsError, open_news
+from harness.connectors.outside_ai import MemoryKeyStore, WindowsKeyStore
 from harness.connectors.slack import (
     FakeWorkspace,
     SlackError,
@@ -146,6 +148,7 @@ from harness.storage import (
     BriefingRepository,
     ChatRepository,
     Database,
+    OutsideRepository,
     SettingsRepository,
     TaskRepository,
     database_path,
@@ -342,13 +345,19 @@ def _quiet_adk() -> Iterator[None]:
 
 def forget_sign_ins() -> bool:
     """Before the app is uninstalled. One that fails does not stop the others. Returns False if the user has to
-    end an access at Google, Slack or GitHub by hand."""
+    end an access at Google, Slack, GitHub or the company of an outside AI by hand."""
 
     def forget_github() -> bool:
         store = WindowsTokenStore()
         had_token = store.load() is not None
         store.delete()
         return not had_token  # GitHub has no way to end this kind of token from here
+
+    def forget_outside_ai() -> bool:
+        keys = WindowsKeyStore()
+        had_key = keys.load() is not None
+        keys.delete()
+        return not had_key  # only the user can end a key, at the company that made it
 
     def forget_daily() -> bool:
         stop_daily()
@@ -366,6 +375,7 @@ def forget_sign_ins() -> bool:
         lambda: log_out(WindowsSignInStore()),
         lambda: log_out_of_slack(WindowsSlackStore()),
         forget_github,
+        forget_outside_ai,
         forget_daily,
     )
     all_ended = True
@@ -1149,6 +1159,7 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                     portal=portal,
                     explain=_explain,
                     fake_news=FAKE_NEWS if fake else None,
+                    outside=_outside_news(database, fake=fake),
                     clean=lambda: _clean(database),
                     delete_records=partial(_delete_records, database, fake=fake),
                     accounts=fake_accounts(accounts) if fake else accounts,
@@ -1190,6 +1201,13 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     except Exception as error:
         return _fail(f"The home page could not start: {type(error).__name__}")
     return 0
+
+
+def _outside_news(database: Database, *, fake: bool) -> OutsideNews:
+    sends = OutsideRepository(database)
+    if fake:
+        return OutsideNews(MemoryKeyStore(), sends, pretend_to_ask, pretend_to_connect)
+    return OutsideNews(WindowsKeyStore(), sends)
 
 
 def _try_notice(notices: Notices) -> str:

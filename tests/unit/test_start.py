@@ -12,6 +12,7 @@ import pytest
 
 from harness import cli, start
 from harness.connectors.gmail.credentials import SignIn
+from harness.connectors.outside_ai import Connected, MemoryKeyStore
 from harness.core.one_copy import Ask, copies
 from harness.core.windows_start import (
     StartupError,
@@ -169,9 +170,12 @@ def test_forgetting_goes_on_when_one_sign_out_fails(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(cli, "log_out", fails)
     monkeypatch.setattr(cli, "log_out_of_slack", lambda store: not done.append("slack"))
     monkeypatch.setattr(cli, "WindowsTokenStore", Store)
+    keys = MemoryKeyStore()
+    keys.save(Connected(provider="openai", model="m", key="a key"))
+    monkeypatch.setattr(cli, "WindowsKeyStore", lambda: keys)
     monkeypatch.setattr(cli, "stop_daily", lambda: done.append("daily"))
     assert start.main(["--forget"]) == 1
-    assert done == ["calendar", "slack", "github", "daily"]
+    assert done == ["calendar", "slack", "github", "daily"] and keys.load() is None
     monkeypatch.setattr(cli, "log_out", lambda store: True)
     assert start.main(["--forget"]) == 1, "the token has to be deleted at GitHub"
     saved = None
@@ -214,6 +218,7 @@ def test_google_is_told_once_for_gmail_and_the_calendar(
     monkeypatch.setattr(cli, "log_out", log_out)
     monkeypatch.setattr(cli, "log_out_of_slack", lambda store: True)
     monkeypatch.setattr(cli, "WindowsTokenStore", NoToken)
+    monkeypatch.setattr(cli, "WindowsKeyStore", MemoryKeyStore)
     monkeypatch.setattr(cli, "stop_daily", lambda: None)
     assert cli.forget_sign_ins() is all_ended
     assert calendar.saved is None and gmail.saved is None and told == [gmail]

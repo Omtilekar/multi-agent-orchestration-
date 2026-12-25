@@ -13,6 +13,7 @@ from harness.storage import (
     BriefingRepository,
     ChatRepository,
     Database,
+    OutsideRepository,
     TaskRepository,
 )
 
@@ -38,6 +39,7 @@ def delete_old_records(database: Database, days: int) -> int:
     deleted += TaskRepository(database).delete_before(cutoff)
     deleted += BriefingRepository(database).delete_before(cutoff)
     deleted += ChatRepository(database).delete_before(cutoff)
+    deleted += OutsideRepository(database).delete_before(cutoff)
     database.compact()  # always, in case an earlier start stopped before it got here
     logger.info("deleted %d records older than %d days", deleted, days)
     return deleted

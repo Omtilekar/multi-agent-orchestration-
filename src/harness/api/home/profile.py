@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.home.accounts import Account
+from harness.api.home.outside import outside_card
 from harness.api.home.pages import (
     CARD_NAMES,
     RELOAD_WHILE_BUSY_S,
@@ -106,6 +107,7 @@ def profile_page(
                 options_card(llm, technical) if llm and technical.on else None,
                 _app_card(startup, can_close, model) if startup or can_close or model else None,
                 _notice_card() if can_notify else None,
+                outside_card(frame.desk.outside) if frame.desk.outside else None,
                 _data_card(),
                 class_="column",
             ),
