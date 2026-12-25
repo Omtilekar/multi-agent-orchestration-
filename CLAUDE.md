@@ -20,6 +20,8 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   shows Om's real data: never run or open that yourself
 - Home page (mail, news, GitHub and Slack as cards, needs Ollama): `uv run harness --home --fake`. Never without `--fake`: it shows Om's
   real mail and messages
+- What the desktop icon starts: `uv run python -m harness.start --fake`. Never without `--fake`. Never run `packaging/windows/try-setup.ps1` or the
+  setup file on Om's PC
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
 - Real Gmail (manual only, never CI): `uv run pytest -m integration`
 - Real Ollama (manual only): `uv run pytest -m ollama`

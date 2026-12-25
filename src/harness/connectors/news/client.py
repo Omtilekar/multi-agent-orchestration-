@@ -92,7 +92,8 @@ async def open_news(
     fake = ["--fake", str(fake_folder)] if fake_folder else []
     server = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "harness.connectors.news.server", *fake],
+        # -I: no modules from other folders.
+        args=["-I", "-m", "harness.connectors.news.server", *fake],
         env={name: os.environ[name] for name in _PASSED_ON if name in os.environ},
     )
     with Path(os.devnull).open("w") as nowhere:  # its log lines would land between the headlines

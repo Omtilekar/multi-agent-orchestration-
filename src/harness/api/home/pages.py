@@ -73,6 +73,8 @@ class Frame:
     current: str | None
     """The address of the page in the menu."""
     made_up: bool = False
+    notice: Markup | None = None
+    """Something that the user should do, above the page."""
 
     def page(
         self,
@@ -109,7 +111,9 @@ class Frame:
             refresh_button("Refresh all", here),
         )
         # While something lies on top, the page below cannot be clicked or read out.
-        page = element("div", menu, element("main", *content), inert="" if over else None)
+        page = element(
+            "div", menu, element("main", self.notice, *content), inert="" if over else None
+        )
         shade = element("a", href=close, class_="shade", tabindex=-1, aria_hidden="true")
         head = element(
             "head",

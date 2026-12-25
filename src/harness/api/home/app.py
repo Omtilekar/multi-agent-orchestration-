@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -11,10 +12,14 @@ from urllib.parse import parse_qsl, urlsplit
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import pages, profile
+from harness.api.home import engine, pages, profile
 from harness.api.home.accounts import Account
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
+from harness.core.hardware import Pc
+from harness.core.windows_start import StartupError
+from harness.llm.choices import CHOICES
+from harness.llm.setup import ModelSetup
 from harness.schemas import MAX_GOAL_CHARS, Card, Email
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
@@ -34,13 +39,25 @@ class Home:
         copy: Callable[[str], None] | None = None,
         made_up: bool = False,
         test_notice: Callable[[], str] | None = None,
+        ai: ModelSetup | None = None,
+        pc: Pc | None = None,
+        save_model: Callable[[str], None] = lambda model: None,
+        startup: profile.Startup | None = None,
+        close: Callable[[], None] | None = None,
     ) -> None:
-        """`test_notice` shows a pop-up and returns what to say about it. None if that does not work here. `copy` puts text on the clipboard of this PC. None if that does not work here."""
+        """`copy` puts text on the clipboard of this PC. None if that does not work here. `test_notice` shows a
+        pop-up and returns what to say about it, also None if there are none. `startup` is the
+        choice to open with Windows, also None if there is none. `close` ends the app soon after the call."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
         self._test_notice = test_notice
         self._note = ""
+        self._ai = ai
+        self._pc = pc or Pc()
+        self._save_model = save_model
+        self._startup = startup
+        self._close = close
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
         self._files = {"home.css": ("text/css; charset=utf-8", _CSS.read_bytes()), **fonts}
 
@@ -55,7 +72,9 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", "try-notice" | "delete-records"]
+                | ["profile", "try-notice" | "delete-records" | "startup"]
+                | ["ai"]
+                | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
                 | ["mail", _, "again" | "reply" | "copy" | "important" | "read"]
@@ -82,6 +101,11 @@ class Home:
         now = datetime.now().astimezone()
         return pages.Frame(self._desk, now, current, made_up=self._made_up)
 
+    def _with_notice(self, current: str) -> pages.Frame:
+        """For the pages that need the AI, or lead to it."""
+        note = engine.engine_note(self._ai.look()) if self._ai else None
+        return replace(self._frame(current), notice=note)
+
     def _get(self, target: str) -> Response:
         parts = urlsplit(target)
         path = parts.path.split("/")[1:]
@@ -92,7 +116,7 @@ class Home:
         match path:
             case [name] if name == "" or name in desk.settings.cards:
                 desk.update_if_due()  # right away after the PC was asleep
-                return Response(200, pages.LISTS[name](self._frame(f"/{name}")))
+                return Response(200, pages.LISTS[name](self._with_notice(f"/{name}")))
             case [name] if name in pages.LISTS:
                 text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
                 return Response(200, self.message("Switched off", text))
@@ -103,6 +127,14 @@ class Home:
                     saved=parts.query == "saved",
                     note=note,
                     can_notify=self._test_notice is not None,
+                    startup=self._startup,
+                    can_close=self._close is not None,
+                    model=self._ai.model if self._ai else None,
+                )
+                return Response(200, page)
+            case ["ai"] if self._ai:
+                page = engine.engine_page(
+                    self._frame(None), self._ai.look(), self._ai.model, self._pc
                 )
                 return Response(200, page)
             case ["profile", address] if account := self._account(address):
@@ -146,6 +178,23 @@ class Home:
             case ["profile", "delete-records"]:
                 self._note = desk.delete_records()
                 return Response(303, location="/profile")
+            case ["profile", "startup"] if self._startup:
+                try:
+                    self._startup.set("on" in form)
+                except StartupError as error:
+                    return Response(500, self.message("Not saved", f"{error}."))
+                return Response(303, location="/profile")
+            case ["ai"] if self._ai:
+                model = form.get("model")
+                offered = {self._ai.model, *(choice.name for choice in CHOICES)}
+                if model is not None and model not in offered:
+                    return Response(400, self.message("Not known", "Choose one of the models."))
+                if self._ai.begin(model) and model:
+                    self._save_model(model)
+                return Response(303, location="/ai")
+            case ["quit"] if self._close:
+                self._close()
+                return Response(200, engine.closed_page())
             case ["profile", address, action] if account := self._account(address):
                 if action == "connect":
                     desk.connect(account.card, form)
