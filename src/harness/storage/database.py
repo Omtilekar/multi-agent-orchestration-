@@ -101,6 +101,7 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX chat_turns_session ON chat_turns (session_id)",
     ),
     ("ALTER TABLE chat_turns ADD COLUMN slack TEXT",),
+    ("CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",),
 )
 
 

@@ -43,9 +43,15 @@ from harness.agents.summary import SummaryOutputError
 from harness.api.dashboard import serve
 from harness.api.github_page import error_page, to_page, to_text
 from harness.api.home import Desk, Home, serve_home
+from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
 from harness.clipboard import ClipboardError, can_copy, copy
-from harness.connectors.calendar import CalendarError, GoogleCalendar, calendar_store
+from harness.connectors.calendar import (
+    CalendarError,
+    FakeCalendar,
+    GoogleCalendar,
+    calendar_store,
+)
 from harness.connectors.calendar import log_in as log_in_to_calendar
 from harness.connectors.calendar import log_out as log_out_of_calendar
 from harness.connectors.github import (
@@ -110,6 +116,7 @@ from harness.schemas import (
     EmailResult,
     Headline,
     HeadlineList,
+    HomeSettings,
     NewsAnswer,
     NewsSummary,
     Plan,
@@ -123,6 +130,7 @@ from harness.storage import (
     BriefingRepository,
     ChatRepository,
     Database,
+    SettingsRepository,
     TaskRepository,
     database_path,
 )
@@ -154,6 +162,7 @@ _SLACK_HELP = {
 FAKE_INBOX = PROJECT_ROOT / "tests" / "fixtures" / "emails" / "inbox.json"
 FAKE_NEWS = PROJECT_ROOT / "tests" / "fixtures" / "news"
 FAKE_SLACK = PROJECT_ROOT / "tests" / "fixtures" / "slack" / "workspace.json"
+FAKE_CALENDAR = PROJECT_ROOT / "tests" / "fixtures" / "calendar" / "events.json"
 FAKE_GITHUB = PROJECT_ROOT / "tests" / "fixtures" / "github" / "update.json"
 
 DEFAULT_QUESTION = "What needs my attention?"
@@ -208,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument(
         "--home",
         action="store_true",
-        help="your day in the browser: mail with summaries and reply drafts, AI news, GitHub and Slack",
+        help="your day in the browser: mail with summaries and reply drafts, AI news, GitHub, Slack and your calendar",
     )
     for flag, about in (
         ("--login", "sign in to Gmail, Slack or Google Calendar"),
@@ -687,7 +696,7 @@ def _explain(error: Exception) -> str:
         return f"The Slack agent gave up: {error}"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-    if isinstance(error, (InboxError, SlackError, GitHubError)):
+    if isinstance(error, (InboxError, SlackError, GitHubError, CalendarError)):
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
@@ -1037,21 +1046,40 @@ def _home(*, fake: bool) -> int:
     if (ready := _prepare(fake=fake)) is None:
         return 1
     settings, database = ready
-    token = None if fake else AccessToken(WindowsSignInStore())
+    gmail, github = WindowsSignInStore(), WindowsTokenStore()
+    gmail_token = AccessToken(gmail)
+    token = None if fake else gmail_token
+    accounts = real_accounts(
+        gmail=gmail,
+        token=gmail_token,
+        calendar=calendar_store(),
+        secrets=secrets_dir(),
+        slack=WindowsSlackStore(),
+        github=github,
+        settings=SettingsRepository(database),
+        forget_github_page=lambda: _github_page_path(fake=False).unlink(missing_ok=True),
+    )
     try:
         with start_blocking_portal() as portal:
             desk = Desk(
                 Sources(
                     new_run=partial(_new_run, settings, database, token),
-                    github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(WindowsTokenStore()),
+                    github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
+                    calendar=FakeCalendar(FAKE_CALENDAR, datetime.now().astimezone())
+                    if fake
+                    else GoogleCalendar(calendar_store()),
                     database=database,
                     portal=portal,
                     explain=_explain,
                     fake_news=FAKE_NEWS if fake else None,
                     clean=lambda: _clean(database),
+                    accounts=fake_accounts(accounts) if fake else accounts,
+                    open_browser=webbrowser.open,
+                    first_settings=HomeSettings(name="Om") if fake else HomeSettings(),
                 )
             )
             desk.refresh()
+            desk.keep_updated()
             home = Home(desk, copy=copy if can_copy() else None, made_up=fake)
             serve_home(home, partial(_open_home, fake=fake))
     # Out here: an exception makes the portal stop the news server instead of waiting for it.

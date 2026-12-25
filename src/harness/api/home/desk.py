@@ -10,46 +10,70 @@ import hashlib
 import hmac
 import logging
 import secrets
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial, wraps
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
+from typing import Any
 
 from anyio.from_thread import BlockingPortal
+from pydantic import BaseModel, ValidationError
 
 from harness.agents.flow import sort_mail
+from harness.agents.meetings import find_meetings, meeting_key, times_in
 from harness.agents.news import summarize_article
-from harness.agents.reply import ReplyWriter
+from harness.agents.reply import ReplyWriter, is_withheld
 from harness.agents.run import Run
 from harness.agents.summary import summarize_email
+from harness.api.home.accounts import Account, SavedButFailedError
+from harness.connectors.calendar import Calendar, CalendarError
 from harness.connectors.github import GitHub
 from harness.connectors.news import NewsClient, open_news
 from harness.connectors.slack.api import SlackSignInNeededError
 from harness.core.audit import audited_call
+from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
 from harness.llm import run_context
 from harness.schemas import (
+    Agenda,
     Article,
+    Card,
     Email,
     EmailResult,
     EmailSummary,
     FoundConversations,
     FoundEmails,
+    FoundMeetings,
     GitHubUpdate,
     Headline,
     HeadlineList,
+    HomeSettings,
+    NewEvent,
     NewsSummary,
+    ProposedTime,
     ReplyDraft,
 )
-from harness.storage import Database
+from harness.storage import Database, SettingsRepository
 
 logger = logging.getLogger(__name__)
 
-DAYS = 3
-"""Of mail and Slack: today and the two days before."""
-STALE_AFTER = timedelta(minutes=30)
+TICK_S = 20
+RETRY_AFTER = timedelta(minutes=5)
+"""For a part that failed, because a PC that just woke up may need a moment to get online."""
+MAX_RETRIES = 3
+SETTINGS = "home"
+CALENDAR_DAYS = 30
+"""From now on."""
+_NOT_CONNECTED = {
+    "GmailSignInNeededError",
+    "SlackSignInNeededError",
+    "GitHubSignInNeededError",
+    "CalendarSignInNeededError",
+}
 MAX_CHANGE_BYTES = 4000
 """Of a draft that the model changes. A longer one would push its instructions out of the context."""
 
@@ -64,10 +88,30 @@ class Slot[T]:
     """The last one that worked. It stays while a new one is on its way, or if that fails."""
     problem: str | None = None
     busy: bool = False
+    updated_at: datetime | None = None
+    """When the value came."""
+    needs_sign_in: bool = False
+    """The problem is that the account is not connected, or no longer."""
 
     @property
     def is_new(self) -> bool:
         return self.value is None and self.problem is None and not self.busy
+
+
+class NotConnectedError(HomeError):
+    pass
+
+
+@dataclass
+class Connection:
+    """The last try to connect an account."""
+
+    slot: Slot[str] = field(default_factory=Slot)
+    """The name of the account."""
+    link: str = field(default="", repr=False)
+    """Where the user signs in. Only while the harness waits for that."""
+    note: str = ""
+    cancelled: Event = field(default_factory=Event)
 
 
 @dataclass
@@ -85,6 +129,15 @@ class Reply:
     writer: ReplyWriter | None = None
 
 
+@dataclass
+class Adding:
+    """What became of one meeting that the user wants in the calendar."""
+
+    slot: Slot[bool] = field(default_factory=Slot)
+    typed: Mapping[str, str] = field(default_factory=dict, repr=False)
+    """The form as the user sent it, until it has worked."""
+
+
 @dataclass(frozen=True)
 class Sources:
     """Where everything comes from. Made up, for tests and `--fake`, or real."""
@@ -92,6 +145,7 @@ class Sources:
     new_run: Callable[[], Run]
     """For one piece of work, with a mailbox, and with Slack if that is connected."""
     github: GitHub
+    calendar: Calendar
     database: Database
     portal: BlockingPortal
     """The event loop that the news server lives in."""
@@ -100,6 +154,15 @@ class Sources:
     fake_news: Path | None = None
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
+    accounts: Mapping[Card, Account] = field(default_factory=dict)
+    open_browser: Callable[[str], object] = lambda url: None
+    first_settings: HomeSettings = HomeSettings()  # noqa: RUF009  (it cannot be changed)
+    """Until the user saves their own."""
+
+
+class Added(BaseModel):
+    new: bool
+    """False if it was in the calendar already."""
 
 
 class _Snapshot:
@@ -115,6 +178,13 @@ class _Snapshot:
 class Desk:
     def __init__(self, sources: Sources) -> None:
         self._sources = sources
+        self._saved = SettingsRepository(sources.database)
+        self.settings = self._load_settings()
+        self.accounts = sources.accounts
+        self.connections = {card: Connection() for card in sources.accounts}
+        self._retries = 0
+        self._tried_at: datetime | None = None
+        self._cleaned = datetime.now().date()  # the command has just done it
         self._news_room = _NewsRoom(sources)
         self._secret = secrets.token_bytes(16)
         self._lock = Lock()
@@ -125,31 +195,213 @@ class Desk:
         self.headlines: Slot[HeadlineList] = Slot()
         self.github: Slot[GitHubUpdate] = Slot()
         self.slack: Slot[FoundConversations] = Slot()
+        self.agenda: Slot[Agenda] = Slot()
+        self.looking: Slot[None] = Slot()
+        """For meetings in the mail."""
+        self._meetings: dict[str, Slot[FoundMeetings]] = {}
+        self._adding: dict[str, Adding] = {}
         self._summaries: dict[str, Slot[EmailSummary]] = {}
         self._replies: dict[str, Reply] = {}
         self._drafted: dict[str, Email] = {}
         """Stay here even when they are too old for the list, so that no draft is lost."""
         self._articles: dict[str, Slot[NewsSummary]] = {}
 
-    def refresh(self, *, only_if_old: bool = False) -> None:
-        """Get everything again. Parts that are still on their way are left alone."""
-        now = datetime.now().astimezone()
+    def refresh(self, card: Card | None = None) -> None:
+        """Get everything again, or one part. Parts that are still on their way are left alone."""
+        if card:
+            self._get(card)
+            return
         with self._lock:
-            before = self.updated_at
-            if only_if_old and before and now - before < STALE_AFTER:
+            self._claim(datetime.now().astimezone())
+        self._get_all()
+
+    def _claim(self, now: datetime) -> None:
+        self.updated_at = self._tried_at = now
+        self._retries = MAX_RETRIES
+
+    def keep_updated(self) -> None:
+        """Update as often as the user chose, also while no page is open. Looks at the clock often instead of
+        waiting for an hour, because a PC that sleeps would add its sleep to that."""
+
+        def watch() -> None:
+            while True:
+                time.sleep(TICK_S)
+                self.clean_if_due()
+                self.update_if_due()
+
+        Thread(target=watch, daemon=True).start()
+
+    def clean_if_due(self) -> None:
+        """Before the update, because it rebuilds the database file, and that writes to it."""
+        if self._cleaned == datetime.now().date():
+            return
+        try:
+            self._sources.clean()
+            self._cleaned = datetime.now().date()
+        except Exception as error:  # such as a database that is in use: the next look tries again
+            logger.warning("old records were not deleted: %s", type(error).__name__)
+
+    def update_if_due(self) -> None:
+        now, every = datetime.now().astimezone(), self.settings.update_every_minutes
+        failed: list[Card] = []
+        sort_again = False
+        with self._lock:
+            if not every or self.updated_at is None or self._tried_at is None:
                 return
-            self.updated_at = now
-        if before and before.date() != now.date():
-            # First, because it rebuilds the database file, and the others write to it.
-            self._start(Slot(), self._sources.clean, then=self._get_all)
-        else:
+            due = now - self.updated_at >= timedelta(minutes=every)
+            if due:
+                self._claim(now)
+            elif self._retries and now - self._tried_at >= RETRY_AFTER:
+                slots = {card: self.slot(card) for card in self.settings.cards}
+                failed = [c for c, slot in slots.items() if slot.problem and not slot.needs_sign_in]
+                sort_again = self.sorting.problem is not None and Card.MAILS not in failed
+                if failed or sort_again:
+                    self._retries -= 1
+                    self._tried_at = now
+        if due:
             self._get_all()
+        if sort_again:
+            self._sort_if_new()
+        for card in failed:
+            self._get(card)
+
+    def slot(self, card: Card) -> Slot[Any]:
+        slots: dict[Card, Slot[Any]] = {
+            Card.MAILS: self.mails,
+            Card.NEWS: self.headlines,
+            Card.GITHUB: self.github,
+            Card.SLACK: self.slack,
+            Card.CALENDAR: self.agenda,
+        }
+        return slots[card]
 
     def _get_all(self) -> None:
-        self._start(self.mails, self._read_mail, then=self._sort_if_new)
-        self._start(self.headlines, self._news_room.list_headlines)
-        self._start(self.github, self._read_github)
-        self._start(self.slack, self._read_slack)
+        for card in self.settings.cards:
+            self._get(card)
+
+    def _get(self, card: Card) -> None:
+        if card not in self.settings.cards:
+            return
+        if card is Card.MAILS:
+            self._start(self.mails, self._if_connected(card, self._read_mail), self._sort_and_look)
+        elif card is Card.NEWS:
+            self._start(self.headlines, self._news_room.list_headlines)
+        elif card is Card.GITHUB:
+            self._start(self.github, self._if_connected(card, self._read_github))
+        elif card is Card.SLACK:
+            self._start(self.slack, self._if_connected(card, self._read_slack))
+        else:
+            work = self._if_connected(card, self._read_calendar)
+            self._start(self.agenda, work, self._look_for_meetings)
+
+    def _if_connected[T](self, card: Card, work: Callable[[], T]) -> Callable[[], T]:
+        def checked() -> T:
+            account = self.accounts.get(card)
+            if account and not account.is_connected():
+                raise NotConnectedError(f"{account.name} is not connected.")
+            return work()
+
+        return checked
+
+    # ------------------------------------------------------------ settings and accounts
+
+    def _load_settings(self) -> HomeSettings:
+        saved = self._saved.get(SETTINGS)
+        try:
+            if not saved:
+                return self._sources.first_settings
+            return HomeSettings.model_validate_json(saved).with_new_cards()
+        except ValidationError:  # written by another version
+            logger.warning("the saved settings of the home page could not be read")
+            return self._sources.first_settings
+
+    def change_settings(self, new: HomeSettings) -> None:
+        self._saved.set(SETTINGS, new.model_dump_json())
+        old, self.settings = self.settings, new
+        stale = {card for card in Card if (card in old.cards) != (card in new.cards)}
+        if old.days != new.days:
+            stale |= {Card.MAILS, Card.SLACK}
+        for card in stale:
+            if card in new.cards:
+                self._empty(card)  # drafts stay
+            else:
+                self._forget(card)
+            self._get(card)
+
+    def connect(self, card: Card, form: Mapping[str, str]) -> None:
+        """Waits in the background until the user has signed in, in another tab."""
+        account, connection = self.accounts[card], self.connections[card]
+
+        def open_browser(url: str) -> None:
+            connection.link = url
+            self._sources.open_browser(url)
+
+        def sign_in() -> str:
+            connection.note = connection.link = ""
+            connection.cancelled.clear()
+            try:
+                return account.connect(form, open_browser, connection.cancelled)
+            except SavedButFailedError as saved:
+                show()  # what is there belongs to the account from before
+                error = saved.__cause__ or saved
+                if getattr(error, "reason", "") != "accessNotConfigured":
+                    raise error from None
+                raise HomeError(
+                    f"You are signed in, but the {account.name} API is not switched on yet. Switch it on"
+                    " (step 3 of the setup), wait a few minutes, and press Refresh."
+                ) from None
+            finally:
+                connection.link = ""
+
+        def show() -> None:
+            self._forget(card)
+            self._get(card)
+
+        connection.slot.value = None
+        self._start(connection.slot, sign_in, then=show)
+
+    def cancel_connect(self, card: Card) -> None:
+        self.connections[card].cancelled.set()
+
+    def disconnect(self, card: Card) -> None:
+        account, connection = self.accounts[card], self.connections[card]
+        if connection.slot.busy:
+            return
+        connection.slot, connection.note = Slot(), ""
+        try:
+            told = account.disconnect()
+        except Exception as error:
+            connection.slot.problem = self.explain(error)
+        else:
+            connection.note = (
+                f"{account.name} is disconnected, and its sign-in is deleted from this PC."
+            )
+            if not told:
+                connection.note += f" Also end the access at {account.name} itself."
+        self._forget(card)
+        self._get(card)
+
+    def _empty(self, card: Card) -> None:
+        """What is still on its way ends in the old slot, which nobody looks at any more."""
+        with self._lock:
+            if card is Card.MAILS:
+                self.mails, self.sorting, self._sorted = Slot(), Slot(), ()
+            elif card is Card.NEWS:
+                self.headlines = Slot()
+            elif card is Card.GITHUB:
+                self.github = Slot()
+            elif card is Card.SLACK:
+                self.slack = Slot()
+            else:
+                self.agenda, self._adding = Slot(), {}
+
+    def _forget(self, card: Card) -> None:
+        """Also what was made from it: it belongs to the account from before."""
+        self._empty(card)
+        if card is Card.MAILS:
+            with self._lock:
+                self._summaries, self._replies, self._drafted = {}, {}, {}
+                self._meetings, self._adding = {}, {}
 
     def key(self, own_id: str) -> str:
         """Stands for an email or a headline in an address, which browsers save. Other after each start."""
@@ -226,43 +478,60 @@ class Desk:
     def _start[T](
         self, slot: Slot[T], work: Callable[[], T], then: Callable[[], None] | None = None
     ) -> None:
-        with self._lock:
-            if slot.busy:
-                return
-            slot.busy, slot.problem = True, None
-
-        def run() -> None:
-            try:
-                slot.value = work()
-            except asyncio.CancelledError:  # the page is being closed
-                pass
-            except Exception as error:  # its message could quote an email
-                logger.warning("home page: a part failed: %s", type(error).__name__)
-                slot.problem = self._explain(error)
-            else:
-                if then:
-                    then()  # before this one ends, so that the page sees one of the two at work
-            finally:
-                slot.busy = False
+        if not self._claim_slot(slot):
+            return
 
         # A daemon, so that Ctrl+C does not have to wait for the model.
-        Thread(target=run, daemon=True).start()
+        Thread(target=self._fill, args=(slot, work, then), daemon=True).start()
 
-    def _explain(self, error: Exception) -> str:
+    def _claim_slot(self, slot: Slot[Any]) -> bool:
+        with self._lock:
+            if slot.busy:
+                return False
+            slot.busy, slot.problem, slot.needs_sign_in = True, None, False
+            return True
+
+    def _fill[T](
+        self, slot: Slot[T], work: Callable[[], T], then: Callable[[], None] | None = None
+    ) -> None:
+        """The slot must be claimed."""
+        try:
+            slot.value = work()
+            slot.updated_at = datetime.now().astimezone()
+        except asyncio.CancelledError:  # the page is being closed
+            pass
+        except Exception as error:  # its message could quote an email
+            logger.warning("home page: a part failed: %s", type(error).__name__)
+            name = getattr(error, "error_type", type(error).__name__)
+            slot.needs_sign_in = isinstance(error, NotConnectedError) or name in _NOT_CONNECTED
+            slot.problem = self.explain(error)
+        else:
+            if then:
+                then()  # before this one ends, so that the page sees one of the two at work
+        finally:
+            slot.busy = False
+
+    def explain(self, error: Exception) -> str:
         return str(error) if isinstance(error, HomeError) else self._sources.explain(error)
 
     def _read_mail(self) -> FoundEmails:
+        slot = self.mails
         run = self._sources.new_run()
 
         async def search_emails(days: int) -> FoundEmails:
             return await asyncio.to_thread(run.inbox.search, [], _since(run.now, days), False)
 
         with run_context(run.run_id):
-            found = asyncio.run(audited_call(run.audit, "email", search_emails, {"days": DAYS}))
+            found = asyncio.run(
+                audited_call(run.audit, "email", search_emails, {"days": self.settings.days})
+            )
         with self._lock:  # what is no longer on the page is not kept
+            if self.mails is not slot:  # the account or the settings have changed meanwhile
+                return found
             kept = {email.id for email in found.emails} | self._drafted.keys()
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
+            self._meetings = {i: slot for i, slot in self._meetings.items() if i in kept}
         return found
 
     def _sort_if_new(self) -> None:
@@ -273,18 +542,22 @@ class Desk:
         if self._state(found) == self._sorted and self.sorting.value:
             return
 
+        slot, days = self.sorting, self.settings.days
+
         def sort() -> EmailResult:
             while True:
                 emails = self.mails.value or found
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
-                result = asyncio.run(sort_mail(run, DAYS))
+                result = asyncio.run(sort_mail(run, days))
+                if self.sorting is not slot:
+                    return result
                 self._sorted = self._state(emails)
                 # A refresh in the meantime may have brought new mail.
                 if self.mails.value is None or self._state(self.mails.value) == self._sorted:
                     return result
 
-        self._start(self.sorting, sort)
+        self._start(slot, sort)
 
     @staticmethod
     def _state(found: FoundEmails) -> tuple[object, ...]:
@@ -305,7 +578,138 @@ class Desk:
             return await asyncio.to_thread(workspace.read, _since(run.now, days))
 
         with run_context(run.run_id):
-            return asyncio.run(audited_call(run.audit, "slack", read_slack, {"days": DAYS}))
+            return asyncio.run(
+                audited_call(run.audit, "slack", read_slack, {"days": self.settings.days})
+            )
+
+    # ------------------------------------------------------------ calendar and meetings
+
+    def _read_calendar(self) -> Agenda:
+        async def read_calendar(days: int) -> Agenda:
+            now = datetime.now().astimezone()
+            until = now + timedelta(days=days)
+            return await asyncio.to_thread(self._sources.calendar.read, now, until)
+
+        return self._ask_calendar(read_calendar, {"days": CALENDAR_DAYS})
+
+    def _ask_calendar[T: BaseModel](
+        self, work: Callable[..., Awaitable[T]], args: Mapping[str, Any]
+    ) -> T:
+        """Recorded in the audit log, so `args` must hold nothing of an event."""
+        problem: CalendarError | None = None
+
+        @wraps(work)
+        async def watched(**given: Any) -> T:
+            nonlocal problem
+            try:
+                return await work(**given)
+            except CalendarError as error:  # else only its class name would be left
+                problem = error
+                raise
+
+        run = self._sources.new_run()
+        try:
+            with run_context(run.run_id):
+                return asyncio.run(audited_call(run.audit, "calendar", watched, args))
+        except ToolError:
+            if problem is None:
+                raise
+        raise problem
+
+    @property
+    def offers_meetings(self) -> bool:
+        """Only if they could be added. Until then, no model has to look for them."""
+        return Card.CALENDAR in self.settings.cards and self.agenda.value is not None
+
+    def meetings(self, email: Email) -> Slot[FoundMeetings] | None:
+        """The first look at an email starts the model, if the email has a time in it."""
+        if not self.offers_meetings:
+            return None
+        slot = self._meetings_slot(email)
+        if slot.is_new:
+            self._start(slot, partial(self._find_meetings, email))
+        return slot
+
+    def _meetings_slot(self, email: Email) -> Slot[FoundMeetings]:
+        with self._lock:
+            slot = self._meetings.setdefault(email.id, Slot())
+        if slot.is_new and (is_withheld(email) or not times_in(email, datetime.now().astimezone())):
+            slot.value = FoundMeetings(times=[])
+        return slot
+
+    def _find_meetings(self, email: Email) -> FoundMeetings:
+        return asyncio.run(find_meetings(self._sources.new_run(), email))
+
+    def _sort_and_look(self) -> None:
+        self._sort_if_new()
+        self._look_for_meetings()
+
+    def _look_for_meetings(self) -> None:
+        """In all mail on the page, one after the other, so that the calendar can show them."""
+        if self.offers_meetings:
+            self._start(self.looking, self._look)
+
+    def _look(self) -> None:
+        seen = set[str]()
+        # Looks at the list again each time: a refresh may have brought new mail.
+        while found := self.mails.value:
+            email = next((email for email in found.emails if email.id not in seen), None)
+            if email is None:
+                return
+            seen.add(email.id)
+            slot = self._meetings_slot(email)
+            failed = slot.problem or (slot.value and not slot.value.checked)
+            if (slot.is_new or failed) and self._claim_slot(slot):
+                self._fill(slot, partial(self._find_meetings, email))
+
+    def found_meetings(self) -> list[tuple[Email, ProposedTime]]:
+        """The first time of each email that still needs a click. Only what the model called a meeting."""
+        now, found = datetime.now().astimezone(), []
+        for email in self.mails.value.emails if self.mails.value and self.offers_meetings else []:
+            with self._lock:
+                slot = self._meetings.get(email.id)
+            if slot is None or slot.value is None or not slot.value.checked:
+                continue
+            times = slot.value.times
+            if any(self.is_added(meeting_key(email, time)) for time in times):
+                continue
+            if coming := [time for time in times if time.starts_at > now]:
+                found.append((email, coming[0]))
+        return sorted(found, key=lambda entry: entry[1].starts_at)
+
+    def is_added(self, key: str) -> bool:
+        events = self.agenda.value.events if self.agenda.value else []
+        return bool(self.adding(key).slot.value) or any(e.id.startswith(key) for e in events)
+
+    def adding(self, key: str) -> Adding:
+        with self._lock:
+            return self._adding.setdefault(key, Adding())
+
+    def add_meeting(self, key: str, event: NewEvent | None, typed: Mapping[str, str]) -> None:
+        """Only for a click of the user. `event` is None if what they typed is no time to come."""
+        adding = self.adding(key)
+        if adding.slot.busy or self.is_added(key):
+            return
+        adding.typed = typed
+        if event is None:
+            adding.slot.problem = (
+                "Not added. Check the title, day and times: the meeting must be still to come, and end"
+                " after it starts."
+            )
+            return
+
+        async def add_event(event_id: str) -> Added:
+            return Added(new=await asyncio.to_thread(self._sources.calendar.add, event))
+
+        def read_again() -> None:  # here, so that the page shows it as it is in the calendar
+            if self._claim_slot(self.agenda):
+                self._fill(self.agenda, self._read_calendar)
+
+        def add() -> bool:
+            self._ask_calendar(add_event, {"event_id": key})
+            return True
+
+        self._start(adding.slot, add, then=read_again)
 
     def _sum_up(self, headline: Headline) -> NewsSummary:
         article = self._news_room.read_article(headline.id)

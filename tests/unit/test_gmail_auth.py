@@ -132,6 +132,14 @@ def test_cancelling_in_the_browser_is_explained(folder: Path) -> None:
         log_in(folder, MemoryStore(), Browser(error="access_denied"), FakeGoogle())
 
 
+def test_the_user_can_stop_the_waiting(folder: Path) -> None:
+    cancelled = threading.Event()
+    with pytest.raises(SignInError, match="cancelled"):
+        log_in(
+            folder, MemoryStore(), lambda url: cancelled.set(), FakeGoogle(), cancelled=cancelled
+        )
+
+
 def test_waiting_for_the_browser_ends(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auth_module, "_WAIT_FOR_USER_S", 0)
     with pytest.raises(SignInError, match="Nobody signed in"):

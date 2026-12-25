@@ -9,6 +9,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Google Calendar on the home page: the next 30 days, and meetings that people suggest in a mail. One click adds such a meeting to the calendar, with a
+  reminder 10 minutes before. `harness --login calendar`, or Profile on the page. Setup: docs/calendar-setup.md (task 023).
+- The home page updates itself every hour, each tab has its own refresh button, and a Profile page has settings and connects Gmail, Slack
+  and GitHub without the terminal (task 020).
 - `harness --home`: one page in the browser with cards for mail, AI news, GitHub and Slack. Important mail is marked, a mail opens with
   a summary, and a reply can be drafted, changed and copied there (task 019).
 - `harness --reply`, and `/reply` in the chat: drafts an answer to an email from a rough idea, to copy into Gmail. Nothing is sent

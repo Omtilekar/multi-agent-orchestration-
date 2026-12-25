@@ -49,6 +49,8 @@ class _GoogleModel(BaseModel):
 
 
 class DesktopClient(_GoogleModel):
+    """The user's own access at Google. `SignIn` keeps the same two for later."""
+
     client_id: str = Field(min_length=1)
     client_secret: str = Field(min_length=1, repr=False)
 
@@ -84,6 +86,11 @@ class AccessToken:
                 self._renew()
             return self._token
 
+    def forget(self) -> None:
+        """Start with the saved sign-in again, because it has changed."""
+        with self._lock:
+            self._token, self._good_until = "", 0.0
+
     def _renew(self) -> None:
         sign_in = self._store.load()
         if sign_in is None:
@@ -108,11 +115,18 @@ def secrets_dir(env: Mapping[str, str] | None = None) -> Path:
 
 
 def log_in(
-    folder: Path, store: SignInStore, open_browser: Callable[[str], object], send: Send = send
+    folder: Path,
+    store: SignInStore,
+    open_browser: Callable[[str], object],
+    send: Send = send,
+    *,
+    client: DesktopClient | SignIn | None = None,
+    cancelled: threading.Event | None = None,
 ) -> str:
-    """Let the user sign in, store the result and return the address of the account."""
-    client = read_client(folder)
-    tokens = ask_user(client, SCOPE, open_browser, send)
+    """Let the user sign in, store the result and return the address of the account. Without a `client`, the
+    file in `folder` is used."""
+    client = client or read_client_file(folder)
+    tokens = ask_user(client, SCOPE, open_browser, send, cancelled)
     if tokens.scope.split() != [SCOPE]:
         revoke(send, tokens.access_token)
         raise SignInError(
@@ -136,14 +150,18 @@ def log_in(
 
 
 def ask_user(
-    client: DesktopClient, scope: str, open_browser: Callable[[str], object], send: Send
+    client: DesktopClient | SignIn,
+    scope: str,
+    open_browser: Callable[[str], object],
+    send: Send,
+    cancelled: threading.Event | None = None,
 ) -> Tokens:
     """Google's page for one permission. The caller must check which one was granted."""
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(32)
     with Loopback(state) as loopback:
         open_browser(_consent_url(client, scope, loopback.url, verifier, state))
-        code = loopback.wait()
+        code = loopback.wait(cancelled)
     return _request_tokens(
         send,
         {
@@ -177,7 +195,11 @@ def revoke(send: Send, token: str) -> bool:
     return True
 
 
-def read_client(folder: Path) -> DesktopClient:
+def has_client_file(folder: Path) -> bool:
+    return len(list(folder.glob("client_secret*.json"))) == 1
+
+
+def read_client_file(folder: Path) -> DesktopClient:
     files = list(folder.glob("client_secret*.json"))
     if len(files) != 1:
         raise SignInError(
@@ -185,15 +207,23 @@ def read_client(folder: Path) -> DesktopClient:
             " See docs/gmail-setup.md"
         )
     try:
-        return _ClientFile.model_validate_json(files[0].read_bytes()).installed
-    except (OSError, ValidationError):
+        return read_client(files[0].read_bytes())
+    except OSError:
+        raise SignInError("The client_secret file cannot be read") from None
+
+
+def read_client(content: str | bytes) -> DesktopClient:
+    """From the text of the file that Google offers for download."""
+    try:
+        return _ClientFile.model_validate_json(content).installed
+    except ValidationError:
         raise SignInError(
             "The client_secret file is not the one of a 'Desktop app' client. See docs/gmail-setup.md"
         ) from None
 
 
 def _consent_url(
-    client: DesktopClient, scope: str, redirect: str, verifier: str, state: str
+    client: DesktopClient | SignIn, scope: str, redirect: str, verifier: str, state: str
 ) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     query = {
@@ -235,9 +265,11 @@ class Loopback:
         self._server.shutdown()
         self._server.server_close()
 
-    def wait(self) -> str:
+    def wait(self, cancelled: threading.Event | None = None) -> str:
         deadline = time.monotonic() + _WAIT_FOR_USER_S
         while time.monotonic() < deadline:
+            if cancelled and cancelled.is_set():
+                raise SignInError("The sign-in was cancelled")
             try:
                 code = self._answers.get(timeout=0.5)  # short, else Windows ignores Ctrl+C
             except Empty:
@@ -264,7 +296,7 @@ def _handler(state: str, answers: Queue[str | None]) -> type[BaseHTTPRequestHand
                 self.send_error(404)  # a favicon, or another program that guesses
                 return
             code = query.get("code", [None])[0]
-            page = b"Signed in. You can close this tab and go back to the terminal."
+            page = b"Signed in. You can close this tab."
             if code is None:
                 page = b"The sign-in was cancelled. You can close this tab."
             self.send_response(200)

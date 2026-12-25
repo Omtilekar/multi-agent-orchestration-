@@ -7,6 +7,7 @@ from harness.storage.briefings import BriefingRepository
 from harness.storage.chats import ChatRepository
 from harness.storage.database import DEMO_FILE, Database, database_path
 from harness.storage.history import HistoryRepository, Search
+from harness.storage.settings import SettingsRepository
 from harness.storage.tasks import TaskRepository
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "Database",
     "HistoryRepository",
     "Search",
+    "SettingsRepository",
     "TaskRepository",
     "database_path",
 ]

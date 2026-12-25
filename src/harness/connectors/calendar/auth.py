@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 
 from harness.connectors.calendar.google import calendar_errors, send
 from harness.connectors.gmail.auth import (
     DesktopClient,
     SignInError,
     ask_user,
-    read_client,
+    read_client_file,
     revoke,
 )
 from harness.connectors.gmail.credentials import SignIn, SignInStore, WindowsSignInStore
@@ -33,19 +34,18 @@ def log_in(
     gmail: SignInStore,
     open_browser: Callable[[str], object],
     send: Send = send,
+    *,
+    client: DesktopClient | None = None,
+    cancelled: Event | None = None,
 ) -> None:
-    """Let the user sign in, and store the result. Uses the Google client of Gmail if there is one, as its
-    file may be deleted by now."""
+    """Let the user sign in, and store the result. Without a `client`, that of the last sign-in or of Gmail is used,
+    as its file may be deleted by now, or else the file in `folder`."""
     with calendar_errors():
-        known = gmail.load()
-        client = (
-            DesktopClient(client_id=known.client_id, client_secret=known.client_secret)
-            if known
-            else read_client(folder)
-        )
-        tokens = ask_user(client, SCOPE, open_browser, send)
+        in_gmail = gmail.load()
+        access = client or store.load() or in_gmail or read_client_file(folder)
+        tokens = ask_user(access, SCOPE, open_browser, send, cancelled)
         if tokens.scope.split() != [SCOPE]:
-            if known is None:  # see `log_out`
+            if in_gmail is None:  # see `log_out`
                 revoke(send, tokens.access_token)
             raise SignInError(
                 "Google did not grant exactly the permission for your events. Sign in again and allow that box"
@@ -54,8 +54,8 @@ def log_in(
             raise GmailAnswerUnreadableError
         store.save(
             SignIn(
-                client_id=client.client_id,
-                client_secret=client.client_secret,
+                client_id=access.client_id,
+                client_secret=access.client_secret,
                 refresh_token=tokens.refresh_token,
             )
         )

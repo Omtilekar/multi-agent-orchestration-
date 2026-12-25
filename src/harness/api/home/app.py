@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import pages
+from harness.api.home import pages, profile
+from harness.api.home.accounts import Account
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
-from harness.schemas import MAX_GOAL_CHARS, Email
+from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +49,13 @@ class Home:
 
     def takes(self, target: str) -> bool:
         match urlsplit(target).path.split("/")[1:]:
-            case ["refresh"] | ["news", _, "again"] | ["mail", _, "again" | "reply" | "copy"]:
+            case (
+                ["refresh"]
+                | ["profile"]
+                | ["profile", _, "connect" | "cancel" | "disconnect"]
+                | ["news", _, "again"]
+                | ["mail", _, "again" | "reply" | "copy" | "meeting"]
+            ):
                 return True
         return False
 
@@ -78,9 +86,17 @@ class Home:
             return Response(200, content, content_type)
         desk = self._desk
         match path:
-            case [("" | "mails" | "news" | "github" | "slack") as name]:
-                desk.refresh(only_if_old=True)
+            case [name] if name == "" or name in desk.settings.cards:
+                desk.update_if_due()  # right away after the PC was asleep
                 return Response(200, pages.LISTS[name](self._frame(f"/{name}")))
+            case [name] if name in pages.LISTS:
+                text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
+                return Response(200, self.message("Switched off", text))
+            case ["profile"]:
+                saved = parts.query == "saved"
+                return Response(200, profile.profile_page(self._frame("/profile"), saved=saved))
+            case ["profile", address] if account := self._account(address):
+                return Response(200, profile.account_page(self._frame("/profile"), account))
             case ["mail", key] if email := desk.find_mail(key):
                 behind = _behind(parts.query)
                 first = not desk.was_opened(email)
@@ -88,6 +104,7 @@ class Home:
                     email,
                     None if is_withheld(email) else desk.summary(email),
                     desk.reply(email),
+                    None if is_withheld(email) else desk.meetings(email),
                     can_copy=self._copy is not None,
                     slide_in=first,
                 )
@@ -103,8 +120,25 @@ class Home:
         desk = self._desk
         match parts.path.split("/")[1:]:
             case ["refresh"]:
-                desk.refresh()
-                return Response(303, location="/")
+                card = form.get("card", "")
+                desk.refresh(Card(card) if card in desk.settings.cards else None)
+                back = form.get("back", "").removeprefix("/")
+                return Response(303, location=f"/{back}" if back in desk.settings.cards else "/")
+            case ["profile"]:
+                settings = profile.read_settings(form)
+                if settings is None:
+                    text = "These settings do not fit, so nothing was saved. Go back and try again."
+                    return Response(400, self.message("Not saved", text))
+                desk.change_settings(settings)
+                return Response(303, location="/profile?saved")
+            case ["profile", address, action] if account := self._account(address):
+                if action == "connect":
+                    desk.connect(account.card, form)
+                elif action == "cancel":
+                    desk.cancel_connect(account.card)
+                else:
+                    desk.disconnect(account.card)
+                return Response(303, location=f"/profile/{address}")
             case ["news", key, "again"] if headline := desk.find_headline(key):
                 desk.article(headline, again=True)
                 return Response(303, location=f"/news/{key}")
@@ -115,11 +149,18 @@ class Home:
         text = "This is no longer here. Go back to the start."
         return Response(404, self.message("Not found", text))
 
+    def _account(self, address: str) -> Account | None:
+        accounts = self._desk.accounts.values()
+        return next((account for account in accounts if account.address == address), None)
+
     def _mail_action(self, email: Email, action: str, form: Mapping[str, str]) -> None:
         if is_withheld(email):  # no model may read it, and the page offers nothing for it
             return
         if action == "again":
             self._desk.summary(email, again=True)
+            return
+        if action == "meeting":
+            self._add_meeting(email, form)
             return
         wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
         # Browsers send line breaks as CR LF.
@@ -136,6 +177,27 @@ class Home:
             reply.note = "Copied. Paste it into your reply in Gmail with Ctrl+V."
         except ClipboardError as error:
             reply.note = f"Not copied: {error}. Select the text and press Ctrl+C instead."
+
+    def _add_meeting(self, email: Email, form: Mapping[str, str]) -> None:
+        """Only a time that the page has offered for this email."""
+        slot, key = self._desk.meetings(email), form.get("key", "")
+        if slot and slot.value and key in {meeting_key(email, t) for t in slot.value.times}:
+            self._desk.add_meeting(key, read_event(key, form), form)
+
+
+def read_event(key: str, form: Mapping[str, str]) -> NewEvent | None:
+    """What the user has checked, in the time of this PC. None if it is no meeting to come."""
+    title = " ".join("".join(c if c.isprintable() else " " for c in form.get("title", "")).split())
+    try:
+        day = date.fromisoformat(form.get("day", ""))
+        starts, ends = (
+            datetime.combine(day, time.fromisoformat(form.get(name, ""))).astimezone()
+            for name in ("starts", "ends")
+        )
+        event = NewEvent(key=key, title=title, starts_at=starts, ends_at=ends)
+    except (ValueError, OverflowError, OSError):  # pydantic's error is a ValueError too
+        return None
+    return event if event.starts_at > datetime.now().astimezone() else None
 
 
 def _behind(query: str) -> str:

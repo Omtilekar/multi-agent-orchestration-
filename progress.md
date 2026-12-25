@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 023 Google Calendar
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -31,6 +31,10 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   ADR 0013, `docs/github-setup.md`). Not yet tried with Om's own token.
 - `uv run harness --home` shows mail, AI news, GitHub and Slack as cards in the browser (task 019, `harness.api.home`, ADR 0015), with
   summaries and reply drafts to copy. Tried with made-up data and a stub model on Linux: not yet with Bonsai or on Om's PC.
+- The home page updates itself every hour, and its Profile page has settings and connects Gmail, Slack and GitHub (task 020, ADR 0016). Tried with
+  made-up accounts only: no real sign-in through the page yet.
+- The home page shows Google Calendar, and offers to add meetings found in mail with a reminder 10 minutes before (task 023, ADR 0019, `docs/calendar-setup.md`).
+  `tests/integration/test_meetings_ollama.py` with Bonsai: 16 of 16 made-up mails right. Not yet tried with a real calendar.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
@@ -44,7 +48,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
 - A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.
-- The fifth card of the home page is empty: Om has not decided what it shows.
+- Meetings are found only if a mail names the day and the time in English or as a date. "Next week, afternoon" is not. A mail without a time zone counts as local time.
+- Only the main Google calendar is read, not others such as a school or family calendar. The planner and the chat cannot answer questions about it yet.
 - The home page shows Slack and GitHub without summaries.
 - The planner and the chat cannot answer questions about GitHub yet.
 - In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.

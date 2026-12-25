@@ -28,8 +28,8 @@ flowchart LR
     SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only four kinds of calls leave the machine (`harness --home` makes all four at its start, and again when a page is loaded after 30 minutes): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
-the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
+Only five kinds of calls leave the machine (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, the Google Calendar API calls (what the user adds goes there: title, day and times), and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it.
 
 ## Modules
@@ -193,11 +193,17 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 `harness --home` serves `harness.api.home` to the browser on this PC until Ctrl+C (ADR 0015), with the server of the dashboard.
 
 - **`desk.py`** gets mail, news, GitHub and Slack in threads, each in a `Slot` of its own, so one that fails does not hide the others. A page that
-  still waits for something reloads every 2 seconds, others every 5 minutes. What is older than 30 minutes is fetched again when a page loads.
-- **Mail:** the last three days. The email agent and the critic sort it as for a briefing (`flow.sort_mail`), and `urgent` and `reply` count as
+  still waits for something reloads every 2 seconds, others every 5 minutes. `keep_updated` fetches everything again as often
+  as the user chose, every hour at first, also while no page is open. A part that failed is tried again after 5 minutes, three times at most.
+- **Mail:** the last three days, or what the user chose. The email agent and the critic sort it as for a briefing (`flow.sort_mail`), and `urgent` and `reply` count as
   important. The same emails are sorted once a day. `harness.agents.summary` sums up an email when it is opened, and `ReplyWriter` drafts the reply.
 - **News:** headlines first. An article is summed up when its headline is opened.
+- **Calendar** (`calendar_page.py`, ADR 0019): the next 30 days. `harness.core.times` finds the days and times in each mail from a person or a program and works
+  out when they are. `harness.agents.meetings` asks the model only which of them are meetings, by number. The page offers those as a form, and only
+  a click on Add sends one to the calendar, with a reminder 10 minutes before. If no calendar is connected, no model looks for meetings.
 - **GitHub and Slack:** no model takes part. The page does not count as the daily GitHub update.
+- **Profile** (`profile.py`, ADR 0016) changes `HomeSettings`, saved in the table `settings`, and connects accounts through `accounts.py`, which calls the
+  sign-ins of the connectors. A new card needs a value in `Card`, a slot in `desk.py`, and a card and a page in `pages.py`.
 - **Copy** puts the draft on the clipboard through `harness.clipboard`, because the page has no scripts.
 
 ## Dashboard
@@ -235,7 +241,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
   run. It deletes model calls, tool calls, critic flags, tasks, briefings and chats older than `HARNESS_RETENTION_DAYS` (default 30, at
   least 1), including tasks a crash left `running`. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
-  A new table that holds personal data must be added there.
+  A new table that holds personal data must be added there. The table `settings` is kept until the user changes it.
 
 ## Decisions
 - [0001 Use Google ADK, pinned](decisions/0001-use-google-adk.md)
@@ -252,3 +258,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0013 The GitHub update is made by code](decisions/0013-github-update-by-code.md)
 - [0014 Slack through the user's own app](decisions/0014-slack-with-the-users-own-app.md)
 - [0015 The home page keeps everything in memory](decisions/0015-home-page-in-memory.md)
+- [0016 Settings and sign-ins on the home page](decisions/0016-settings-and-sign-in-on-the-page.md)
+- [0019 The user can add a meeting to their calendar](decisions/0019-user-adds-meetings-to-the-calendar.md)

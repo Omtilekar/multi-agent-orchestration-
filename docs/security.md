@@ -4,17 +4,18 @@
 
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
-model. Gmail itself receives the search words of each search. Slack receives none, only which channels are read. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
+model. Gmail itself receives the search words of each search. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
 feeds and for the articles the user opens, or that fit the user's question, and nothing else. A cloud model may only ever receive public inputs (news, weather), behind an explicit setting.
 
 ## Permissions (V1)
 | Connector | Scope | Tier | Approval |
 | --- | --- | --- | --- |
 | Gmail | `gmail.readonly` | read | none needed (read-only) |
+| Google Calendar | `calendar.events.owned`, with a sign-in of its own | read, and add one event | a click of the user on Add for each event |
 | Slack | `:read` and `:history` of channels, private channels, direct and group messages; `users:read` | read | none needed (read-only) |
 | GitHub | fine-grained token: actions, issues, pull requests (read) | read | none needed (read-only) |
 | AI news | public websites | read | none needed (read-only) |
-| Any write action | n/a | write | not available in V1 |
+| Any other write action | n/a | write | not available in V1 |
 
 ## Threats and defences
 | Threat | Defence |
@@ -41,6 +42,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | A title on GitHub that gives orders or poses as part of the update | No model reads it. In the terminal it stays on one line; on the page it is escaped, there are no scripts, and links lead only to github.com |
 | The daily start | A task in the Windows Task Scheduler, with the rights of the user. It runs one fixed command, and exists only after `--github-daily` |
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
+| A write to Google Calendar | Google has no permission that only adds events to the main calendar, so the token could also change and delete them. The code allows three requests: list events, look at one, add one. No agent has a tool for the calendar, and an event is added only by a form that the user sends. No guests are added or told |
+| An email that wants a wrong meeting in the calendar | The model only picks numbers from times that code found. The form shows the words of the email, the day and the time, and the user can change all of it. Title and times are all that is sent. An email with a known order to an AI gets no offer. A sender can still suggest a false meeting, as with any invitation |
+| Text of an event acting on the page | Titles and places can come from strangers. They are escaped, no model reads them, and they are not stored |
 | Text hidden in an HTML email | Parts hidden with common inline styles are left out. Other tricks still reach the model, such as white text, or a plain-text version that says something else than the HTML the user sees |
 | Another device, user or website opening the dashboard | It listens on a random `127.x.x.x` address, which only this PC can reach, asks for a key that is new at every start, and refuses other host names. The address is random because browsers send cookies to every port of an address, so another local program could get the key on `127.0.0.1`. Programs that run as the same Windows user can still find the key |
 | Email text acting in the dashboard | All text is escaped, there are no scripts, and the content security policy blocks scripts, pictures and other sites. The connection to the database refuses writes. The overview shows no stored text at all |
@@ -48,7 +52,10 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. The link to GitHub does not tell that site where the visitor came from. A browser extension can still read the pages |
 | The home page shows mail and messages | It uses the server of the dashboard: only this PC, a new key at every start, no scripts, all text escaped. Addresses hold only a code that is new at every start, so the browser history holds no subjects. Links to articles and GitHub open without telling the site where the visitor came from |
 | An email that steers its own summary | The summary agent has no tools and sees only that email. One with a known order to an AI is not summed up, and the critic agent looks for others and adds a note |
-| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change anything outside this PC |
+| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change mail, messages or repositories: the ones on the Profile page only start a sign-in or end one, and one in an open mail adds one of the times that were found in that mail to the calendar |
+| A secret typed or uploaded on the Profile page | It goes only to the harness on the same PC, from there to Windows Credential Manager, and to the service that it belongs to. It is never shown again, logged, or written to the database. The fields are no password fields, because browsers offer to copy those to a cloud account. Google's downloaded file stays where the browser saved it: the user can delete it |
+| Another website starting a sign-in or disconnecting an account | The same rule as for all forms of the home page. A sign-in still needs the user at Google or Slack, and its answer needs a random state |
+| Content of an account after it is disconnected | It is taken off the page, with summaries and drafts. Briefings, chats and records in the database stay until they are too old, and so does a `client_secret` file in `secrets/`. What is still being fetched ends in a place that no page shows |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -56,11 +63,13 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
-Reply drafts and the ideas for them are never stored. The home page keeps emails, messages, summaries and drafts in memory until it is closed,
-and forgets an email older than three days at the next refresh, unless you drafted a reply to it.
+Reply drafts and the ideas for them are never stored. The home page keeps emails, messages, calendar events, summaries and drafts in memory until it is closed,
+and forgets an email older than the chosen number of days at the next refresh, unless you drafted a reply to it.
 
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
 `--fake` delete its old rows, and `harness --dashboard --fake` empties it.
+
+The settings of the home page are kept until they are changed: a name for the greeting, how often to update, how many days to show, the cards, and the Client ID of the Slack app, which is not a secret.
 
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not
@@ -68,7 +77,7 @@ the text of an email. So are chats: your questions, the answers with senders, su
 `HARNESS_RETENTION_DAYS` (default 30) and rebuilds the file, so their text is gone from it. If the harness is not started,
 nothing is deleted. Backups and the drive itself can still hold older copies.
 `github-update.html` in the same folder is the last GitHub page, with titles from private repositories. The next one replaces it,
-`--github-logout` deletes it, and so does a start of the harness once it is older than `HARNESS_RETENTION_DAYS`. The database holds no titles from GitHub.
+`--github-logout` and disconnecting GitHub on the Profile page delete it, and so does a start of the harness once it is older than `HARNESS_RETENTION_DAYS`. The database holds no titles from GitHub.
 
 A result hash is not anonymous: a short result can be guessed from it.
 

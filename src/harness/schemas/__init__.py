@@ -75,6 +75,7 @@ from harness.schemas.reply import (
     ReplyReport,
     ReplySentence,
 )
+from harness.schemas.settings import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings
 from harness.schemas.slack import (
     ConversationKind,
     ConversationView,
@@ -93,8 +94,10 @@ from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
 __all__ = [
+    "DAY_CHOICES",
     "MAX_GOAL_CHARS",
     "MAX_TITLE_CHARS",
+    "UPDATE_CHOICES",
     "Agenda",
     "Article",
     "Briefing",
@@ -102,6 +105,7 @@ __all__ = [
     "CalendarEvent",
     "CallEntry",
     "CallKind",
+    "Card",
     "ChangeReport",
     "ChatAnswer",
     "ChatContext",
@@ -134,6 +138,7 @@ __all__ = [
     "HeadlineList",
     "HistoryPage",
     "HistoryTotals",
+    "HomeSettings",
     "MeetingReport",
     "ModelCallRecord",
     "ModelCallStatus",

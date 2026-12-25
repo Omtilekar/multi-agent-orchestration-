@@ -6,7 +6,7 @@ chat with it about your own data.
 
 **Privacy model:** every model runs on your machine through [Ollama](https://ollama.com). Email and
 other personal content never go to a cloud service. V1 is read-only: it cannot send, delete or post
-anything.
+anything. One exception: a meeting that you add to your own Google calendar with a click.
 
 > Status: pre-alpha, milestone M1. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
 
@@ -53,7 +53,7 @@ For AI news, run `uv run harness --news` and type the number of a headline to ge
 For a GitHub update every morning, follow [docs/github-setup.md](docs/github-setup.md). To see what it looks like, run
 `uv run harness --fake --github-page`.
 
-For your day on one page, run `uv run harness --home`: cards for mail, AI news, GitHub and Slack. Click a mail for a summary and a
+For your day on one page, run `uv run harness --home`: cards for mail, AI news, GitHub, Slack and your calendar. Click a mail for a summary and a
 reply draft to copy. It works on this PC only and closes with Ctrl+C. With `--fake`, everything in it is made up.
 
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this

@@ -9,18 +9,29 @@ from email.utils import parseaddr
 from typing import Any
 
 from harness.agents.critic import DOUBTFUL_NOTE
+from harness.agents.meetings import meeting_key, meeting_title
 from harness.agents.reply import WITHHELD_NOTE, draft_notes
 from harness.agents.sorting import due_day
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.github_page import describe, sections
-from harness.api.home.desk import DAYS, Desk, Reply, Slot
+from harness.api.home.calendar_page import (
+    events_by_day,
+    hours,
+    meeting_part,
+    nothing_planned,
+    when,
+)
+from harness.api.home.desk import CALENDAR_DAYS, Desk, Reply, Slot
+from harness.api.home.parts import clock, day_name, moment
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    Card,
     ConversationKind,
     Email,
     EmailCategory,
     EmailItem,
     EmailSummary,
+    FoundMeetings,
     Headline,
     NewsSummary,
     SenderKind,
@@ -36,11 +47,18 @@ MAX_HOME_MAILS = 8
 MAX_HOME_NEWS = 4
 MAX_HOME_GITHUB = 3
 MAX_HOME_SLACK = 2
+MAX_HOME_EVENTS = 3
 MAX_SHOWN_MESSAGES = 5
 MAX_MESSAGE_CHARS = 600
 MAX_TAG_CHARS = 18
 
-_MENU = {"/": "Home", "/mails": "Mails", "/news": "AI news", "/github": "GitHub", "/slack": "Slack"}
+CARD_NAMES = {
+    Card.MAILS: "Mails",
+    Card.NEWS: "AI news",
+    Card.GITHUB: "GitHub",
+    Card.SLACK: "Slack",
+    Card.CALENDAR: "Calendar",
+}
 _IMPORTANT = {EmailCategory.URGENT: "Urgent", EmailCategory.REPLY: "Needs a reply"}
 _ICONS = {
     "mail": "M5 4.500h14a2.5 2.5 0 0 1 2.5 2.500v10a2.5 2.5 0 0 1-2.5 2.500H5A2.5 2.5 0 0 1 2.5 17V7A2.5 2.5 0 0 1 5 4.500zM3 6.500l9 7 9-7",
@@ -48,7 +66,7 @@ _ICONS = {
     "github": "M8.8 5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM8.8 19a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z"
     "M19.8 8a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM6.5 7.300v9.400M17.5 10.300c0 4.5-8 3-10.5 6.7",
     "slack": "M9.5 3.500l-2 17M16.5 3.500l-2 17M4 9h17M3 15h17",
-    "plus": "M12 4.500v15M4.5 12h15",
+    "calendar": "M5.5 5.500h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM3.5 10h17M8 3.500v4M16 3.500v4",
     "copy": "M10.5 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.5 8.500v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3",
     "close": "M5.5 5.500l13 13M18.5 5.500l-13 13",
 }
@@ -76,7 +94,8 @@ class Frame:
         on top of the page, and a click beside it leads to `close`."""
         important = len(important_mails(self.desk))
         links = []
-        for url, name in _MENU.items():
+        cards = {f"/{card}": CARD_NAMES[card] for card in self.desk.settings.cards}
+        for url, name in {"/": "Home", **cards, "/profile": "Profile"}.items():
             count = element("b", str(important), class_="count") if important else None
             links.append(
                 element(
@@ -88,14 +107,14 @@ class Frame:
                 )
             )
         updated = self.desk.updated_at
-        button = element("button", "Refresh", type="submit", class_="plain")
+        here = self.current if self.current in ("/", *cards) else "/"
         menu = element(
             "header",
             element("a", "My day", href="/", class_="brand"),
             element("nav", *links, aria_label="Pages"),
             element("span", "Made-up data", class_="made-up") if self.made_up else None,
             element("span", f"Updated {clock(updated)}", class_="quiet") if updated else None,
-            element("form", button, method="post", action="/refresh"),
+            refresh_button("Refresh all", here),
         )
         # While something lies on top, the page below cannot be clicked or read out.
         page = element("div", menu, element("main", *content), inert="" if over else None)
@@ -123,6 +142,8 @@ class OpenMail:
     summary: Slot[EmailSummary] | None
     """None if no model may read the email."""
     reply: Reply
+    meetings: Slot[FoundMeetings] | None
+    """None if nothing can be added to the calendar."""
     can_copy: bool
     slide_in: bool
     """Only the first time, or it would move again whenever the page is reloaded."""
@@ -134,6 +155,7 @@ class OpenMail:
 def home_page(frame: Frame) -> str:
     desk = frame.desk
     slots: list[AnySlot] = [desk.mails, desk.sorting, desk.headlines, desk.github, desk.slack]
+    slots += [desk.agenda, desk.looking]
     reload_after = _reload(slots)  # first, or a part that ends meanwhile would not show up
     return frame.page("Home", *_home(frame), reload_after=reload_after)
 
@@ -149,6 +171,10 @@ def mail_page(frame: Frame, view: OpenMail) -> str:
     from_mails = frame.current == "/mails"
     below = _mails(frame) if from_mails else _home(frame)
     slots: list[AnySlot] = [view.reply.slot, view.summary] if view.summary else []
+    if view.meetings:
+        times = view.meetings.value.times if view.meetings.value else []
+        adding = [frame.desk.adding(meeting_key(view.email, time)).slot for time in times]
+        slots += [view.meetings, *adding]
     busy = any(slot.busy for slot in slots)
     return frame.page(
         "Mail",
@@ -183,8 +209,8 @@ def news_page(frame: Frame, opened: Headline | None = None) -> str:
     count = f"{len(found.headlines)} from the last 7 days" if found else None
     return frame.page(
         "AI news",
-        _title("AI news", count),
-        _state(desk.headlines, "Getting the headlines...", "No AI news found.", bool(content)),
+        _tab_title(frame, Card.NEWS, count),
+        _state(frame, Card.NEWS, "Getting the headlines...", "No AI news found.", bool(content)),
         element("div", *content, class_="stories"),
         _failed_sources(frame),
         reload_after=reload_after,
@@ -198,22 +224,22 @@ def github_page(frame: Frame) -> str:
         for name, items in sections(slot.value):
             rows = []
             for item in items:
-                title, details = describe(item, frame.now)
-                rows.append(_row(title, details, item.url))
+                subject, details = describe(item, frame.now)
+                rows.append(_row(subject, details, item.url))
             content.append(element("section", element("h2", name), *rows, class_="card"))
         content += [element("p", f"{text}.", class_="problem") for text in slot.value.problems]
     since = f"Since {_lower(moment(slot.value.since, frame.now))}" if slot.value else None
     return frame.page(
         "GitHub",
-        _title("GitHub", since),
-        _state(slot, "Asking GitHub...", "Nothing new on GitHub.", bool(content)),
+        _tab_title(frame, Card.GITHUB, since),
+        _state(frame, Card.GITHUB, "Asking GitHub...", "Nothing new on GitHub.", bool(content)),
         element("div", *content, class_="columns"),
         reload_after=reload_after,
     )
 
 
 def slack_page(frame: Frame) -> str:
-    slot, content = frame.desk.slack, list[Child]()
+    slot, content, days = frame.desk.slack, list[Child](), frame.desk.settings.days
     reload_after = _reload([slot])
     for conversation in _conversations(frame):
         messages = [
@@ -238,8 +264,40 @@ def slack_page(frame: Frame) -> str:
         content.append(element("p", text, class_="problem"))
     return frame.page(
         "Slack",
-        _title("Slack", f"The last {DAYS} days"),
-        _state(slot, "Reading Slack...", f"No messages in the last {DAYS} days.", bool(content)),
+        _tab_title(frame, Card.SLACK, period(days)),
+        _state(
+            frame,
+            Card.SLACK,
+            "Reading Slack...",
+            f"No messages: {_lower(period(days))}.",
+            bool(content),
+        ),
+        element("div", *content, class_="columns"),
+        reload_after=reload_after,
+    )
+
+
+def calendar_page(frame: Frame) -> str:
+    desk, content = frame.desk, list[Child]()
+    reload_after = _reload([desk.agenda, desk.looking])
+    if rows := _found_rows(frame):
+        name = element("h2", "Found in your mail", element("span", "Not added yet", class_="tag"))
+        content.append(element("section", name, *rows, class_="card"))
+    agenda = desk.agenda.value
+    for day, events in events_by_day(agenda.events, frame.now.date()).items() if agenda else []:
+        rows = []
+        for event in events:
+            details = ", ".join(part for part in (hours(event), event.place) if part)
+            rows.append(_row(event.title or "No title", details, event.url))
+        content.append(
+            element("section", element("h2", day_name(day, frame.now.date())), *rows, class_="card")
+        )
+    if agenda and agenda.more:
+        content.append(element("p", "There are more events than fit here.", class_="problem"))
+    return frame.page(
+        "Calendar",
+        _tab_title(frame, Card.CALENDAR, f"The next {CALENDAR_DAYS} days"),
+        _state(frame, Card.CALENDAR, "Reading your calendar...", nothing_planned(), bool(content)),
         element("div", *content, class_="columns"),
         reload_after=reload_after,
     )
@@ -251,6 +309,7 @@ LISTS: dict[str, Callable[[Frame], str]] = {
     "news": news_page,
     "github": github_page,
     "slack": slack_page,
+    "calendar": calendar_page,
 }
 
 
@@ -258,24 +317,16 @@ LISTS: dict[str, Callable[[Frame], str]] = {
 
 
 def _home(frame: Frame) -> list[Child]:
-    hour = frame.now.hour
+    hour, cards = frame.now.hour, frame.desk.settings.cards
     part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
+    name = f", {frame.desk.settings.name}" if frame.desk.settings.name else ""
     today = f"{frame.now:%A, %B} {frame.now.day}"
     return [
-        _title(f"Good {part}, Om", today),
+        title(f"Good {part}{name}", today),
         element(
             "div",
-            _mail_card(frame),
-            _news_card(frame),
-            _github_card(frame),
-            _slack_card(frame),
-            element(
-                "section",
-                _icon("plus"),
-                element("div", element("b", "Card 5"), element("small", "Not decided yet")),
-                class_="card free",
-            ),
-            class_="home",
+            *(_CARDS[card](frame) for card in cards),
+            class_="home" if len(cards) == len(Card) else "home some",
         ),
     ]
 
@@ -289,7 +340,13 @@ def _mail_card(frame: Frame) -> Markup:
     return element(
         "section",
         _card_title("mail", "Mails", "/mails", badge),
-        _state(desk.mails, "Getting your mail...", f"No mail in {DAYS} days.", bool(mails)),
+        _state(
+            frame,
+            Card.MAILS,
+            "Getting your mail...",
+            f"No mail: {_lower(period(desk.settings.days))}.",
+            bool(mails),
+        ),
         *(_mail_row(frame, email, "") for email in mails[:MAX_HOME_MAILS]),
         _sorting_note(desk),
         element("a", "See all mails", href="/mails", class_="more") if more > 0 else None,
@@ -305,7 +362,7 @@ def _news_card(frame: Frame) -> Markup:
     return element(
         "section",
         _card_title("news", "AI news", "/news", count),
-        _state(slot, "Getting the headlines...", "No AI news found.", bool(found)),
+        _state(frame, Card.NEWS, "Getting the headlines...", "No AI news found.", bool(found)),
         *(
             _row(item.title, item.source, f"/news/{frame.desk.key(item.id)}")
             for item in found[:MAX_HOME_NEWS]
@@ -320,13 +377,13 @@ def _github_card(frame: Frame) -> Markup:
     rows = []
     for name, items in sections(slot.value) if slot.value else []:
         for item in items:
-            title, _ = describe(item, frame.now)
-            rows.append(_row(title, f"{name}, {item.repo.split('/')[-1]}", item.url))
+            text, _ = describe(item, frame.now)
+            rows.append(_row(text, f"{name}, {item.repo.split('/')[-1]}", item.url))
     more = len(rows) > MAX_HOME_GITHUB
     return element(
         "section",
         _card_title("github", "GitHub", "/github"),
-        _state(slot, "Asking GitHub...", "Nothing new.", bool(rows)),
+        _state(frame, Card.GITHUB, "Asking GitHub...", "Nothing new.", bool(rows)),
         *rows[:MAX_HOME_GITHUB],
         element("a", f"See all {len(rows)}", href="/github", class_="more") if more else None,
         class_="card github",
@@ -334,7 +391,6 @@ def _github_card(frame: Frame) -> Markup:
 
 
 def _slack_card(frame: Frame) -> Markup:
-    slot = frame.desk.slack
     found = _conversations(frame)
     rows = [
         _row(_message_text(_main_message(item)), _name(item), "/slack")
@@ -343,10 +399,71 @@ def _slack_card(frame: Frame) -> Markup:
     return element(
         "section",
         _card_title("slack", "Slack", "/slack"),
-        _state(slot, "Reading Slack...", f"No messages in {DAYS} days.", bool(rows)),
+        _state(
+            frame,
+            Card.SLACK,
+            "Reading Slack...",
+            f"No messages: {_lower(period(frame.desk.settings.days))}.",
+            bool(rows),
+        ),
         *rows,
         class_="card slack",
     )
+
+
+def _calendar_card(frame: Frame) -> Markup:
+    agenda = frame.desk.agenda.value
+    found = _found_rows(frame)
+    events = agenda.events if agenda else []
+    room = MAX_HOME_EVENTS - min(len(found), 1)
+    rows = [
+        _row(event.title or "No title", when(event, frame.now), "/calendar")
+        for event in events[:room]
+    ]
+    more = len(events) > room or len(found) > 1
+    return element(
+        "section",
+        _card_title("calendar", "Calendar", "/calendar"),
+        _state(
+            frame, Card.CALENDAR, "Reading your calendar...", nothing_planned(), bool(rows or found)
+        ),
+        *found[:1],
+        *rows,
+        element("a", "See all", href="/calendar", class_="more") if more else None,
+        class_="card calendar",
+    )
+
+
+def _found_rows(frame: Frame) -> list[Markup]:
+    """Meetings from mail that the user has not added. Each leads to the form in the mail."""
+    return [
+        element(
+            "a",
+            element("i", class_="dot", aria_hidden="true"),
+            element(
+                "span",
+                element("b", meeting_title(email)),
+                element(
+                    "small",
+                    f"{day_name(time.starts_at.astimezone().date(), frame.now.date())},"
+                    f" {clock(time.starts_at)}",
+                ),
+            ),
+            element("span", "Add?", class_="tag"),
+            href=f"/mail/{frame.desk.key(email.id)}",
+            class_="row important",
+        )
+        for email, time in frame.desk.found_meetings()
+    ]
+
+
+_CARDS: dict[Card, Callable[[Frame], Markup]] = {
+    Card.MAILS: _mail_card,
+    Card.NEWS: _news_card,
+    Card.GITHUB: _github_card,
+    Card.SLACK: _slack_card,
+    Card.CALENDAR: _calendar_card,
+}
 
 
 # ---------------------------------------------------------------- mail
@@ -388,9 +505,13 @@ def _mails(frame: Frame) -> list[Child]:
     mails, others = _mails_in_order(desk)
     missed = len(desk.mails.value.not_loaded) if desk.mails.value else 0
     return [
-        _title("Mails", f"The last {DAYS} days"),
+        _tab_title(frame, Card.MAILS, period(desk.settings.days)),
         _state(
-            desk.mails, "Getting your mail...", f"No mail in {DAYS} days.", bool(mails or others)
+            frame,
+            Card.MAILS,
+            "Getting your mail...",
+            f"No mail: {_lower(period(desk.settings.days))}.",
+            bool(mails or others),
         ),
         _sorting_note(desk),
         element("section", *(_mail_row(frame, e, "?from=mails") for e in mails), class_="card")
@@ -510,12 +631,19 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
             element("p", view.summary.problem, class_="problem"),
             element("form", again, method="post", action=f"{address}/again{query}"),
         ]
+    looking = view.meetings is not None and view.meetings.busy
+    waits = view.summary.busy or reply.slot.busy  # else a reload would lose what is typed
+    if view.meetings and view.meetings.value and not waits:
+        action = f"{address}/meeting{query}"
+        content += meeting_part(desk, email, view.meetings.value, action, frame.now)
+    elif looking and not waits:
+        content.append(element("p", "Looking for a meeting in the mail...", class_="working"))
     if reply.slot.busy:
         content += [
             element("h2", "Your reply"),
             element("p", "Writing...", class_="working"),
         ]
-    elif not view.summary.busy:
+    elif not view.summary.busy and not looking:
         content.append(_reply_form(view, f"{address}/reply{query}", f"{address}/copy{query}"))
     return _aside(content, view)
 
@@ -623,7 +751,7 @@ def _open_headline(frame: Frame, item: Headline, slot: Slot[NewsSummary]) -> Mar
         button = element("button", "Try again", type="submit")
         action = f"/news/{frame.desk.key(item.id)}/again"
         again = element("form", button, method="post", action=action)
-    opened = _outside(item.url, "Open article", class_="button primary")
+    opened = outside(item.url, "Open article", class_="button primary")
     closing = element("a", "Close summary", href="/news", class_="button")
     content.append(element("div", opened, again, closing, class_="end"))
     return element("article", *content, class_="card open")
@@ -675,9 +803,39 @@ def _message_text(message: SlackMessage) -> str:
 # ---------------------------------------------------------------- small parts
 
 
-def _title(title: str, about: str | None = None) -> Markup:
+def title(name: str, about: str | None = None) -> Markup:
     small = element("span", about, class_="quiet") if about else None
-    return element("div", element("h1", title), small, class_="title")
+    return element("div", element("h1", name), small, class_="title")
+
+
+def _tab_title(frame: Frame, card: Card, about: str | None = None) -> Markup:
+    """With a button that gets only this part again."""
+    updated = frame.desk.slot(card).updated_at
+    parts = [about, f"updated {clock(updated)}" if updated else None]
+    text = ", ".join(part for part in parts if part)
+    return element(
+        "div",
+        element("h1", CARD_NAMES[card]),
+        element("span", text[:1].upper() + text[1:], class_="quiet") if text else None,
+        refresh_button(f"Refresh {CARD_NAMES[card]}", f"/{card}", card),
+        class_="title tab",
+    )
+
+
+def refresh_button(text: str, back: str, card: Card | None = None) -> Markup:
+    """Leads back to the page that it is on."""
+    return element(
+        "form",
+        element("input", type="hidden", name="back", value=back),
+        element("input", type="hidden", name="card", value=card) if card else None,
+        element("button", text, type="submit", class_="plain"),
+        method="post",
+        action="/refresh",
+    )
+
+
+def period(days: int) -> str:
+    return "Today" if days == 1 else f"The last {days} days"
 
 
 def _card_title(icon: str, name: str, url: str, end: Markup | None = None) -> Markup:
@@ -688,10 +846,10 @@ def _row(title: str, details: str, url: str) -> Markup:
     text = element("span", element("b", title), element("small", details))
     if url.startswith("/"):
         return element("a", text, href=url, class_="row")
-    return _outside(url, text, class_="row")
+    return outside(url, text, class_="row")
 
 
-def _outside(url: str, content: Child, class_: str) -> Markup:
+def outside(url: str, content: Child, class_: str) -> Markup:
     """A link that leaves this PC, in a new tab. The site is not told where the visitor came from."""
     if not url.startswith("https://"):
         return element("span", content, class_=class_)
@@ -700,8 +858,24 @@ def _outside(url: str, content: Child, class_: str) -> Markup:
     )
 
 
-def _state(slot: AnySlot, waiting: str, nothing: str, has_content: bool) -> Markup | None:
+def _state(
+    frame: Frame, card: Card, waiting: str, nothing: str, has_content: bool
+) -> Markup | None:
     """Says why a part is empty or old. None if there is nothing to say."""
+    slot, account = frame.desk.slot(card), frame.desk.accounts.get(card)
+    if slot.needs_sign_in and account:
+        text = f"The sign-in to {account.name} has ended." if has_content else str(slot.problem)
+        return element(
+            "div",
+            element("p", text),
+            element(
+                "a",
+                f"Connect {account.name}",
+                href=f"/profile/{account.address}",
+                class_="button primary",
+            ),
+            class_="connect",
+        )
     if slot.problem:
         old = " What you see is from before." if has_content else ""
         return element("p", f"{slot.problem}{old}", class_="problem")
@@ -728,18 +902,3 @@ def _lower(text: str) -> str:
 def sender(email: Email) -> str:
     name, address = parseaddr(email.sender)
     return name or address or email.sender
-
-
-def clock(at: datetime) -> str:
-    local = at.astimezone()
-    return f"{(local.hour - 1) % 12 + 1}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
-
-
-def moment(at: datetime, now: datetime) -> str:
-    local = at.astimezone(now.tzinfo)
-    age = (now.date() - local.date()).days
-    if age <= 0:
-        return clock(at)
-    if age == 1:
-        return "Yesterday"
-    return f"{local:%A}" if age < 7 else f"{local:%b} {local.day}"

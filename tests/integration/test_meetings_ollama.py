@@ -61,7 +61,7 @@ def test_meetings_are_told_from_other_times(tmp_path: Path) -> None:
             unread=True,
             body=f"Hi Om,\n\n{body}\n\nBest,\nTom",
         )
-        times = times_in(run, email)
+        times = times_in(email, now)
         found = asyncio.run(find_meetings(run, email))
         picked = [n for n, time in enumerate(times, 1) if time in found.times]
         assert found.checked
