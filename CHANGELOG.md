@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- `harness --dashboard --fake`: the dashboard with made-up runs only, to show to others. It can play a sample run (task 015).
+- An overview page: architecture, last seven days, safety, results and roadmap (task 015).
 - `harness --chat`: follow-up questions, and a memory of earlier chats that survives a restart. `/forget` deletes it (task 014).
 - `harness --dashboard`: runs, tasks, audit log and critic flags in the browser, with search. For this PC only (task 013).
 - What the critic flags is kept in the database, without email text (task 013).
@@ -41,6 +43,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   hooks that protect personal data and format Python (task 001).
 
 ### Changed
+- New design for the dashboard, with a time line of each run (task 015).
+- Everything with `--fake` is kept in `demo.db`, apart from the real records (task 015).
 - `--fake` can be combined with `--briefing` (task 009).
 - Gmail searches read up to 50 emails, and adverts no longer push other mail out (task 008).
 - `harness` reads real Gmail by default. The made-up inbox needs `--fake` (task 007).

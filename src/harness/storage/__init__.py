@@ -5,11 +5,12 @@ from __future__ import annotations
 from harness.storage.audit import AuditRepository
 from harness.storage.briefings import BriefingRepository
 from harness.storage.chats import ChatRepository
-from harness.storage.database import Database, database_path
+from harness.storage.database import DEMO_FILE, Database, database_path
 from harness.storage.history import HistoryRepository, Search
 from harness.storage.tasks import TaskRepository
 
 __all__ = [
+    "DEMO_FILE",
     "AuditRepository",
     "BriefingRepository",
     "ChatRepository",

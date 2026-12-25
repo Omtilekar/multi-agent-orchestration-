@@ -1,16 +1,28 @@
-"""The pages of the dashboard, from the records they show."""
+"""The lists, and the page of one run, from the records they show."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from enum import StrEnum
+from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
 from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel
 
+from harness.api.dashboard import pictures
 from harness.api.dashboard.html import Child, Markup, element, join
+from harness.api.dashboard.layout import (
+    TITLES,
+    Shell,
+    View,
+    agent_name,
+    badge,
+    count,
+    moment,
+    status_with_error,
+    took,
+)
 from harness.schemas import (
     CallEntry,
     CallKind,
@@ -29,23 +41,6 @@ MAX_LISTED_GOAL = 200
 NO_GOAL = "No task, only calls"
 PERIODS = {"1": "Last 24 hours", "7": "Last 7 days", "30": "Last 30 days", "all": "All"}
 DEFAULT_PERIOD = "7"
-
-
-class View(StrEnum):
-    """The lists. The value is also the address."""
-
-    RUNS = "runs"
-    TASKS = "tasks"
-    CALLS = "calls"
-    FLAGS = "flags"
-
-
-TITLES = {
-    View.RUNS: "Runs",
-    View.TASKS: "Tasks",
-    View.CALLS: "Audit log",
-    View.FLAGS: "Critic flags",
-}
 CALL_STATUSES = ("ok", "error", "cancelled", "abandoned")
 STATUSES: dict[View, tuple[str, ...]] = {
     View.RUNS: tuple(RunStatus),
@@ -53,30 +48,18 @@ STATUSES: dict[View, tuple[str, ...]] = {
     View.CALLS: CALL_STATUSES,
     View.FLAGS: tuple(CriticFlagKind),
 }
+_ABOUT = {
+    View.RUNS: "One run is one question or one briefing. Open it to see who did what.",
+    View.TASKS: "The task board: each agent's share of a run.",
+    View.CALLS: "Every time an agent used a tool or the model.",
+    View.FLAGS: "What the critic found: mistakes in drafts, and emails that try to give orders to an AI.",
+}
 _HINTS = {
     View.RUNS: "Question, agent, tool, error or run ID",
     View.TASKS: "Goal, agent, error or run ID",
     View.CALLS: "Tool, model, agent, arguments or run ID",
     View.FLAGS: "Sender, subject or finding",
 }
-# The mark is there for people who do not see the colors apart.
-_LOOKS = {
-    "ok": ("good", "✓"),
-    "done": ("good", "✓"),
-    "running": ("busy", "▶"),
-    "queued": ("quiet", "○"),
-    "partial": ("warning", "~"),
-    "unfinished": ("warning", "?"),
-    "failed": ("critical", "✕"),
-    "error": ("critical", "✕"),
-    "cancelled": ("quiet", "-"),
-    "abandoned": ("quiet", "-"),
-    "withheld": ("critical", "!"),
-    "doubtful": ("warning", "!"),
-    "mistake": ("quiet", "↺"),
-    "warning": ("warning", "!"),
-}
-
 type Row = tuple[Child, ...]
 
 
@@ -90,72 +73,116 @@ class Filters:
     status: str | None = None
 
 
-def runs_page(filters: Filters, page: HistoryPage[RunSummary]) -> str:
-    rows: list[Row] = [
-        (
-            _time(run.started_at),
-            element("a", _short(run.goal) if run.goal else NO_GOAL, href=_run_url(run.run_id)),
-            ", ".join(run.agents) or "-",
-            _badge(run.status),
-            _took((run.ended_at - run.started_at).total_seconds()),
-            str(run.tool_calls),
-            str(run.model_calls),
-            str(run.flags or "-"),
+def runs_page(shell: Shell, filters: Filters, page: HistoryPage[RunSummary]) -> str:
+    today = datetime.now().astimezone().date()
+    days = [
+        join(element("h2", _day(day, today)), element("ol", *map(_run_item, runs), class_="runs"))
+        for day, runs in groupby(page.entries, lambda run: run.started_at.astimezone().date())
+    ]
+    return _list_page(shell, filters, page, join(*days))
+
+
+def tasks_page(shell: Shell, filters: Filters, page: HistoryPage[Task]) -> str:
+    rows: list[Row] = []
+    for task in page.entries:
+        since = task.started_at or task.created_at
+        old = task.finished_at is None and datetime.now(UTC) - since > UNFINISHED_AFTER
+        rows.append(
+            (
+                moment(task.created_at),
+                element("a", _short(task.goal), href=_run_url(task.run_id)),
+                agent_name(task.agent),
+                status_with_error(RunStatus.UNFINISHED if old else task.status, task.error_type),
+                took((task.finished_at - since).total_seconds()) if task.finished_at else "-",
+            )
         )
-        for run in page.entries
-    ]
-    heads = [
-        "Started",
-        "Request",
-        "Agents",
-        "Status",
-        "#Took",
-        "#Tool calls",
-        "#Model calls",
-        "#Flags",
-    ]
-    return _list_page(filters, page, heads, rows)
+    table = _table(["Created", "Goal", "Agent", "Status", "#Took"], rows)
+    return _list_page(shell, filters, page, table)
 
 
-def tasks_page(filters: Filters, page: HistoryPage[Task]) -> str:
-    return _list_page(filters, page, *_task_table(page.entries, link=True))
+def calls_page(shell: Shell, filters: Filters, page: HistoryPage[CallEntry]) -> str:
+    return _list_page(shell, filters, page, _call_table(page.entries, link=True))
 
 
-def calls_page(filters: Filters, page: HistoryPage[CallEntry]) -> str:
-    return _list_page(filters, page, *_call_table(page.entries, link=True))
+def flags_page(shell: Shell, filters: Filters, page: HistoryPage[FlagEntry]) -> str:
+    return _list_page(shell, filters, page, _flag_table(page.entries, link=True))
 
 
-def flags_page(filters: Filters, page: HistoryPage[FlagEntry]) -> str:
-    return _list_page(filters, page, *_flag_table(page.entries, link=True))
+_SETTLED = timedelta(seconds=3)
 
 
 def run_page(
-    run: RunSummary, tasks: Sequence[Task], calls: Sequence[CallEntry], flags: Sequence[FlagEntry]
+    shell: Shell,
+    run: RunSummary,
+    tasks: Sequence[Task],
+    calls: Sequence[CallEntry],
+    flags: Sequence[FlagEntry],
 ) -> str:
-    took = _took((run.ended_at - run.started_at).total_seconds())
-    facts = [
-        ("Status", _badge(run.status)),
-        ("Started", _time(run.started_at)),
-        ("Took", took),
-        ("Run ID", element("code", run.run_id)),
+    """Reloads by itself while the run is going on."""
+    running = run.status is RunStatus.RUNNING
+    # Between two agents a run looks done for a moment, so go on a little longer.
+    reload = running or datetime.now(UTC) - run.ended_at < _SETTLED
+    tokens = sum((call.prompt_tokens or 0) + (call.output_tokens or 0) for call in calls)
+    numbers = [
+        ("Took", "still running" if running else took(_seconds(run))),
+        ("Tool calls", str(run.tool_calls)),
+        ("Model calls", str(run.model_calls)),
+        ("Tokens", f"{tokens:,}"),
+        ("Critic flags", str(run.flags)),
     ]
-    content = [
+    content: list[Child] = [
+        element("a", "All runs", href="/runs", class_="back"),
         element("h1", run.goal or NO_GOAL),
-        element("dl", *(join(element("dt", name), element("dd", fact)) for name, fact in facts)),
+        element(
+            "p",
+            badge(run.status),
+            moment(run.started_at),
+            element("code", run.run_id),
+            class_="facts",
+        ),
+        element(
+            "dl",
+            *(element("div", element("dt", name), element("dd", text)) for name, text in numbers),
+            class_="figures small",
+        ),
+        element(
+            "div",
+            element("h2", "Who worked when"),
+            None if reload else element("a", "Replay", href=_run_url(run.run_id)),
+            shell.play_button(),
+            class_="title",
+        ),
+        element("div", pictures.timeline(run, tasks, calls), class_="scroll chart"),
+        element(
+            "p",
+            element("span", "Task", class_="key task"),
+            element("span", "Tool call", class_="key tool"),
+            element("span", "Model call", class_="key"),
+            element("span", "Failed call", class_="key failed"),
+            class_="legend",
+        ),
     ]
-    sections: list[tuple[str, tuple[list[str], list[Row]], str]] = [
-        ("Critic flags", _flag_table(flags, link=False), "The critic flagged nothing."),
-        ("Tasks", _task_table(tasks, link=False), "This run had no tasks."),
-        ("Tool and model calls", _call_table(calls, link=False), "No calls."),
-    ]
-    for title, (heads, rows), empty in sections:
-        content.append(element("h2", title))
-        content.append(_table(heads, rows) if rows else element("p", empty, class_="empty"))
-    return _document("Run", None, *content)
-
-
-def message_page(title: str, text: str) -> str:
-    return _document(title, None, element("h1", title), element("p", text))
+    if flags:
+        content += [element("h2", "What the critic flagged"), _flag_table(flags, link=False)]
+    if tasks:
+        content += [
+            element("h2", "Step by step"),
+            element("ol", *_steps(run, tasks), class_="steps"),
+        ]
+    if calls:
+        content.append(
+            element(
+                "details",
+                element("summary", f"All {count(len(calls), 'tool and model call')}"),
+                _call_table(calls, link=False),
+            )
+        )
+    return shell.page(
+        "Run",
+        "/runs",
+        element("section", *content, class_="band list"),
+        reload_after=1 if reload else None,
+    )
 
 
 def list_url(filters: Filters, page: int = 1) -> str:
@@ -173,44 +200,60 @@ def _run_url(run_id: str) -> str:
     return f"/runs/{quote(run_id, safe='')}"
 
 
-def _task_table(tasks: Iterable[Task], *, link: bool) -> tuple[list[str], list[Row]]:
-    rows: list[Row] = []
+def _run_item(run: RunSummary) -> Markup:
+    facts = [took(_seconds(run)), count(run.tool_calls + run.model_calls, "call")]
+    flags = element("span", count(run.flags, "flag"), class_="flags") if run.flags else None
+    return element(
+        "li",
+        element(
+            "a",
+            moment(run.started_at, only_time=True),
+            element("strong", _short(run.goal) if run.goal else NO_GOAL),
+            badge(run.status),
+            element(
+                "span", *(element("span", agent_name(name)) for name in run.agents), class_="path"
+            ),
+            element("span", flags, " · ".join(facts), class_="facts"),
+            href=_run_url(run.run_id),
+        ),
+    )
+
+
+def _steps(run: RunSummary, tasks: Sequence[Task]) -> Iterable[Markup]:
     for task in tasks:
-        since = task.started_at or task.created_at
-        old = task.finished_at is None and datetime.now(UTC) - since > UNFINISHED_AFTER
-        rows.append(
-            (
-                _time(task.created_at),
-                element("a", _short(task.goal), href=_run_url(task.run_id)) if link else task.goal,
-                task.agent,
-                _status(RunStatus.UNFINISHED if old else task.status, task.error_type),
-                _took((task.finished_at - since).total_seconds()) if task.finished_at else "-",
-            )
+        started = task.started_at or task.created_at
+        old = task.finished_at is None and run.status is RunStatus.UNFINISHED
+        seconds = took((task.finished_at - started).total_seconds()) if task.finished_at else None
+        yield element(
+            "li",
+            element("strong", agent_name(task.agent)),
+            element("span", task.goal if task.goal != run.goal else "Works on the request above"),
+            status_with_error(RunStatus.UNFINISHED if old else task.status, task.error_type),
+            element("span", seconds or "-", class_="number"),
         )
-    return ["Created", "Goal", "Agent", "Status", "#Took"], rows
 
 
-def _call_table(calls: Iterable[CallEntry], *, link: bool) -> tuple[list[str], list[Row]]:
+def _call_table(calls: Iterable[CallEntry], *, link: bool) -> Markup:
     rows: list[Row] = [
         (
-            _time(call.finished_at),
+            moment(call.finished_at),
             call.kind,
             _name(call, link=link),
-            call.agent or "-",
-            _status(call.status, call.error_type),
-            _took(call.duration_s),
+            agent_name(call.agent) if call.agent else "-",
+            status_with_error(call.status, call.error_type),
+            took(call.duration_s),
             element("code", call.args) if call.kind is CallKind.TOOL else _tokens(call),
         )
         for call in calls
     ]
-    return ["Finished", "Kind", "Name", "Agent", "Status", "#Took", "Details"], rows
+    return _table(["Finished", "Kind", "Name", "Agent", "Status", "#Took", "Details"], rows)
 
 
-def _flag_table(flags: Iterable[FlagEntry], *, link: bool) -> tuple[list[str], list[Row]]:
+def _flag_table(flags: Iterable[FlagEntry], *, link: bool) -> Markup:
     rows: list[Row] = [
         (
-            _time(entry.flag.created_at),
-            _badge(entry.flag.kind),
+            moment(entry.flag.created_at),
+            badge(entry.flag.kind),
             element("a", entry.flag.detail, href=_run_url(entry.flag.run_id))
             if link
             else entry.flag.detail,
@@ -218,7 +261,7 @@ def _flag_table(flags: Iterable[FlagEntry], *, link: bool) -> tuple[list[str], l
         )
         for entry in flags
     ]
-    return ["Time", "Kind", "Finding", "Email"], rows
+    return _table(["Time", "Kind", "Finding", "Email"], rows)
 
 
 def _email(entry: FlagEntry) -> Child:
@@ -242,59 +285,44 @@ def _tokens(call: CallEntry) -> str:
     if call.output_tokens is not None:
         parts.append(f"{call.output_tokens:,} out")
     if call.queue_wait_s is not None and call.queue_wait_s >= 0.1:
-        parts.append(f"waited {_took(call.queue_wait_s)} for the GPU")
+        parts.append(f"waited {took(call.queue_wait_s)} for the GPU")
     return ", ".join(parts) or "-"
+
+
+def _seconds(run: RunSummary) -> float:
+    return (run.ended_at - run.started_at).total_seconds()
 
 
 def _short(text: str) -> str:
     return text if len(text) <= MAX_LISTED_GOAL else f"{text[: MAX_LISTED_GOAL - 1]}…"
 
 
-def _status(status: str, error_type: str | None) -> Markup:
-    return join(_badge(status), element("small", error_type) if error_type else None)
-
-
-def _badge(status: str) -> Markup:
-    look, mark = _LOOKS.get(status, ("quiet", "?"))
-    return element(
-        "span", element("span", mark, aria_hidden="true"), status, class_=f"badge {look}"
-    )
-
-
-def _time(moment: datetime) -> Markup:
-    local = moment.astimezone()
-    return element("time", f"{local:%Y-%m-%d %H:%M:%S}", datetime=moment.isoformat())
-
-
-def _took(seconds: float) -> str:
-    if seconds < 1:
-        return f"{seconds * 1000:.0f} ms"
-    if seconds < 60:
-        return f"{seconds:.1f} s"
-    minutes, rest = divmod(round(seconds), 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours} h {minutes} min" if hours else f"{minutes} min {rest} s"
+def _day(day: date, today: date) -> str:
+    if today - day <= timedelta(days=1):
+        return "Today" if day == today else "Yesterday"
+    return f"{day:%A} {day.day} {day:%B}"  # %-d does not exist on Windows
 
 
 def _list_page[Entry: BaseModel](
-    filters: Filters,
-    page: HistoryPage[Entry],
-    heads: Sequence[str],
-    rows: Sequence[Row],
+    shell: Shell, filters: Filters, page: HistoryPage[Entry], shown: Markup
 ) -> str:
     title = TITLES[filters.view]
-    if rows:
-        found: Markup = join(_table(heads, rows), _pager(filters, page))
+    if page.entries:
+        found = join(shown, _pager(filters, page))
     else:
         found = element("p", "Nothing found for these filters.", class_="empty")
-    count = f"{page.total:,} found"
-    return _document(
+    return shell.page(
         title,
-        filters.view,
-        element("h1", title),
-        _filter_form(filters),
-        element("p", count, class_="count"),
-        found,
+        f"/{filters.view}",
+        element(
+            "section",
+            element("div", element("h1", title), shell.play_button(), class_="title"),
+            element("p", _ABOUT[filters.view], class_="lead"),
+            _filter_form(filters),
+            element("p", f"{page.total:,} found", class_="count"),
+            found,
+            class_="band list",
+        ),
     )
 
 
@@ -313,7 +341,7 @@ def _filter_form(filters: Filters) -> Markup:
                 name="words",
                 value=filters.words,
                 placeholder=_HINTS[filters.view],
-                maxlength=str(MAX_WORDS_CHARS),
+                maxlength=MAX_WORDS_CHARS,
                 # Else the browser saves the words, or sends them away to check the spelling.
                 autocomplete="off",
                 spellcheck="false",
@@ -326,6 +354,7 @@ def _filter_form(filters: Filters) -> Markup:
         method="post",
         action="/search",
         role="search",
+        class_="filters",
     )
 
 
@@ -375,26 +404,3 @@ def _table(heads: Sequence[str], rows: Iterable[Row]) -> Markup:
     ]
     table = element("table", element("thead", element("tr", *head_cells)), element("tbody", *body))
     return element("div", table, class_="scroll")
-
-
-def _document(title: str, current: View | None, *content: Child) -> str:
-    """`title` is saved in the browser history, so never put stored text in it."""
-    links = [
-        element("a", name, href=f"/{view}", aria_current="page" if view is current else None)
-        for view, name in TITLES.items()
-    ]
-    head = element(
-        "head",
-        element("meta", charset="utf-8"),
-        element("meta", name="viewport", content="width=device-width, initial-scale=1"),
-        # A browser that offers to translate a page sends its text to a cloud service.
-        element("meta", name="google", content="notranslate"),
-        element("title", f"{title} · local-harness"),
-        element("link", rel="stylesheet", href="/style.css"),
-    )
-    body = element(
-        "body",
-        element("header", element("strong", "local-harness"), element("nav", *links)),
-        element("main", *content),
-    )
-    return "<!doctype html>\n" + element("html", head, body, lang="en", translate="no")

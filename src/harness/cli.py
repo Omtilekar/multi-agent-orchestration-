@@ -105,7 +105,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Ask about your Gmail inbox and this week's AI news. The agents can only read.",
     )
     parser.add_argument("question", nargs="?", help=f"default: {DEFAULT_QUESTION}")
-    parser.add_argument("--fake", action="store_true", help="use the made-up inbox or news")
+    parser.add_argument("--fake", action="store_true", help="use made-up mail, news and runs")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--briefing",
@@ -125,12 +125,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--check", action="store_true", help="test the Gmail connection; shows no email text"
     )
     args = parser.parse_args(argv)
-    if args.fake and (args.login or args.logout or args.check or args.dashboard):
-        parser.error("--fake does not go with --login, --logout, --check or --dashboard")
+    if args.fake and (args.login or args.logout or args.check):
+        parser.error("--fake does not go with --login, --logout or --check")
     if args.dashboard:
         if args.question is not None:
             parser.error("--dashboard takes no question")
-        return _dashboard()
+        return _dashboard(fake=args.fake)
     if args.news:
         if args.question is not None:
             parser.error("--news takes no question")
@@ -229,7 +229,7 @@ def _check_gmail() -> int:
     return 0
 
 
-def _prepare() -> tuple[LlmSettings, Database] | None:
+def _prepare(*, fake: bool) -> tuple[LlmSettings, Database] | None:
     """Settings and database, with old records deleted. None if the user was told what is wrong."""
     try:
         load_env()
@@ -238,13 +238,19 @@ def _prepare() -> tuple[LlmSettings, Database] | None:
     except ValueError as error:  # these messages never quote a value
         _fail(f"Settings problem: {error}")
         return None
+    database = _open_database(keep_days, fake=fake)
+    return (settings, database) if database else None
+
+
+def _open_database(keep_days: int, *, fake: bool) -> Database | None:
+    path = database_path(made_up=fake)
     try:
-        database = Database(database_path())
+        database = Database(path)
         delete_old_records(database, keep_days)
     except (OSError, sqlite3.Error) as error:
-        _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
+        _fail(f"Cannot use the database {path}: {type(error).__name__}")
         return None
-    return settings, database
+    return database
 
 
 def _new_run(settings: LlmSettings, database: Database, token: AccessToken | None) -> Run:
@@ -262,7 +268,7 @@ def _new_run(settings: LlmSettings, database: Database, token: AccessToken | Non
 
 def _run(question: str | None, *, fake: bool) -> int:
     """Answer the question, or write the briefing if there is none."""
-    if (ready := _prepare()) is None:
+    if (ready := _prepare(fake=fake)) is None:
         return 1
     settings, database = ready
 
@@ -282,13 +288,13 @@ def _run(question: str | None, *, fake: bool) -> int:
     except Exception as error:
         return _fail(f"{_explain(error)} (run {run_id})")
     _print(text)
-    _print(f"\nRun {run_id}, saved in {database_path()}")
+    _print(f"\nRun {run_id}, saved in {database_path(made_up=fake)}")
     return 0
 
 
 def _chat(*, fake: bool) -> int:
     """Questions until the user stops. A failed one does not end the chat."""
-    if (ready := _prepare()) is None:
+    if (ready := _prepare(fake=fake)) is None:
         return 1
     settings, database = ready
     token = None if fake else AccessToken(WindowsSignInStore())
@@ -446,7 +452,7 @@ def briefing_days(today: date, last: date | None) -> int:
 
 def _news(fake_folder: Path | None) -> int:
     """Headlines first. A summary, and with it the model, only when the user picks one."""
-    if (ready := _prepare()) is None:
+    if (ready := _prepare(fake=fake_folder is not None)) is None:
         return 1
     settings, database = ready
 
@@ -496,30 +502,32 @@ def _news(fake_folder: Path | None) -> int:
         return _fail(f"The news server did not start: {type(error).__name__} (run {run_id})")
 
 
-def _dashboard() -> int:
+def _dashboard(*, fake: bool) -> int:
     try:
         load_env()
         keep_days = retention_days()
     except ValueError as error:  # these messages never quote a value
         return _fail(f"Settings problem: {error}")
+    if (database := _open_database(keep_days, fake=fake)) is None:
+        return 1
     try:
-        database = Database(database_path())
-        delete_old_records(database, keep_days)
-    except (OSError, sqlite3.Error) as error:
-        return _fail(f"Cannot use the database {database_path()}: {type(error).__name__}")
-    try:
-        serve(database, _open_dashboard)
+        serve(database, partial(_open_dashboard, fake=fake), demo=fake)
     except KeyboardInterrupt:
         print("Dashboard closed.")
-    except OSError as error:
+    except (OSError, sqlite3.Error) as error:
         return _fail(f"The dashboard could not start: {type(error).__name__}")
     return 0
 
 
-def _open_dashboard(url: str) -> None:
+def _open_dashboard(url: str, *, fake: bool) -> None:
+    about = (
+        "All runs in it are made up, so you can show it to others."
+        if fake
+        else "Keep this link to yourself: it shows your data. To show the dashboard to others, add --fake."
+    )
     print(
         "The dashboard opens in your browser. If it does not, go to:\n"
-        f"{url}\n\nKeep this link to yourself: it shows your data. Press Ctrl+C to close the dashboard.",
+        f"{url}\n\n{about} Press Ctrl+C to close the dashboard.",
         flush=True,
     )
     webbrowser.open(url)

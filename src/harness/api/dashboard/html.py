@@ -14,10 +14,11 @@ class Markup(str):
 type Child = Markup | str | None
 
 
-def element(name: str, /, *children: Child, **attributes: str | None) -> Markup:
-    """`class_="x"` becomes `class="x"` and `aria_label` becomes `aria-label`. None is left out."""
+def element(name: str, /, *children: Child, **attributes: str | float | None) -> Markup:
+    """`class_="x"` becomes `class="x"` and `aria_label` becomes `aria-label`. None is left out.
+    Also makes SVG."""
     shown = "".join(
-        f' {key.rstrip("_").replace("_", "-")}="{_escape(value)}"'
+        f' {key.rstrip("_").replace("_", "-")}="{_escape(str(value))}"'
         for key, value in attributes.items()
         if value is not None
     )

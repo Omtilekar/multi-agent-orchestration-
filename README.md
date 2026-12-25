@@ -10,6 +10,8 @@ anything.
 
 > Status: pre-alpha, milestone M1. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
 
+![The overview page of the dashboard, with the architecture](docs/images/dashboard.png)
+
 ## How it works
 
 A **planner** agent splits a request across read-only **specialist** agents, a **critic** checks
@@ -46,7 +48,8 @@ earlier chats for 30 days. For the memory, run `ollama pull nomic-embed-text` on
 For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
 
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this
-PC only, and closes with Ctrl+C.
+PC only, and closes with Ctrl+C. To show the project to others, use `uv run harness --dashboard --fake`: all runs in it are made up,
+and it needs no model.
 
 Developer guide: [docs/development.md](docs/development.md). Security model:
 [docs/security.md](docs/security.md).

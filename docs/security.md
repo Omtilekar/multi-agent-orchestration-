@@ -31,8 +31,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
 | Text hidden in an HTML email | Parts hidden with common inline styles are left out. Other tricks still reach the model, such as white text, or a plain-text version that says something else than the HTML the user sees |
 | Another device, user or website opening the dashboard | It listens on a random `127.x.x.x` address, which only this PC can reach, asks for a key that is new at every start, and refuses other host names. The address is random because browsers send cookies to every port of an address, so another local program could get the key on `127.0.0.1`. Programs that run as the same Windows user can still find the key |
-| Email text acting in the dashboard | All text is escaped, there are no scripts, and the content security policy blocks scripts, pictures and other sites. The connection to the database refuses writes |
-| The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. A browser extension can still read the pages |
+| Email text acting in the dashboard | All text is escaped, there are no scripts, and the content security policy blocks scripts, pictures and other sites. The connection to the database refuses writes. The overview shows no stored text at all |
+| Real data in a picture or recording of the dashboard | `harness --dashboard --fake` opens only `demo.db`, which it fills with made-up runs, and says "Made-up data" on every page. A question that you type into another `--fake` command while it is open shows up in it. Pictures of the plain `harness --dashboard` show real data |
+| The browser passing on what the dashboard shows | Pages are not cached, titles and addresses hold no stored text or search words, and spell check and translation are switched off. The link to GitHub does not tell that site where the visitor came from. A browser extension can still read the pages |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -40,6 +41,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | Claude Code reading data | Deny rules + PreToolUse hook on `secrets/`, `data/`, `logs/`, `.env` |
 
 ## What the database holds
+Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with
+`--fake` delete its old rows, and `harness --dashboard --fake` empties it.
+
 `harness.db` is personal data: tool arguments (such as a Gmail search) and task goals (which can quote a
 request, up to 1000 characters) are stored as text. So are briefings: summaries, senders, subjects and quoted deadlines, but not
 the text of an email. So are chats: your questions, the answers with senders, subjects and summaries, and a vector of each, from which parts of the text could be guessed. `/forget` in the chat deletes them, but not the questions in the list of tasks and the search words in the audit log. An open chat deletes old rows once a day. An answer that repeats an older one counts from its own day. Critic flags hold only email IDs and our own words. Summaries are cut to 300 characters and quoted deadlines to 100, so a short email can still be quoted. It is not encrypted. Each question to the harness first deletes rows older than

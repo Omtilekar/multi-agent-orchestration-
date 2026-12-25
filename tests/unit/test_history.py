@@ -209,3 +209,18 @@ def test_reading_works_while_another_process_writes(
         connection.execute("DELETE FROM tasks")
         assert history.tasks(Search()).total == 1
     assert history.tasks(Search()).total == 0
+
+
+def test_totals_count_each_run_and_email_once(
+    made_up: MadeUpHistory, history: HistoryRepository
+) -> None:
+    made_up.task("old", NOW - timedelta(days=9))
+    made_up.task("a", NOW)
+    made_up.task("a", NOW, status=TaskStatus.FAILED)
+    made_up.task("b", NOW)
+    made_up.tool("a", NOW)
+    made_up.flag("a", NOW)
+    made_up.flag("b", NOW)
+    totals = history.totals(NOW - timedelta(days=7))
+    assert (totals.runs, totals.tool_calls, totals.model_calls, totals.withheld) == (2, 1, 0, 1)
+    assert [(day.runs, day.failed) for day in totals.days] == [(2, 1)]

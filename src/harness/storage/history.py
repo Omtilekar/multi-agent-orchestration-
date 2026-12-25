@@ -17,9 +17,11 @@ from harness.schemas import (
     Briefing,
     CallEntry,
     CriticFlag,
+    DayCount,
     EmailSource,
     FlagEntry,
     HistoryPage,
+    HistoryTotals,
     RunSummary,
     Task,
 )
@@ -126,6 +128,31 @@ class HistoryRepository:
                 connection, _RUNS + where, "ORDER BY started_at DESC, run_id", _values(search), page
             )
         return _as_page([_to_run(row) for row in rows], total, number)
+
+    def totals(self, since: datetime) -> HistoryTotals:
+        """What happened since then. A run counts on the day it started, in the PC's time zone."""
+        by_day = f"""
+            SELECT date(started_at, 'localtime') AS day, count(*) AS runs,
+                sum(status IN ('failed', 'unfinished')) AS failed
+            FROM ({_RUNS}) WHERE julianday(started_at) >= julianday(:since)
+            GROUP BY day ORDER BY day
+        """  # noqa: S608  (our own text only)
+        counts = """
+            SELECT
+                (SELECT count(*) FROM tool_calls
+                    WHERE julianday(finished_at) >= julianday(:since)) AS tool_calls,
+                (SELECT count(*) FROM model_calls
+                    WHERE julianday(finished_at) >= julianday(:since)) AS model_calls,
+                (SELECT count(DISTINCT email_id) FROM critic_flags WHERE kind = 'withheld'
+                    AND julianday(created_at) >= julianday(:since)) AS withheld
+        """
+        values = _values(Search(since=since))
+        with self._read() as connection:
+            days = [
+                DayCount.model_validate(dict(row)) for row in connection.execute(by_day, values)
+            ]
+            row = connection.execute(counts, values).fetchone()
+        return HistoryTotals(runs=sum(day.runs for day in days), days=days, **dict(row))
 
     def run(self, run_id: str) -> RunSummary | None:
         with self._read() as connection:

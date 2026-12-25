@@ -8,31 +8,45 @@ import sqlite3
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from threading import Lock
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from harness.api.dashboard import pages
-from harness.api.dashboard.pages import Filters, View
+from harness.api.dashboard.demo import Demo
+from harness.api.dashboard.layout import Shell, View
+from harness.api.dashboard.overview import overview_page
+from harness.api.dashboard.pages import Filters
 from harness.storage import Database, HistoryRepository, Search
 
 logger = logging.getLogger(__name__)
 
 MAX_SEARCHES = 500
-_STYLE = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
+_STATIC = Path(__file__).with_name("static")
+_FILES = {
+    name: (content_type, (_STATIC / name).read_bytes())
+    for name, content_type in {
+        "style.css": "text/css; charset=utf-8",
+        "inter.woff2": "font/woff2",
+        "space-grotesk.woff2": "font/woff2",
+    }.items()
+}
+"""Read at the start, so that no address can name another file."""
 
 
 @dataclass(frozen=True)
 class Response:
     status: int
-    body: str = ""
+    body: str | bytes = ""
     content_type: str = "text/html; charset=utf-8"
     location: str | None = None
 
 
 class Dashboard:
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, demo: Demo | None = None) -> None:
+        self._demo = demo
+        self.shell = Shell(demo=demo is not None)
         self._history = HistoryRepository(database)
         self._searches = _Searches()
         # One page at a time: a running harness gives up on a write if reads keep it waiting.
@@ -46,41 +60,52 @@ class Dashboard:
         except sqlite3.OperationalError as error:
             logger.warning("dashboard could not read the database: %s", type(error).__name__)
             text = "The database is busy or cannot be read. Reload the page in a few seconds."
-            return Response(503, pages.message_page("Try again", text))
+            return Response(503, self.shell.message("Try again", text))
         except Exception as error:  # the message could quote an email
             logger.error("dashboard page failed: %s", type(error).__name__)
             text = f"This page could not be made: {type(error).__name__}."
-            return Response(500, pages.message_page("Something went wrong", text))
+            return Response(500, self.shell.message("Something went wrong", text))
 
     def search(self, form: Mapping[str, str]) -> Response:
         """Turns the search form into the address of the list, so that Back and Reload work."""
         if form.get("view") not in set(View):
-            return _not_found()
+            return self._not_found()
         words = form.get("words", "").strip()[: pages.MAX_WORDS_CHARS]
         search_id = self._searches.keep(words) if words else None
         filters = _filters(View(form["view"]), form, words, search_id)
         return Response(303, location=pages.list_url(filters))
+
+    def play(self) -> Response:
+        if self._demo is None:
+            return self._not_found()
+        return Response(303, location=f"/runs/{self._demo.play()}")
+
+    def _not_found(self) -> Response:
+        return Response(404, self.shell.message("Not found", "There is no such page."))
 
     def _get(self, target: str) -> Response:
         parts = urlsplit(target)
         query = dict(parse_qsl(parts.query))
         match parts.path.split("/")[1:]:
             case [""]:
-                return Response(303, location=f"/{View.RUNS}")
-            case ["style.css"]:
-                return Response(200, _STYLE, "text/css; charset=utf-8")
+                first = datetime.now().astimezone().date() - timedelta(days=6)  # the first column
+                since = datetime.combine(first, time()).astimezone()
+                return Response(200, overview_page(self.shell, self._history.totals(since)))
+            case [name] if name in _FILES:
+                content_type, content = _FILES[name]
+                return Response(200, content, content_type)
             case [View.RUNS, run_id] if run_id:
                 return self._run(unquote(run_id))
             case [name] if name in set(View):
                 return self._list(View(name), query)
-        return _not_found()
+        return self._not_found()
 
     def _list(self, view: View, query: Mapping[str, str]) -> Response:
         search_id = query.get("search")
         words = self._searches.find(search_id) if search_id else ""
         if words is None:  # showing everything instead would look like a result
             text = "This search is no longer kept. Please search again."
-            return Response(404, pages.message_page("Search again", text))
+            return Response(404, self.shell.message("Search again", text))
         filters = _filters(view, query, words, search_id)
         since = None
         if filters.period != "all":
@@ -89,23 +114,27 @@ class Dashboard:
         number = _page_number(query.get("page", ""))
         match view:
             case View.RUNS:
-                body = pages.runs_page(filters, self._history.runs(search, number))
+                body = pages.runs_page(self.shell, filters, self._history.runs(search, number))
             case View.TASKS:
-                body = pages.tasks_page(filters, self._history.tasks(search, number))
+                body = pages.tasks_page(self.shell, filters, self._history.tasks(search, number))
             case View.CALLS:
-                body = pages.calls_page(filters, self._history.calls(search, number))
+                body = pages.calls_page(self.shell, filters, self._history.calls(search, number))
             case View.FLAGS:
-                body = pages.flags_page(filters, self._history.flags(search, number))
+                body = pages.flags_page(self.shell, filters, self._history.flags(search, number))
         return Response(200, body)
 
     def _run(self, run_id: str) -> Response:
         run = self._history.run(run_id)
         if run is None:
             text = "This run does not exist, or it was deleted because it was too old."
-            return Response(404, pages.message_page("Run not found", text))
+            return Response(404, self.shell.message("Run not found", text))
         history = self._history
         body = pages.run_page(
-            run, history.run_tasks(run_id), history.run_calls(run_id), history.run_flags(run_id)
+            self.shell,
+            run,
+            history.run_tasks(run_id),
+            history.run_calls(run_id),
+            history.run_flags(run_id),
         )
         return Response(200, body)
 
@@ -144,7 +173,3 @@ def _filters(view: View, values: Mapping[str, str], words: str, search_id: str |
 
 def _page_number(text: str) -> int:
     return int(text) if text.isascii() and text.isdigit() and len(text) < 9 else 1
-
-
-def _not_found() -> Response:
-    return Response(404, pages.message_page("Not found", "There is no such page."))

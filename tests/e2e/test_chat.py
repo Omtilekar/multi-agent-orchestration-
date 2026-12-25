@@ -239,7 +239,7 @@ def test_forget(ollama: StubOllama, chat: Any, tmp_path: Path) -> None:
     assert "Nothing was deleted." in out
     assert "Deleted 1 saved answers." in out
     assert "/quit stops the chat" in out
-    assert b"Maya has a fever" not in (tmp_path / "harness.db").read_bytes()
+    assert b"Maya has a fever" not in (tmp_path / "demo.db").read_bytes()
     chat("What did I ask you yesterday?")
     assert "There are no earlier chats about this." in ollama.prompts["chat"][0]
 

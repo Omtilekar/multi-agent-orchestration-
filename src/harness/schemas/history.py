@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt
@@ -85,6 +85,24 @@ class CallEntry(_HistoryModel):
     result_sha256: str | None
     error_type: str | None
     finished_at: AwareDatetime
+
+
+class DayCount(_HistoryModel):
+    day: date
+    runs: NonNegativeInt
+    failed: NonNegativeInt
+    """Failed or unfinished."""
+
+
+class HistoryTotals(_HistoryModel):
+    """Counts only, so it holds nothing personal."""
+
+    runs: NonNegativeInt
+    tool_calls: NonNegativeInt
+    model_calls: NonNegativeInt
+    withheld: NonNegativeInt
+    """Emails that no model saw. One that is found in several runs counts once."""
+    days: list[DayCount]
 
 
 class HistoryPage[Entry: BaseModel](_HistoryModel):
