@@ -41,6 +41,7 @@ MAX_HOME_SLACK = 2
 MAX_SHOWN_MESSAGES = 5
 MAX_MESSAGE_CHARS = 600
 MAX_TAG_CHARS = 18
+AGENTS_PATH = "/agents"
 IMPORTANT_PERSON = "Important person"
 
 CARD_NAMES = {
@@ -79,13 +80,15 @@ class Frame:
         reload_after: int | None = None,
         over: Markup | None = None,
         close: str = "/",
+        style: str | None = None,
     ) -> str:
         """`title` is saved in the browser history, so never put anything of the user's in it. `over` lies
-        on top of the page, and a click beside it leads to `close`."""
+        on top of the page, and a click beside it leads to `close`. `style` is one more style sheet."""
         important = len(important_ids(self.desk))
         links = []
         cards = {f"/{card}": CARD_NAMES[card] for card in self.desk.settings.cards}
-        for url, name in {"/": "Home", **cards, "/profile": "Profile"}.items():
+        agents = {AGENTS_PATH: "Agents"} if self.desk.technical.on else {}
+        for url, name in {"/": "Home", **cards, **agents, "/profile": "Profile"}.items():
             count = element("b", str(important), class_="count") if important else None
             links.append(
                 element(
@@ -97,7 +100,7 @@ class Frame:
                 )
             )
         updated = self.desk.updated_at
-        here = self.current if self.current in ("/", *cards) else "/"
+        here = self.current if self.current in ("/", *cards, *agents) else "/"
         menu = element(
             "header",
             element("a", "My day", href="/", class_="brand"),
@@ -118,6 +121,7 @@ class Frame:
             element("meta", http_equiv="refresh", content=reload_after) if reload_after else None,
             element("title", f"{title} · My day"),
             element("link", rel="stylesheet", href="/home.css"),
+            element("link", rel="stylesheet", href=style) if style else None,
         )
         body = element("body", page, *([shade, over] if over else []))
         theme = self.desk.settings.theme
@@ -602,7 +606,7 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
         content += [element("p", view.summary.value.text), deadline]
         content += [element("p", text, class_="problem") for text in dict.fromkeys(warnings)]
     elif view.summary.busy:
-        first = " The model is still sorting your mail, so this waits." if desk.sorting.busy else ""
+        first = " The AI is still sorting your mail, so this waits." if desk.sorting.busy else ""
         content.append(element("p", f"Reading the mail...{first}", class_="working"))
     else:
         again = element("button", "Try again", type="submit")

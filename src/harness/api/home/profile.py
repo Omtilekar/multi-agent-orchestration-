@@ -15,6 +15,8 @@ from harness.api.home.pages import (
     outside,
     title,
 )
+from harness.api.home.technical import mode_card, options_card
+from harness.llm import LlmSettings
 from harness.schemas import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings, Theme, Tone
 
 _EVERY = {0: "Only when I press Refresh", 60: "Every hour"}
@@ -58,8 +60,14 @@ def ordered_cards(settings: HomeSettings) -> list[Card]:
 
 
 def profile_page(
-    frame: Frame, *, saved: bool = False, note: str = "", can_notify: bool = False
+    frame: Frame,
+    *,
+    saved: bool = False,
+    note: str = "",
+    can_notify: bool = False,
+    llm: LlmSettings | None = None,
 ) -> str:
+    technical = frame.desk.technical
     return frame.page(
         "Profile",
         title("Profile"),
@@ -81,6 +89,8 @@ def profile_page(
                 )
                 if frame.desk.accounts
                 else None,
+                mode_card(technical),
+                options_card(llm, technical) if llm and technical.on else None,
                 _notice_card() if can_notify else None,
                 _data_card(),
             ),
@@ -116,7 +126,7 @@ def _data_card() -> Markup:
         element(
             "p",
             "Mail, messages and drafts on these pages are forgotten when the app is closed. Past questions, briefings,"
-            " chats and records of what the agents did are saved on this PC for a while.",
+            " chats and records of what the app did are saved on this PC for a while.",
         ),
         element(
             "details",

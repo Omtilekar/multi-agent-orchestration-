@@ -197,3 +197,9 @@ textarea:hover { border-color: var(--edge); }
   .profile .row { flex-wrap: wrap; }
   .profile .row > span:first-child { flex-basis: 100%; }
 }
+
+/* technical options */
+.profile dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 18px; }
+.profile dt { color: var(--quiet); }
+.profile code { font: 14px/1.5 Consolas, "Cascadia Mono", monospace; }
+.profile dd { margin: 0; overflow-wrap: anywhere; }

@@ -6,7 +6,7 @@ import logging
 import secrets
 import sqlite3
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
@@ -46,9 +46,12 @@ class Response:
 class Dashboard:
     max_form_bytes = 4096
 
-    def __init__(self, database: Database, demo: Demo | None = None) -> None:
+    def __init__(
+        self, database: Database, demo: Demo | None = None, shell: Shell | None = None
+    ) -> None:
+        """`shell` is the frame of another app that these pages are a part of."""
         self._demo = demo
-        self.shell = Shell(demo=demo is not None)
+        self.shell = shell or Shell(demo=demo is not None)
         self._history = HistoryRepository(database)
         self._searches = _Searches()
         # One page at a time: a running harness gives up on a write if reads keep it waiting.
@@ -56,9 +59,13 @@ class Dashboard:
 
     def get(self, target: str) -> Response:
         """`target` is the path and query, as the browser sends them."""
+        return self.read(lambda: self._get(target))
+
+    def read(self, page: Callable[[], Response]) -> Response:
+        """Makes a page from the records, or one that says why that failed."""
         try:
             with self._reading:
-                return self._get(target)
+                return page()
         except sqlite3.OperationalError as error:
             logger.warning("dashboard could not read the database: %s", type(error).__name__)
             text = "The database is busy or cannot be read. Reload the page in a few seconds."
@@ -84,12 +91,12 @@ class Dashboard:
         words = form.get("words", "").strip()[: pages.MAX_WORDS_CHARS]
         search_id = self._searches.keep(words) if words else None
         filters = _filters(View(form["view"]), form, words, search_id)
-        return Response(303, location=pages.list_url(filters))
+        return Response(303, location=self.shell.url(pages.list_url(filters)))
 
     def play(self) -> Response:
         if self._demo is None:
             return self._not_found()
-        return Response(303, location=f"/runs/{self._demo.play()}")
+        return Response(303, location=self.shell.url(f"/runs/{self._demo.play()}"))
 
     def _not_found(self) -> Response:
         return Response(404, self.shell.message("Not found", "There is no such page."))

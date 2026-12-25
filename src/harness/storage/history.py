@@ -14,6 +14,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from harness.schemas import (
+    AgentActivity,
     Briefing,
     CallEntry,
     CriticFlag,
@@ -153,6 +154,37 @@ class HistoryRepository:
             ]
             row = connection.execute(counts, values).fetchone()
         return HistoryTotals(runs=sum(day.runs for day in days), days=days, **dict(row))
+
+    def agents(self, since: datetime) -> list[AgentActivity]:
+        """What each agent did since then. Those at work come first, then the one that worked last."""
+        query = """
+            WITH recent AS (
+                SELECT agent, run_id, goal, position,
+                    julianday(finished_at) - julianday(coalesce(started_at, created_at)) AS days,
+                    coalesce(finished_at, started_at, created_at) AS active_at,
+                    CASE WHEN status IN ('queued', 'running') AND
+                        julianday(coalesce(started_at, created_at)) < julianday(:unfinished_before)
+                        THEN 'unfinished' ELSE status END AS status
+                FROM tasks
+                WHERE julianday(coalesce(finished_at, started_at, created_at)) >= julianday(:since)
+            ),
+            ranked AS (
+                SELECT *, row_number() OVER (
+                    PARTITION BY agent ORDER BY status = 'running' DESC, position DESC) AS place
+                FROM recent
+            )
+            SELECT agent, last.status, last.run_id, last.goal, last.active_at,
+                count(*) AS tasks, sum(recent.status IN ('failed', 'unfinished')) AS failed,
+                max(0, avg(CASE WHEN recent.status IN ('done', 'partial') THEN days END) * 86400)
+                    AS average_s
+            FROM recent JOIN (SELECT agent, status, run_id, goal, active_at FROM ranked WHERE place = 1)
+                AS last USING (agent)
+            GROUP BY agent
+            ORDER BY last.status = 'running' DESC, julianday(last.active_at) DESC, agent
+        """
+        with self._read() as connection:
+            rows = connection.execute(query, _values(Search(since=since))).fetchall()
+        return [AgentActivity.model_validate(dict(row)) for row in rows]
 
     def run(self, run_id: str) -> RunSummary | None:
         with self._read() as connection:

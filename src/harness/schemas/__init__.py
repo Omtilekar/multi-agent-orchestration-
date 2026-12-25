@@ -28,6 +28,7 @@ from harness.schemas.github import (
     ThreadState,
 )
 from harness.schemas.history import (
+    AgentActivity,
     CallEntry,
     CallKind,
     CriticFlag,
@@ -82,12 +83,15 @@ from harness.schemas.slack import (
     SlackSource,
 )
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
+from harness.schemas.technical import CONTEXT_CHOICES, TechnicalSettings
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
 __all__ = [
+    "CONTEXT_CHOICES",
     "DAY_CHOICES",
     "MAX_GOAL_CHARS",
     "UPDATE_CHOICES",
+    "AgentActivity",
     "Article",
     "Briefing",
     "BriefingDraft",
@@ -158,6 +162,7 @@ __all__ = [
     "SummaryReport",
     "Task",
     "TaskStatus",
+    "TechnicalSettings",
     "Theme",
     "ThreadKind",
     "ThreadState",

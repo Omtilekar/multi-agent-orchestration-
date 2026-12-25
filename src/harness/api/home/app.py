@@ -11,16 +11,19 @@ from urllib.parse import parse_qsl, urlsplit
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import pages, profile
+from harness.api.home import pages, profile, technical
 from harness.api.home.accounts import Account
+from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
+from harness.llm import LlmSettings
 from harness.schemas import MAX_GOAL_CHARS, Card, Email
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
 logger = logging.getLogger(__name__)
 
 _CSS = Path(__file__).with_name("static") / "home.css"
+_AGENTS_CSS = _CSS.with_name("agents.css")
 MAX_REPLY_CHARS = 10_000
 
 
@@ -34,15 +37,19 @@ class Home:
         copy: Callable[[str], None] | None = None,
         made_up: bool = False,
         test_notice: Callable[[], str] | None = None,
+        llm: LlmSettings | None = None,
     ) -> None:
-        """`test_notice` shows a pop-up and returns what to say about it. None if that does not work here. `copy` puts text on the clipboard of this PC. None if that does not work here."""
+        """`llm` are the settings of the installation, for the technical options. `test_notice` shows a pop-up and returns what to say about it. None if that does not work here. `copy` puts text on the clipboard of this PC. None if that does not work here."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
         self._test_notice = test_notice
+        self._llm = llm
         self._note = ""
+        self._agents = AgentPages(desk.database, lambda: self._frame(pages.AGENTS_PATH))
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
         self._files = {"home.css": ("text/css; charset=utf-8", _CSS.read_bytes()), **fonts}
+        self._files["agents.css"] = ("text/css; charset=utf-8", _AGENTS_CSS.read_bytes())
 
     def get(self, target: str) -> Response:
         try:
@@ -55,12 +62,14 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", "try-notice" | "delete-records"]
+                | ["profile", "try-notice" | "delete-records" | "mode" | "options"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
                 | ["mail", _, "again" | "reply" | "copy" | "important"]
             ):
                 return True
+            case ["agents", *_]:
+                return self._desk.technical.on and self._agents.takes(_after_agents(target))
         return False
 
     def post(self, target: str, form: Mapping[str, str]) -> Response:
@@ -75,7 +84,9 @@ class Home:
 
     def _failed(self, error: Exception) -> Response:
         logger.error("home page failed: %s", type(error).__name__)
-        text = f"This page could not be made: {type(error).__name__}."
+        text = "This page could not be made. Go back and try again."
+        if self._desk.technical.on:
+            text = f"This page could not be made: {type(error).__name__}."
         return Response(500, self.message("Something went wrong", text))
 
     def _frame(self, current: str | None) -> pages.Frame:
@@ -96,6 +107,11 @@ class Home:
             case [name] if name in pages.LISTS:
                 text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
                 return Response(200, self.message("Switched off", text))
+            case ["agents", *_] if desk.technical.on:
+                return self._agents.get(_after_agents(target))
+            case ["agents", *_]:
+                text = "This page belongs to the technical mode. Switch that on in Profile."
+                return Response(200, self.message("Switched off", text))
             case ["profile"]:
                 note, self._note = self._note, ""
                 page = profile.profile_page(
@@ -103,6 +119,7 @@ class Home:
                     saved=parts.query == "saved",
                     note=note,
                     can_notify=self._test_notice is not None,
+                    llm=self._llm,
                 )
                 return Response(200, page)
             case ["profile", address] if account := self._account(address):
@@ -132,7 +149,8 @@ class Home:
                 card = form.get("card", "")
                 desk.refresh(Card(card) if card in desk.settings.cards else None)
                 back = form.get("back", "").removeprefix("/")
-                return Response(303, location=f"/{back}" if back in desk.settings.cards else "/")
+                known = back in desk.settings.cards or f"/{back}" == pages.AGENTS_PATH
+                return Response(303, location=f"/{back}" if known else "/")
             case ["profile"]:
                 settings = profile.read_settings(form, desk.settings)
                 if settings is None:
@@ -140,6 +158,21 @@ class Home:
                     return Response(400, self.message("Not saved", text))
                 desk.change_settings(settings)
                 return Response(303, location="/profile?saved#settings")
+            case ["agents", *_] if desk.technical.on:
+                return self._agents.post(_after_agents(target), form)
+            case ["profile", "mode"]:
+                on = "on" in form
+                desk.change_technical(desk.technical.model_copy(update={"on": on}))
+                self._note = f"You are now in the {'technical' if on else 'simple'} mode."
+                return Response(303, location="/profile")
+            case ["profile", "options"] if self._llm and desk.technical.on:
+                options = technical.read_options(form, self._llm)
+                if options is None:
+                    text = "These options do not fit, so nothing was saved. Go back and try again."
+                    return Response(400, self.message("Not saved", text))
+                desk.change_technical(options)
+                self._note = "The AI options are saved. They count for new work. An open reply draft keeps the old ones."
+                return Response(303, location="/profile")
             case ["profile", "try-notice"]:
                 self._note = self._test_notice() if self._test_notice else ""
                 return Response(303, location="/profile")
@@ -197,6 +230,10 @@ class Home:
             reply.note = "Copied. Paste it into your reply in Gmail with Ctrl+V."
         except ClipboardError as error:
             reply.note = f"Not copied: {error}. Select the text and press Ctrl+C instead."
+
+
+def _after_agents(target: str) -> str:
+    return target.removeprefix(pages.AGENTS_PATH)
 
 
 def _behind(query: str) -> str:

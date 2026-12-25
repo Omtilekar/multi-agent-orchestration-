@@ -204,6 +204,10 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
   adverts and nothing suspicious.
 - **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.
+- **Two modes** (ADR 0020): `Desk.technical` holds the switch of the Profile page and the options that only the technical mode has, saved as `technical`
+  in the table `settings`. `with_options` lays them over the settings of the installation for each run. `words.py` says what went wrong in the simple mode.
+- **Agents tab** (`agents.py`), only in the technical mode: `HistoryRepository.agents` tells what each agent does, and the pages of the dashboard are shown under
+  `/agents`, in the frame of the home page (`HomeShell`).
 - **Copy** puts the draft on the clipboard through `harness.clipboard`, because the page has no scripts.
 
 ## Dashboard
@@ -260,3 +264,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0015 The home page keeps everything in memory](decisions/0015-home-page-in-memory.md)
 - [0016 Settings and sign-ins on the home page](decisions/0016-settings-and-sign-in-on-the-page.md)
 - [0017 Pop-ups through Windows PowerShell](decisions/0017-pop-ups-through-windows-powershell.md)
+- [0020 Two modes in one app](decisions/0020-two-modes-in-one-app.md)

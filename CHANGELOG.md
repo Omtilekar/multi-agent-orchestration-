@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- The home page has a simple and a technical mode. The technical one adds an Agents tab (what each agent does, runs, tasks, audit log, critic flags) and
+  options for the AI. The simple one, which it starts in, explains problems without technical words (task 024).
 - Profile page: people who are always important, Windows pop-ups for important mail and Slack messages with quiet hours, dark colors, the
   tone of reply drafts, the order of the cards, and deleting what is saved (task 021).
 - The home page updates itself every hour, each tab has its own refresh button, and a Profile page has settings and connects Gmail, Slack

@@ -47,6 +47,7 @@ from harness.api.home import Desk, Home, serve_home
 from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
 from harness.api.home.notices import Notices
+from harness.api.home.technical import with_options
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.github import (
     NEW_TOKEN_URL,
@@ -1001,9 +1002,13 @@ def _home(*, fake: bool) -> int:
     )
     try:
         with start_blocking_portal() as portal:
+
+            def new_run() -> Run:
+                return _new_run(with_options(settings, desk.technical), database, token)
+
             desk = Desk(
                 Sources(
-                    new_run=partial(_new_run, settings, database, token),
+                    new_run=new_run,
                     github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
                     database=database,
                     portal=portal,
@@ -1031,6 +1036,7 @@ def _home(*, fake: bool) -> int:
                 copy=copy if can_copy() else None,
                 made_up=fake,
                 test_notice=partial(_try_notice, notices) if can_notify() else None,
+                llm=settings,
             )
             serve_home(home, opened)
     # Out here: an exception makes the portal stop the news server instead of waiting for it.
