@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 007 read-only Gmail (code done, first run on the real inbox open)
+**Last task:** 007 read-only Gmail (done)
 **Next task:** 008, synthesizer and briefing graph
 
 ## State
@@ -23,8 +23,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 
 ## Known gaps
 - A crash leaves its tasks `running` until they are old enough to be deleted.
-- On real Gmail the sign-in works, but no question has been answered yet. `harness --check` tests the connection
-  without showing mail.
+- On the real inbox, Bonsai marked marketing mail as `urgent` or `reply`, with high confidence.
+- The cause of the first failed Gmail question is not confirmed. If it returns, run `harness --check`: it tests the
+  connection without showing mail.
 - White or tiny text in an HTML email still reaches the model.
 - A question takes about 13 s, of which only about 3 s is the model. The rest is not profiled yet.
 - "What needs my attention?" also lists the newsletter, and the summary of a scam email can read like a to-do.

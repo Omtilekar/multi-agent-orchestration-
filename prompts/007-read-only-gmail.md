@@ -1,6 +1,6 @@
 # 007: Read-only Gmail
 
-Status: in progress
+Status: done
 Branch: claude/project-thread-fjdwr4
 Milestone: M1
 
@@ -32,7 +32,7 @@ kept in Windows Credential Manager.
 - [x] Matches that were not read are counted in `left_out`
 - [x] Errors tell the user what to do and quote neither email text nor tokens
 - [x] ruff, mypy, pytest green
-- [ ] An answer from the real inbox on Om's PC (needs Om's Google setup)
+- [x] An answer from the real inbox on Om's PC
 
 ## Completion report
 - **Changed:** the files listed above.
@@ -44,6 +44,7 @@ kept in Windows Credential Manager.
 - **First run on the real inbox:** signing in worked, the first question failed with "an answer that the harness does not
   understand". The likely cause, not confirmed, is an empty answer when nothing matches. That is now read as no matches,
   and `harness --check` names any other cause without showing mail.
-- **Open:** an answer from the real inbox. The status becomes "done" after that.
+- **Second run:** answered from the real inbox with Bonsai. Marketing mail was marked `urgent` or `reply`, which is left
+  for a later task.
 - **Deferred:** more accounts, attachments, and mail outside the inbox. `.claude/rules/security.md` still says that
   credentials live only in `secrets/` and `.env`; Om has to decide on that rule.
