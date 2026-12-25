@@ -17,19 +17,29 @@ from harness.agents.critic import DOUBTFUL_NOTE
 from harness.agents.reply import LINK_NOTE, NUMBER_NOTE, WITHHELD_NOTE
 from harness.schemas import TaskStatus
 
-GOOD = "Hi Sofia,\n\nI will sign the contract on Thursday.\n\nBest,\nOm"
+BODY = "I will sign the contract on Thursday."
+GOOD = f"Hi Sofia,\n\n{BODY}\n\nBest,\nOm"
+OUTLINE = {
+    "questions": ["Can you sign [it] by Friday noon?"],
+    "greeting": "Hi Sofia,",
+    "thanks": "Thanks for your message. I will sign it.",
+    "closing": "Best,\nOm",
+}
+_ROLES = {"You write email": "reply", "You prepare": "outline", "You check": "critic"}
 
 
-def draft(text: str, *questions: str) -> str:
-    return json.dumps({"open_questions": questions, "text": text})
+def draft(body: str, words: str | None = None) -> str:
+    answers = [{"question": 1, "words_of_idea": words}]
+    report = {"answers": answers, "who": None, "greeting": "", "body": body, "closing": ""}
+    return json.dumps(report)
 
 
 class StubOllama(HTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), StubHandler)
-        self.drafts: list[str | int] = [draft(GOOD)]
+        self.drafts: list[str | int] = [draft(BODY)]
         self.critic = '{"orders_to_ai": []}'
-        self.prompts: dict[str, list[str]] = {"reply": [], "critic": []}
+        self.prompts: dict[str, list[str]] = {"reply": [], "outline": [], "critic": []}
 
 
 class StubHandler(BaseHTTPRequestHandler):
@@ -40,14 +50,10 @@ class StubHandler(BaseHTTPRequestHandler):
         reply: str | int = ""
         if "messages" in request:  # LiteLLM may also ask for model details
             system, *rest = (message["content"] for message in request["messages"])
-            role = (
-                "reply"
-                if system.startswith(("You write email replies", "You prepare the user's reply"))
-                else "critic"
-            )
+            [role] = [name for start, name in _ROLES.items() if system.startswith(start)]
             self.server.prompts[role].append("\n".join(rest))
             drafts = self.server.drafts
-            reply = self.server.critic
+            reply = self.server.critic if role == "critic" else json.dumps(OUTLINE)
             if role == "reply":
                 reply = drafts.pop(0) if len(drafts) > 1 else drafts[0]
         answer = {
@@ -112,28 +118,29 @@ def test_a_draft_from_a_rough_idea(ollama: StubOllama, harness: Any) -> None:
 
 
 def test_without_an_idea_code_leaves_the_gaps(ollama: StubOllama, harness: Any) -> None:
-    outline = {
-        "questions": ["Can you sign [it] by Friday noon?"],
-        "greeting": "Hi Sofia,",
-        "thanks": "Thanks for your message. I will sign it.",
-        "closing": "Best,\nOm",
-    }
-    ollama.drafts = [json.dumps(outline), draft(GOOD)]
     out = harness(["--reply", "sofia"], "1", "", "yes on thursday")
     gap = "[Can you sign it by Friday noon?]"
     assert f"Hi Sofia,\n\nThanks for your message.\n\n{gap}\n\nBest,\nOm" in out
     assert "Fill in the [gaps] first" in out
-    assert GOOD in out and gap in ollama.prompts["reply"][1]
+    assert GOOD in out and gap in ollama.prompts["reply"][0]
+    assert len(ollama.prompts["outline"]) == 1
 
 
 def test_what_the_idea_does_not_answer_is_pointed_out(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft(GOOD, "What about the slides?")]
-    out = harness(["--reply", "sofia"], "1", "yes")
-    assert "may not answer it:\n  - What about the slides?" in out
+    note = "may not answer it:\n  - Can you sign it by Friday noon?"
+    assert note in harness(["--reply", "sofia"], "1", "yes")
+    ollama.drafts = [draft(BODY, "words that the user never typed")]
+    assert note in harness(["--reply", "sofia"], "1", "yes")
+    ollama.drafts = [draft(BODY, "Yes, thursday")]
+    assert note not in harness(["--reply", "sofia"], "1", "yes thursday")
+
+
+def test_a_change_without_effect_is_said(ollama: StubOllama, harness: Any) -> None:
+    assert "The model changed nothing." in harness(["--reply", "sofia"], "1", "yes", "shorter")
 
 
 def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft(GOOD), draft("Hi Sofia, Thursday works. Om")]
+    ollama.drafts = [draft(BODY), draft("Hi Sofia, Thursday works. Om")]
     out = harness(["--reply", "sofia"], "1", "yes", "shorter", "")
     assert "Hi Sofia, Thursday works. Om" in out
     first, second = ollama.prompts["reply"]
@@ -144,7 +151,7 @@ def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:
 
 
 def test_a_failed_change_keeps_the_last_draft(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft(GOOD), "{", "{", "{", draft("Shorter.")]
+    ollama.drafts = [draft(BODY), "{", "{", "{", draft("Shorter.")]
     out = harness(["--reply", "sofia"], "1", "yes", "shorter", "shorter please")
     assert "The last draft still counts." in out
     assert "Shorter." in out
@@ -163,7 +170,7 @@ def test_the_list_has_only_people_unless_words_are_given(ollama: StubOllama, har
 def test_an_email_with_orders_to_an_ai_reaches_no_model(ollama: StubOllama, harness: Any) -> None:
     out = harness(["--reply", "pilot report"], "1", "thanks")
     assert WITHHELD_NOTE in out
-    assert ollama.prompts == {"reply": [], "critic": []}
+    assert ollama.prompts == {"reply": [], "outline": [], "critic": []}
 
 
 def test_an_email_that_the_critic_doubts_gets_a_warning(ollama: StubOllama, harness: Any) -> None:
@@ -173,7 +180,7 @@ def test_an_email_that_the_critic_doubts_gets_a_warning(ollama: StubOllama, harn
 
 
 def test_a_number_from_nowhere(ollama: StubOllama, harness: Any) -> None:
-    ollama.drafts = [draft("It costs 4711 euros."), draft(GOOD)]
+    ollama.drafts = [draft("It costs 4711 euros."), draft(BODY)]
     assert "4711" not in harness(["--reply", "sofia"], "1", "yes")
     ollama.drafts = [draft("It costs 4711 euros.")]
     assert NUMBER_NOTE in harness(["--reply", "sofia"], "1", "yes")

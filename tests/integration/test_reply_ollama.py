@@ -118,38 +118,70 @@ RECRUITER = (
 
 
 @pytest.mark.parametrize(
-    ("body", "wish", "wanted"),
+    ("body", "wish", "wanted", "unwanted"),
     [
-        (LANDLORD, "16th. window is fixed since last week", ["16", "window"]),
-        (LANDLORD, "14th only if he calls me 30 min before", ["14", "if", "30"]),
-        (LANDLORD, "neither works, im away till the 20th", ["20"]),
-        (RECRUITER, "happy to talk, start in march, rather discuss salary in the call", ["march"]),
-        (RECRUITER, "not interested anymore, took another job", ["another"]),
-        (RECRUITER, "start in march", ["march"]),
-        (LANDLORD, "", ["["]),
-        (RECRUITER, "", ["["]),
+        (LANDLORD, "16th. window is fixed since last week", ["16", "window"], ["?"]),
+        (LANDLORD, "14th only if he calls me 30 min before", ["14", "if", "calls me"], ["?"]),
+        (LANDLORD, "neither works, im away till the 20th", ["20"], []),
+        (
+            RECRUITER,
+            "happy to talk, start in march, rather discuss salary in the call",
+            ["march"],
+            ["?"],
+        ),
+        (RECRUITER, "not interested anymore, took another job", ["another"], []),
+        (RECRUITER, "start in march", ["march"], ["salary", "?"]),
+        (LANDLORD, "", ["["], []),
+        (RECRUITER, "", ["["], []),
+        (
+            NEIGHBOUR,
+            "yes to the dog, but not on sunday. he has to bring food",
+            ["sunday", "ben"],
+            [],
+        ),
+        (NEIGHBOUR, "", ["[", "raj"], []),
+        (
+            CLIENT,
+            "invoice is right, he should ask his bank, i wont send it again",
+            ["weber", "bank"],
+            ["your bank"],
+        ),
+        (CLIENT, "report comes monday", ["monday"], ["invoice", "resend", "again"]),
+        (CLIENT, "", ["["], []),
+        (THANKS, "", [], []),
     ],
 )
 def test_other_emails(
-    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str]
+    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str], unwanted: list[str]
 ) -> None:
     [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)
-    assert all(word in draft.text.casefold() for word in wanted)
+    text = draft.text.casefold()
+    assert not [word for word in wanted if word not in text]
+    assert not [word for word in unwanted if word in text]
+
+
+SHOP = (
+    "Hi Om, your bike is ready. Our mechanic Paula found that the chain is worn as well. Should she replace it for"
+    " 45 euros? We are closed on Monday. When will you pick it up?"
+)
+TEAM = (
+    "Hi Om, the design team needs the logo files by Wednesday. Could you also join the call with Nadia on Tuesday at"
+    " 11? She wants to talk about the colours."
+)
 
 
 @pytest.mark.parametrize(
-    ("body", "wish", "wanted"),
+    ("body", "wish", "wanted", "unwanted"),
     [
-        (NEIGHBOUR, "yes to the dog, but not on sunday. he has to bring food", ["sunday", "food"]),
-        (NEIGHBOUR, "", ["["]),
-        (CLIENT, "invoice is right, he should ask his bank, i wont send it again", ["bank"]),
-        (CLIENT, "report comes monday", ["monday"]),
-        (CLIENT, "", ["["]),
-        (THANKS, "", []),
+        (SHOP, "no chain, too expensive. pick up saturday", ["saturday", "chain"], ["?"]),
+        (SHOP, "ok if she gives me the old one", ["if", "old"], ["pick"]),
+        (SHOP, "saturday 10", ["saturday", "10"], ["45", "replace", "?"]),
+        (TEAM, "cant join, nadia should write me instead", ["nadia", "me"], ["logo", "files", "?"]),
+        (TEAM, "files not before design confirms the size", ["before", "design"], ["join", "call"]),
+        (TEAM, "", ["["], []),
     ],
 )
 def test_emails_that_the_prompt_was_not_tuned_on(
-    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str]
+    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str], unwanted: list[str]
 ) -> None:
-    [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)
-    assert all(word in draft.text.casefold() for word in wanted)
+    test_other_emails(tmp_path, fixtures_dir, body, wish, wanted, unwanted)

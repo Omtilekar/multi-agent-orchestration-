@@ -538,11 +538,15 @@ def _reply(run: Run, words: str) -> None:
             continue
         print("\nWriting again...\n", flush=True)
         try:
-            draft = asyncio.run(writer.write(wish))
+            before, draft = draft, asyncio.run(writer.write(wish))
         except (ModelCallError, ReplyOutputError) as error:
             _fail(f"{_explain(error)} The last draft still counts.")
         else:
             _print(render_draft(draft))
+            if draft.text == before.text:
+                print(
+                    "The model changed nothing. Say it in other words, or change the text in Gmail."
+                )
 
 
 def _type_line(prompt: str) -> str | None:
