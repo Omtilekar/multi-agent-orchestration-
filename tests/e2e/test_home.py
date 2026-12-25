@@ -882,9 +882,18 @@ def test_only_a_time_from_that_mail_can_be_added(page: Page) -> None:
 
 
 def test_a_deadline_is_no_meeting(page: Page, ollama: StubOllama) -> None:
-    text = page.settled(page.mail("Re: Vendor contract"))
+    page.settled("/")
+    found = page.desk.mails.value
+    assert found
+    mail = next(email for email in found.emails if email.subject == "Re: Vendor contract")
+    # Still to come, whatever day and time it is now. Else no model would have to look at it.
+    day = f"{datetime.now() + timedelta(days=5):%Y-%m-%d}"
+    body = f"Legal closes the file on {day} at noon. Can you sign before then?"
+    late = mail.model_copy(update={"id": "late", "subject": "Signature", "body": body})
+    page.desk.mails.value = found.model_copy(update={"emails": [late, *found.emails]})
+    text = page.settled(page.mail("Signature"))
     assert "Meeting" not in text and "Add to Google Calendar" not in text
-    assert any("Friday noon" in prompt for prompt in ollama.asked("You read one email"))
+    assert any(f"{day} at noon" in prompt for prompt in ollama.asked("You read one email"))
     assert not any("archive@partner" in prompt for prompt in ollama.prompts), "withheld"
 
 
