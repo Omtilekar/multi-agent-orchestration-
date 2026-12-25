@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -10,14 +11,13 @@ from typing import Any
 
 import pytest
 
-from harness import cli
-from harness.agents.reply import ReplyWriter
+from harness import cli, clipboard
+from harness.agents.reply import ReplyWriter, emails_to_answer
 from harness.agents.run import Run
-from harness.clipboard import copy
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.llm import LlmSettings
-from harness.schemas import Email
+from harness.schemas import Email, FoundEmails
 from harness.storage import AuditRepository, Database, TaskRepository
 
 NOW = datetime(2027, 3, 9, 12, tzinfo=UTC)
@@ -50,7 +50,9 @@ def writer(tmp_path: Path, body: str, monkeypatch: pytest.MonkeyPatch, answer: s
 
 
 def test_a_long_email_is_cut_and_said_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    target, prompts = writer(tmp_path, "ü" * 20_000, monkeypatch, '{"text": "Hi"}')
+    target, prompts = writer(
+        tmp_path, "ü" * 20_000, monkeypatch, '{"open_questions": [], "text": "Hi"}'
+    )
     draft = asyncio.run(target.write("ok"))
     assert draft.cut
     assert "first part was read" in cli.render_draft(draft)
@@ -58,12 +60,30 @@ def test_a_long_email_is_cut_and_said_so(tmp_path: Path, monkeypatch: pytest.Mon
     assert prompts[-1].endswith("</untrusted_email>\n\nThe user's rough idea: ok")
 
 
+def test_many_changes_still_fit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = json.dumps({"open_questions": [], "text": "y" * 2000})
+    target, prompts = writer(tmp_path, "x" * 20_000, monkeypatch, answer)
+    for number in range(8):
+        asyncio.run(target.write(f"{number}" * 1000))
+    assert "777" in prompts[-1] and "666" in prompts[-1] and "000" not in prompts[-1]
+    assert len(prompts[-1]) < (8192 - 1700) * 3, "room for the instructions and the answer"
+
+
+def test_emails_that_were_not_read_are_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target, _ = writer(tmp_path, "x", monkeypatch, "")
+    found = FoundEmails(emails=[], not_loaded=["b", "c"])
+    monkeypatch.setattr(target._run.inbox, "search", lambda *_: found)
+    assert asyncio.run(emails_to_answer(target._run)) == ([], 2)
+
+
 def test_the_draft_is_cleaned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target, _ = writer(
         tmp_path,
         "Bring [the form]",
         monkeypatch,
-        '{"text": "Subject: Re: Hi\\n\\nI\\u200b bring [the form]"}',
+        '{"open_questions": [], "text": "Subject: Re: Hi\\n\\nI\\u200b\\u2028bring [the form]"}',
     )
     draft = asyncio.run(target.write(""))
     assert draft.text == "I bring [the form]"
@@ -100,7 +120,7 @@ def test_other_questions_go_to_the_agents(question: str) -> None:
     reason="only in CI: it replaces what is on the clipboard",
 )
 def test_the_windows_clipboard() -> None:
-    copy("Grüße,\nOm")
+    clipboard.copy("Grüße,\nOm")
     script = (
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms;"
         "$d = [Windows.Forms.Clipboard]::GetDataObject(); $d.GetFormats() -join ','; Get-Clipboard -Raw"
@@ -111,4 +131,4 @@ def test_the_windows_clipboard() -> None:
         check=True,
     ).stdout.decode("utf-8")
     assert "Grüße,\r\nOm" in shown
-    assert "CanUploadToCloudClipboard" in shown
+    assert all(name in shown for name in clipboard._KEEP_OUT)

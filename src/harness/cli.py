@@ -8,6 +8,7 @@ import logging
 import re
 import sqlite3
 import sys
+import textwrap
 import webbrowser
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import wait
@@ -110,6 +111,7 @@ NO_AGENT = "None of the agents can answer that. They can look in your email inbo
 _NAMES = {Specialist.EMAIL: "Your email", Specialist.NEWS: "AI news", Specialist.CHAT: "Chat"}
 CHAT_COMMANDS = "/reply drafts an answer to an email, /quit stops the chat, and /forget deletes all saved chats."
 MAX_REPLY_CHOICES = 15
+_NOT_READ = "{} more emails were not looked at. A name or topic finds older ones."
 MAX_SHOWN_CHARS = 1500
 """Of the email that is answered. The user can read the rest in Gmail."""
 # Only at the start: "Did anyone reply to me?" is a question about email.
@@ -487,7 +489,7 @@ def _reply_once(words: str, *, fake: bool) -> int:
 def _reply(run: Run, words: str) -> None:
     """The user picks an email, says roughly what to answer, and changes the draft until it fits."""
     print("Looking for the email...\n", flush=True)
-    emails = asyncio.run(emails_to_answer(run, words))
+    emails, not_read = asyncio.run(emails_to_answer(run, words))
     if not emails:
         where = (
             f"with these words in the last {MAX_DAYS} days"
@@ -495,6 +497,8 @@ def _reply(run: Run, words: str) -> None:
             else f"from a person in the last {RECENT_DAYS} days"
         )
         print(f"There is no email {where}.")
+        if not_read:
+            print(_NOT_READ.format(not_read))
         return
     shown = emails[:MAX_REPLY_CHOICES]
     _print(render_choices(shown, run.now))
@@ -502,6 +506,8 @@ def _reply(run: Run, words: str) -> None:
         print(
             "\nNot in the list? Add a name or topic, such as: --reply Sofia (in a chat: /reply Sofia)"
         )
+    if not_read:
+        print(_NOT_READ.format(not_read))
     if (email := _pick(shown, "Number of the email to answer")) is None:
         return
     if is_withheld(email):
@@ -519,12 +525,16 @@ def _reply(run: Run, words: str) -> None:
         f"\nWhat should change? ({'c copies the draft, ' if can_copy() else ''}Enter stops): "
     )
     while wish := _type_line(question):
-        if can_copy() and wish.lower() == "c":
+        if wish.lower() in ("q", "quit", "/quit"):
+            return
+        if wish.lower() in ("c", "copy"):
             try:
                 copy(draft.text)
                 print("Copied. Paste it into your reply in Gmail with Ctrl+V.")
             except ClipboardError as error:
-                _fail(f"Not copied: {error}. Select the text above instead.")
+                _fail(
+                    f"Not copied: {error}. Select the text above and press Ctrl+C instead. That can end up in the clipboard history."
+                )
             continue
         print("\nWriting again...\n", flush=True)
         try:
@@ -559,9 +569,12 @@ def render_email(email: Email) -> str:
     """With a bar in front of each line, so that the email cannot pose as our own text."""
     text = email.body[:MAX_SHOWN_CHARS]
     if len(email.body) > MAX_SHOWN_CHARS:
-        text += "\n[...] The rest is in Gmail."
+        text += "\n[...] The rest is in Gmail. The model reads more of it than is shown here."
     head = [f"From: {_line(email.sender)}", f"Subject: {_line(email.subject)}", ""]
-    return "\n".join(f"  | {line}".rstrip() for line in [*head, *text.splitlines()])
+    lines = [
+        part for line in [*head, *text.splitlines()] for part in textwrap.wrap(line, 90) or [""]
+    ]
+    return "\n".join(f"  | {line}".rstrip() for line in lines)
 
 
 def render_draft(draft: ReplyDraft) -> str:

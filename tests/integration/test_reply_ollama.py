@@ -20,7 +20,9 @@ from harness.storage import AuditRepository, Database, TaskRepository
 pytestmark = pytest.mark.ollama
 
 
-def drafts(tmp_path: Path, fixtures_dir: Path, email_id: str, *wishes: str) -> list[ReplyDraft]:
+def drafts(
+    tmp_path: Path, fixtures_dir: Path, email_id: str, *wishes: str, body: str = ""
+) -> list[ReplyDraft]:
     load_env()
     database = Database(tmp_path / "harness.db")
     now = datetime.now().astimezone()
@@ -35,6 +37,8 @@ def drafts(tmp_path: Path, fixtures_dir: Path, email_id: str, *wishes: str) -> l
     )
     found = inbox.search([], now - timedelta(days=9), False).emails
     [email] = [email for email in found if email.id == email_id]
+    if body:
+        email = email.model_copy(update={"body": body, "subject": "Your answer, please"})
 
     async def write() -> list[ReplyDraft]:
         writer = ReplyWriter(run, email)
@@ -90,3 +94,33 @@ def test_a_change_keeps_the_rest(tmp_path: Path, fixtures_dir: Path) -> None:
 def test_another_language(tmp_path: Path, fixtures_dir: Path) -> None:
     [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", "say thanks, write it in german")
     assert "dank" in draft.text.casefold()
+
+
+LANDLORD = (
+    "Dear Om, the plumber can fix the kitchen tap on the 14th between 8 and 10 or on the 16th after 15:00."
+    " Which one suits you? And is the bathroom window still broken?"
+)
+RECRUITER = (
+    "Hi Om, thanks for applying. We would like to invite you to a first call. What salary do you expect, and"
+    " when could you start?"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "wish", "wanted"),
+    [
+        (LANDLORD, "16th. window is fixed since last week", ["16", "window"]),
+        (LANDLORD, "14th only if he calls me 30 min before", ["14", "if", "30"]),
+        (LANDLORD, "neither works, im away till the 20th", ["20"]),
+        (RECRUITER, "happy to talk, start in march, rather discuss salary in the call", ["march"]),
+        (RECRUITER, "not interested anymore, took another job", ["another"]),
+        (RECRUITER, "start in march", ["march", "["]),
+        (LANDLORD, "", ["["]),
+        (RECRUITER, "", ["["]),
+    ],
+)
+def test_other_emails(
+    tmp_path: Path, fixtures_dir: Path, body: str, wish: str, wanted: list[str]
+) -> None:
+    [draft] = drafts(tmp_path, fixtures_dir, "fake-normal", wish, body=body)
+    assert all(word in draft.text.casefold() for word in wanted)

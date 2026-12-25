@@ -12,6 +12,12 @@ class _ReplyModel(BaseModel):
 class ReplyReport(_ReplyModel):
     """What the model must return."""
 
+    # First, so that the model has found the open questions when it writes the reply.
+    open_questions: list[str] = Field(
+        description="What the email asks the user, or wants from the user, and the rough idea does not"
+        " answer. Empty if the rough idea answers it all.",
+        repr=False,
+    )
     text: str = Field(
         min_length=1,
         description="The whole reply, from the greeting to the closing, without a subject line.",

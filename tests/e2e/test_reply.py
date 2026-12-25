@@ -14,14 +14,14 @@ import pytest
 
 from harness import cli
 from harness.agents.critic import DOUBTFUL_NOTE
-from harness.agents.reply import NUMBER_NOTE, WITHHELD_NOTE
+from harness.agents.reply import GUESS_NOTE, LINK_NOTE, NUMBER_NOTE, WITHHELD_NOTE
 from harness.schemas import TaskStatus
 
 GOOD = "Hi Sofia,\n\nI will sign the contract on Thursday.\n\nBest,\nOm"
 
 
-def draft(text: str) -> str:
-    return json.dumps({"text": text})
+def draft(text: str, *questions: str) -> str:
+    return json.dumps({"open_questions": questions, "text": text})
 
 
 class StubOllama(HTTPServer):
@@ -111,7 +111,17 @@ def test_without_an_idea_the_model_is_told_so(ollama: StubOllama, harness: Any) 
     ollama.drafts = [draft("Hi Sofia,\n\n[Say if you can sign by Friday.]\n\nBest,\nOm")]
     out = harness(["--reply", "sofia"], "1", "")
     assert "The user gave no rough idea." in ollama.prompts["reply"][0]
-    assert "Fill in the [gaps] first." in out
+    assert "Fill in the [gaps] first." in out and GUESS_NOTE not in out
+
+
+def test_a_guess_without_an_idea_is_sent_back(ollama: StubOllama, harness: Any) -> None:
+    guess, gap = draft(GOOD, "Can the user sign?"), draft("Hi, [say if you can sign]", "Can?")
+    ollama.drafts = [guess, gap]
+    out = harness(["--reply", "sofia"], "1", "")
+    assert GOOD not in out and "[say if you can sign]" in out
+    ollama.drafts = [guess]
+    assert GUESS_NOTE in harness(["--reply", "sofia"], "1", "")
+    assert GUESS_NOTE not in harness(["--reply", "sofia"], "1", "yes")
 
 
 def test_the_draft_can_be_changed(ollama: StubOllama, harness: Any) -> None:
@@ -160,6 +170,13 @@ def test_a_number_from_nowhere(ollama: StubOllama, harness: Any) -> None:
     ollama.drafts = [draft("It costs 4711 euros.")]
     assert NUMBER_NOTE in harness(["--reply", "sofia"], "1", "yes")
     assert NUMBER_NOTE not in harness(["--reply", "sofia"], "1", "it costs 4711")
+    out = harness(["--reply", "sofia"], "1", "yes", "shorter")
+    assert out.count(NUMBER_NOTE) == 2, "being in the last draft does not make it right"
+
+
+def test_a_link_in_the_draft_is_pointed_out(ollama: StubOllama, harness: Any) -> None:
+    ollama.drafts = [draft("See https://x.example")]
+    assert LINK_NOTE in harness(["--reply", "sofia"], "1", "yes")
 
 
 def test_no_model_answer(ollama: StubOllama, harness: Any) -> None:
@@ -175,6 +192,12 @@ def test_copy(ollama: StubOllama, harness: Any, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(cli, "copy", copied.append)
     assert "Copied." in harness(["--reply", "sofia"], "1", "yes", "c")
     assert copied == [GOOD], "without the notes"
+
+
+@pytest.mark.parametrize("word", ["q", "/quit"])
+def test_quit_is_not_a_change(ollama: StubOllama, harness: Any, word: str) -> None:
+    harness(["--reply", "sofia"], "1", "yes", word, "never sent")
+    assert len(ollama.prompts["reply"]) == 1
 
 
 def test_in_a_chat(ollama: StubOllama, harness: Any) -> None:
