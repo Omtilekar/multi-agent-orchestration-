@@ -24,6 +24,7 @@ from anyio.from_thread import BlockingPortal
 from pydantic import BaseModel, ValidationError
 
 from harness.agents import lessons
+from harness.agents.alike import find_alike
 from harness.agents.flow import sort_mail
 from harness.agents.meetings import find_meetings, meeting_key, meeting_title, times_in
 from harness.agents.news import summarize_article
@@ -201,6 +202,7 @@ class Desk:
         self._read = (self._saved.get(READ_MAILS) or "").split()
         self._feedback = FeedbackRepository(sources.database)
         self._corrections = self._feedback.all()
+        self._alike: dict[str, Verdict] = {}
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
@@ -528,6 +530,23 @@ class Desk:
         """What the user said about the importance of mails, by their IDs."""
         return lessons.marks(self.feedback)
 
+    @property
+    def alike(self) -> dict[str, Verdict]:
+        """Mails like those that the user has marked, by their IDs. The word of the user about a mail itself goes first."""
+        if not self.settings.learn:
+            return {}
+        said = self.marks
+        return {i: verdict for i, verdict in self._alike.items() if i not in said}
+
+    def _compare(self, result: EmailResult, emails: FoundEmails) -> dict[str, Verdict]:
+        """Without it, the mail is only sorted as if nothing was marked."""
+        try:
+            run = self._sources.new_run()
+            return asyncio.run(find_alike(run, self.feedback, emails.emails, result.doubtful))
+        except Exception as error:
+            logger.warning("new mail was not compared: %s", type(error).__name__)
+            return {}
+
     def _learn(
         self, email: Email, verdict: Verdict, ai_text: str = "", user_text: str = ""
     ) -> bool:
@@ -557,7 +576,7 @@ class Desk:
         """False if it is not all gone, such as when another program uses the database."""
         try:
             with self._lock:
-                self._corrections = []
+                self._corrections, self._alike = [], {}
                 self._feedback.delete_all()
             self._sources.database.compact()  # else the text stays readable in the file
         except Exception as error:
@@ -566,8 +585,8 @@ class Desk:
         return True
 
     def mark_important(self, email: Email, important: bool) -> None:
-        """Counts at once for this mail, and the email agent sees it the next time it sorts. Not if the critic doubts the
-        mail: then it is kept without the subject, so it is no example."""
+        """Counts at once for this mail, and for new ones of the same kind when they are sorted. If the critic doubts the
+        mail, it is kept without the subject, so that no model reads that again."""
         if self.sorting.value and email.id in self.sorting.value.doubtful:
             email = email.model_copy(update={"subject": ""})
         self._learn(email, Verdict.IMPORTANT if important else Verdict.NOT_IMPORTANT)
@@ -774,11 +793,11 @@ class Desk:
                 emails = self.mails.value or found
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
-                result = asyncio.run(
-                    sort_mail(run, days, lessons.sorting_examples(self.feedback, emails.emails))
-                )
+                result = asyncio.run(sort_mail(run, days))
+                alike = self._compare(result, emails)
                 if self.sorting is not slot:
                     return result
+                self._alike = alike
                 self._sorted = self._state(emails)
                 # A refresh in the meantime may have brought new mail.
                 if self.mails.value is None or self._state(self.mails.value) == self._sorted:

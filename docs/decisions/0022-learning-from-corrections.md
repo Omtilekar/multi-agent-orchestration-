@@ -8,8 +8,9 @@ Om wants the local model to get better from regular feedback, and to be retraine
 corrections, a graphics card and a way to run the result. Corrections can help from the first one if the model is told about them.
 
 ## Decision
-- **Corrections are used at once, without training.** The email agent sees mails that the user moved as examples. For summaries and replies, code finds the habit
-  (`harness.agents.lessons`) and says it in our own words.
+- **Corrections are used at once, without training.** For summaries and replies, code finds the habit (`harness.agents.lessons`) and says it in our own words.
+- **A mark counts for new mail of the same kind from the same sender.** Our first try, marked mails as examples in the prompt of the email agent, did not help: with
+  Bonsai, 6 of 10 similar mails were right with them and 7 of 10 without. Now a small agent (`harness.agents.alike`) only compares, and code moves the mail.
 - **No text of one mail reaches the reply to another.** A model that saw earlier replies as examples could copy a fact from them. Only a greeting to
   the same name and address, and a closing of a few words that went to two people, are used again word for word.
 - **The word of the user beats the model** for the mail that they marked, but not for adverts and suspicious mail.
@@ -21,5 +22,6 @@ corrections, a graphics card and a way to run the result. Corrections can help f
 
 ## Consequences
 - The database holds more private text than before.
-- A small model can apply an example too widely. `evals/feedback.py` measures that with mails that must stay as they are.
+- A mark says nothing about mail of other senders.
+- A small model can call two mails alike that are not. `evals/feedback.py` measures that with mails that must stay as they are.
 - A retrained model is a separate decision, after a practice training on Om's PC with made-up mail.

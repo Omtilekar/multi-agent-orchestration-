@@ -27,6 +27,25 @@ SUMMARY_VERDICTS = frozenset({Verdict.GOOD, Verdict.TOO_LONG, Verdict.TOO_SHORT,
 REPLY_VERDICTS = frozenset({Verdict.KEPT, Verdict.EDITED})
 
 
+class AlikeMatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    new_email: int = Field(description="The number of the new email.")
+    difference: str = Field(
+        repr=False,
+        description="What differs from the closest old email, in at most ten words.",
+    )
+    same_as: int = Field(description="The number of the old email of the same kind, or 0.")
+
+
+class AlikeReport(BaseModel):
+    """What the model must return for the new emails of one sender."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    matches: list[AlikeMatch] = Field(description="One entry for each new email.")
+
+
 class Feedback(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 

@@ -56,6 +56,7 @@ MAX_TAG_CHARS = 18
 AGENTS_PATH = "/agents"
 IMPORTANT_PERSON = "Important person"
 MARKED = "You marked it"
+ALIKE = "Like one you marked"
 REPLY_FORM = "reply"
 """The other buttons of an open mail send this form, so that a reload does not lose what is typed in it."""
 LEARNS_NOTE = (
@@ -504,7 +505,8 @@ def important_mails(desk: Desk) -> dict[str, EmailItem]:
     if not found or not result:
         return {}
     there = {email.id for email in found.emails}
-    there -= {i for i, said in desk.marks.items() if said is Verdict.NOT_IMPORTANT}
+    marked = {**desk.alike, **desk.marks}
+    there -= {i for i, said in marked.items() if said is Verdict.NOT_IMPORTANT}
     return {
         item.email_id: item
         for item in result.items
@@ -523,12 +525,21 @@ def _is_from_important(desk: Desk, email: Email, people: Sequence[str] | None = 
     """Also if the user marked just this mail. Their word about one mail beats the list of people."""
     if said := desk.marks.get(email.id):
         return said is Verdict.IMPORTANT and _can_mark(desk, email)
+    if desk.alike.get(email.id) is Verdict.IMPORTANT and _can_mark(desk, email):
+        return True
     return (
         email.kind is not SenderKind.ADVERTISING
         and not is_withheld(email)
         and not _is_suspicious(desk, email)
         and is_important(email.sender, desk.settings.important_people if people is None else people)
     )
+
+
+def _by_user(desk: Desk, email: Email) -> str:
+    """Why a mail is important, if that comes from a mark of the user."""
+    if email.id in desk.marks:
+        return MARKED
+    return ALIKE if desk.alike.get(email.id) is Verdict.IMPORTANT else ""
 
 
 def _can_mark(desk: Desk, email: Email) -> bool:
@@ -621,7 +632,7 @@ def _mail_row(frame: Frame, email: Email, query: str) -> Markup:
     if item:
         end = element("span", tag(item, email, frame.now), class_="tag")
     elif important:
-        text = MARKED if email.id in desk.marks else IMPORTANT_PERSON
+        text = _by_user(desk, email) or IMPORTANT_PERSON
         end = element("span", text, class_="tag")
     elif _is_suspicious(desk, email):
         end = element("span", "Suspicious", class_="tag")
@@ -707,8 +718,9 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     result = desk.sorting.value
     person = _is_from_important(desk, email)
     marked = email.id in desk.marks
-    by_user = "you marked it" if marked else "from a person you chose"
-    why = _lower(tag(item, email, frame.now)) if item else by_user
+    by_user = _by_user(desk, email) or "From a person you chose"
+    why = _lower(tag(item, email, frame.now) if item else by_user)
+    below = "Not important, like one you marked" if desk.alike.get(email.id) else None
     content: list[Child] = [
         element(
             "div",
@@ -719,7 +731,7 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
                 class_="why",
             )
             if item or person
-            else element("p"),
+            else element("p", below, class_="quiet"),
             element("a", _icon("close"), href=frame.current, class_="close", aria_label="Close"),
             class_="top",
         ),
