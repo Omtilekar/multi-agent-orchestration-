@@ -24,7 +24,8 @@ _HEADINGS = {
 }
 _USED = {
     NoteKind.ME: "Used to find the mail that matters to you.",
-    NoteKind.PERSON: "Used only for mail from that person.",
+    NoteKind.PERSON: "Used only for mail from that person. With a name instead of an address, only to find their mail, because"
+    " others can have the same name.",
     NoteKind.REPLIES: "Used for every reply draft.",
 }
 _DAYS = {0: "Until I delete it", 7: "For a week", 30: "For a month", 180: "For half a year"}
@@ -114,10 +115,12 @@ def _row(frame: Frame, note: Note) -> Markup:
         until = note.until.astimezone(frame.now.tzinfo)
         details.append(f"until {until:%B} {until.day}")
     small = ", ".join(details)
+    if not note.person:  # an address stays as it is
+        small = small[:1].upper() + small[1:]
     return element(
         "div",
         element("p", note.text),
-        element("small", small[:1].upper() + small[1:]) if small else None,
+        element("small", small) if small else None,
         element("details", element("summary", "Change or delete"), _form(frame, note)),
         class_="remembered",
     )
@@ -209,6 +212,12 @@ def _switch_card(on: bool, has_notes: bool) -> Markup:
         element(
             "details",
             element("summary", "Delete all notes"),
+            element(
+                "p",
+                "Answers in the chat of the terminal can have repeated a note. Delete what is saved, in Profile,"
+                " deletes those too.",
+                class_="quiet",
+            ),
             element(
                 "form",
                 element("button", "Delete all for good", type="submit"),

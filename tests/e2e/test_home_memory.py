@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 
 import pytest
 from test_home import DRAFT, IDEA, SETTINGS, Open, Page, StubOllama, ollama, open_page, page, portal
 
 from harness.agents.critic import DOUBTFUL_NOTE
 from harness.agents.reply import PRIVATE_NOTE
-from harness.schemas import NoteKind
+from harness.schemas import Card, NoteKind
 
 __all__ = ["ollama", "open_page", "page", "portal"]  # the fixtures
 
@@ -61,7 +62,7 @@ def test_the_ai_suggests_and_only_the_user_saves(page: Page, ollama: StubOllama)
     assert page.desk.notes.all() == []
     page.post(f"{address}/note", note=SUGGESTED)
     assert [note.from_mail for note in page.desk.notes.all()] == [True]
-    assert "suggested by the AI from a mail" in page.get(MEMORY).replace("Suggested", "suggested")
+    assert "suggested by the AI from a mail" in page.get(MEMORY)
 
 
 def test_nothing_is_suggested_from_a_mail_that_may_be_a_trap(
@@ -174,6 +175,33 @@ def test_memory_can_be_switched_off_and_emptied(page: Page, ollama: StubOllama) 
     assert len(page.desk.notes.all()) == 1
     assert "All notes are deleted." in page.post(f"{MEMORY}/forget")
     assert page.desk.notes.all() == []
+
+
+def test_an_open_draft_forgets_a_deleted_note(page: Page, ollama: StubOllama) -> None:
+    address = contract(page)
+    page.post(f"{address}/note", note="My quarrelsome boss")
+    page.post(f"{address}/reply", wish=IDEA)
+    assert "quarrelsome" in ollama.asked("You turn")[-1]
+    page.post(f"{MEMORY}/forget")
+    page.post(f"{address}/reply", wish="shorter", text=DRAFT)
+    assert "quarrelsome" not in ollama.asked("You change")[-1]
+
+
+def test_a_note_saved_while_sorting_counts_afterwards(page: Page, ollama: StubOllama) -> None:
+    address = contract(page)
+    page.post(f"{address}/note", note="My boss")
+    before = len(ollama.asked("You are the email agent"))
+    ollama.wait.clear()
+    page.desk.refresh(Card.MAILS)
+    deadline = time.monotonic() + 30
+    while len(ollama.asked("You are the email agent")) == before:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    page.desk.notes.save("I study in Delaware", NoteKind.ME)
+    page.desk.notes_changed()
+    ollama.wait.set()
+    page.settled("/")
+    assert "Delaware" in ollama.asked("You are the email agent")[-1]
 
 
 def test_deleting_what_is_saved_takes_the_notes_too(page: Page) -> None:

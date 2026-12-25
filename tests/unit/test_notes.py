@@ -73,6 +73,13 @@ def test_only_the_same_address_counts(book: NoteBook) -> None:
     assert for_summary(book.in_use(), impostor) == ""
 
 
+def test_a_name_is_not_enough_for_a_text_to_the_sender(book: NoteBook) -> None:
+    book.save("Owes me rent", PERSON, "Ada")
+    ada = email("Ada Impostor <x@evil.example>")
+    assert "rent" in for_sorting(book.in_use(), [ada])
+    assert for_reply(book.in_use(), ada).person == () and for_summary(book.in_use(), ada) == ""
+
+
 def test_without_notes_the_prompts_stay_as_they_were() -> None:
     assert for_sorting([], [email()]) == for_summary([], email()) == for_chat([]) == ""
     assert for_reply([], email()) == NO_NOTES and NO_NOTES.prompt == ""
@@ -129,6 +136,8 @@ def test_a_note_ends_by_itself(path: Path) -> None:
         assert len(book.in_use()) == 1
         clock.move_to("2027-04-01")
         assert book.all() == []
+        with pytest.raises(NoteError, match="no longer"):
+            book.save("I moved to Newark", ME, days=KEEP, note_id=note.id)
         delete_old_records(Database(path), 30)
     assert b"Newark" not in path.read_bytes()
 
@@ -152,6 +161,8 @@ def test_a_private_note_in_a_draft_is_noticed(book: NoteBook) -> None:
     assert notes.given_away("As you are my landlord, can you come?", ["Can you come?"])
     assert not notes.given_away("The landlord came.", ["The landlord came"])
     assert not notes.given_away("I will come.", [])
+    book.save("Has HIV and owes rent", PERSON, "tom@x.example")
+    assert for_reply(book.in_use(), email()).given_away("I know about the HIV.", [])
 
 
 @pytest.mark.parametrize(
@@ -163,6 +174,8 @@ def test_a_private_note_in_a_draft_is_noticed(book: NoteBook) -> None:
         ("Remember that mail from Sofia?", None),
         ("Do you remember that mail", None),
         ("Remember the milk", None),
+        ("Remember that my rent is due on the 1st", "my rent is due on the 1st"),
+        ("Remember that email from Sofia about the budget, what did she want", None),
     ],
 )
 def test_the_chat_hears_what_to_remember(said: str, text: str | None) -> None:

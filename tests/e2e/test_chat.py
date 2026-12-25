@@ -252,7 +252,7 @@ def test_chat_takes_no_question(ollama: StubOllama, chat: Any) -> None:
 
 def test_the_chat_saves_what_it_is_told_to_remember(ollama: StubOllama, chat: Any) -> None:
     out = chat("Remember that my landlord is Maria", "/remember No calls before 10", "/remember")
-    assert out.count("Saved. You can change") == 2 and "Not saved: Type what" in out
+    assert out.count("You can change or delete it") == 2 and "Not saved: Type what" in out
     assert not ollama.prompts["planner"], "no model takes part"
     ollama.plans = [OTHER, INBOX, NEWS]
     chat("Who is my landlord?", "And what about her mail?", "Any news?")

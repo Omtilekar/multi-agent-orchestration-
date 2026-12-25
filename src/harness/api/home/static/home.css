@@ -211,6 +211,8 @@ textarea:hover { border-color: var(--edge); }
 .memo .known { margin-bottom: 10px; padding-left: 20px; overflow-wrap: anywhere; }
 .memo .always a { font-size: 14px; }
 .panel .memo .note { margin-top: 10px; }
+.card > .quiet:has(+ .remembered) { margin-bottom: 12px; }
+#memory .button { margin-top: 12px; }
 .remembered { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .remembered summary { color: var(--deep); font-size: 14px; }
 .notes { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--quiet); font-size: 14px; }

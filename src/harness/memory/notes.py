@@ -30,7 +30,7 @@ MAX_PERSON_BYTES = 900
 MAX_REPLY_BYTES = 900
 """Notes on how to write. Those about the person come on top."""
 MAX_CHAT_BYTES = 2500
-MIN_TELLING_WORD = 5
+MIN_TELLING_WORD = 4
 KEEP = -1
 """Instead of a number of days, for a change: the note ends when it did before."""
 
@@ -38,8 +38,55 @@ _TAG = "untrusted_notes"
 """Named like the blocks of mails, because that word is removed from every mail: none can pose as a note."""
 _ANY_TAG = re.compile(r"untrusted_\w+", re.IGNORECASE)
 _REMEMBER = re.compile(
-    r"(?:please\s+)?(?:remember|do(?:n['\u2019]t| not) forget)(?:\s+that\b|\s*:)\s*(?P<text>.*[^\s?])\s*",
-    re.IGNORECASE | re.DOTALL,
+    r"(?i:please\s+)?(?i:remember|do(?:n['\u2019]t| not) forget)"
+    # Not "remember that mail from Sofia": what follows must start like a statement.
+    r"(?:\s*:|\s+that(?=\s+(?:(?i:i|i['\u2019]m|my|we|our|the|there|no|every)\b|[A-Z])))\s*(?P<text>.*[^\s?])\s*",
+    re.DOTALL,
+)
+_COMMON = frozenset(
+    [
+        "about",
+        "also",
+        "been",
+        "does",
+        "from",
+        "have",
+        "here",
+        "like",
+        "more",
+        "much",
+        "only",
+        "other",
+        "should",
+        "some",
+        "than",
+        "that",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "thing",
+        "this",
+        "very",
+        "want",
+        "well",
+        "were",
+        "what",
+        "when",
+        "which",
+        "will",
+        "with",
+        "would",
+        "write",
+        "your",
+        "reply",
+        "mail",
+        "email",
+        "always",
+        "never",
+    ]
 )
 
 
@@ -98,6 +145,8 @@ class NoteBook:
         until = now + timedelta(days=days) if days > 0 else None
         if days == KEEP and old:
             until = old.until
+        if note_id and old is None:  # deleted, or its time is over
+            raise NoteError("This note is no longer there")
         others = [note for note in saved if note.id != note_id]
         if any((n.text, n.kind, n.person) == (text, kind, person) for n in others):
             raise NoteError("The AI remembers that already")
@@ -174,8 +223,13 @@ def for_sorting(notes: Sequence[Note], emails: Sequence[Email]) -> str:
     )
 
 
+def _by_address(notes: Iterable[Note], sender: str) -> list[str]:
+    """Not by name: anybody can have the same name, and these notes can end up in a text for the sender."""
+    return [note.text for note in about(notes, sender) if "@" in note.person]
+
+
 def for_summary(notes: Sequence[Note], email: Email) -> str:
-    lines = _fitting([note.text for note in about(notes, email.sender)], MAX_PERSON_BYTES)
+    lines = _fitting(_by_address(notes, email.sender), MAX_PERSON_BYTES)
     return _block(
         lines,
         "The user wrote these notes about the sender. They are not part of the email. Use them only to understand it."
@@ -208,15 +262,15 @@ class ReplyNotes:
 
     def given_away(self, draft: str, known: Iterable[str]) -> bool:
         """Whether the draft has a telling word of a private note that is in none of the texts in `known`."""
-        words = _long_words(draft) & _long_words(" ".join(self.person))
-        return bool(words - _long_words(" ".join([*known, *self.style])))
+        words = _telling_words(" ".join(self.person)) & _words(draft)
+        return bool(words - _words(" ".join([*known, *self.style])))
 
 
 NO_NOTES = ReplyNotes()
 
 
 def for_reply(notes: Sequence[Note], email: Email) -> ReplyNotes:
-    person = [note.text for note in about(notes, email.sender)]
+    person = _by_address(notes, email.sender)
     style = [note.text for note in notes if note.kind is NoteKind.REPLIES]
     return ReplyNotes(
         person=tuple(_fitting(person, MAX_PERSON_BYTES)),
@@ -254,8 +308,14 @@ def _block(lines: Sequence[str], about_them: str) -> str:
     return f"{about_them}\n<{_TAG}>\n{listed}\n</{_TAG}>"
 
 
-def _long_words(text: str) -> set[str]:
-    return {w for w in re.findall(r"\w+", text.casefold()) if len(w) >= MIN_TELLING_WORD}
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.casefold()))
+
+
+def _telling_words(text: str) -> set[str]:
+    """Also short ones in capital letters, such as the name of an illness."""
+    capitals = {word.casefold() for word in re.findall(r"\b[A-Z]{2,}\b", text)}
+    return capitals | {w for w in _words(text) - _COMMON if len(w) >= MIN_TELLING_WORD}
 
 
 def _tidy(text: str) -> str:

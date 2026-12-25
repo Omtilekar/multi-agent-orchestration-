@@ -6,6 +6,7 @@ Each part has a `Slot` of its own, so one that is slow, broken or not connected 
 from __future__ import annotations
 
 import asyncio
+import difflib
 import hashlib
 import hmac
 import logging
@@ -222,6 +223,7 @@ class Desk:
         self._feedback = FeedbackRepository(sources.database)
         self._corrections = self._feedback.all()
         self.notes = NoteBook(sources.database)
+        self._notes_version = 0
         self._alike: dict[str, Verdict] = {}
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
@@ -722,7 +724,12 @@ class Desk:
         memo.text = text
         address = split_sender(email.sender)[1].casefold()
         try:
-            self.notes.save(text, NoteKind.PERSON, address, from_mail=bool(memo.slot.value))
+            self.notes.save(
+                text,
+                NoteKind.PERSON,
+                address,
+                from_mail=_is_from(text, memo.slot.value or ""),
+            )
         except NoteError as error:
             memo.told = f"{error}."
             return
@@ -730,7 +737,7 @@ class Desk:
         self.notes_changed()
 
     def notes_changed(self) -> None:
-        self._sorted = ()  # the next refresh sorts again, with the notes as they are now
+        self._notes_version += 1  # the next refresh sorts again, with the notes as they are now
 
     def forget_notes(self) -> bool:
         with self._lock:
@@ -797,8 +804,8 @@ class Desk:
             if reply.writer is None:
                 habits = lessons.reply_habits(self.feedback)
                 run = self._sources.new_run()
-                notes = for_reply(self.notes.in_use(), email)
-                reply.writer = ReplyWriter(run, email, self.settings.tone, habits, notes)
+                reply.writer = ReplyWriter(run, email, self.settings.tone, habits)
+            reply.writer.use_notes(for_reply(self.notes.in_use(), email))
             reply.writer.edited(text)
             draft = asyncio.run(reply.writer.write(wish))
             if first:
@@ -903,22 +910,22 @@ class Desk:
                 emails = self.mails.value or found
                 run = self._sources.new_run()
                 run.inbox = _Snapshot(emails)
+                state = self._state(emails)
                 notes = for_sorting(self.notes.in_use(), emails.emails)
                 result = asyncio.run(sort_mail(run, days, notes))
                 alike = self._compare(result, emails)
                 if self.sorting is not slot:
                     return result
                 self._alike = alike
-                self._sorted = self._state(emails)
-                # A refresh in the meantime may have brought new mail.
+                self._sorted = state
+                # A refresh in the meantime may have brought new mail, or the user may have changed a note.
                 if self.mails.value is None or self._state(self.mails.value) == self._sorted:
                     return result
 
         self._start(slot, sort)
 
-    @staticmethod
-    def _state(found: FoundEmails) -> tuple[object, ...]:
-        return (datetime.now().date(), *(email.id for email in found.emails))
+    def _state(self, found: FoundEmails) -> tuple[object, ...]:
+        return (datetime.now().date(), self._notes_version, *(email.id for email in found.emails))
 
     def _read_github(self) -> GitHubUpdate:
         now = datetime.now().astimezone()
@@ -1119,6 +1126,11 @@ class Desk:
             )
         )
         return summary.model_copy(update={"outside_problem": problem})
+
+
+def _is_from(note: str, suggested: str) -> bool:
+    """Whether the user saved the suggestion, perhaps with changes, and not something of their own."""
+    return bool(suggested) and difflib.SequenceMatcher(None, note, suggested).ratio() > 0.5
 
 
 _AGAIN = SUMMARY_VERDICTS - {Verdict.GOOD}

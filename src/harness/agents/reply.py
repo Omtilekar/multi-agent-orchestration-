@@ -188,16 +188,11 @@ class ReplyWriter:
         """`habits` are how the user changed earlier drafts, and `notes` what they want the AI to remember."""
         if is_withheld(email):
             raise ValueError("no model may read this email")
-        max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
-        max_bytes -= len(notes.prompt.encode())
-        if max_bytes <= 0:
-            raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the reply agent")
         self._run = run
         self._email = email
         self._habits = habits
-        self._notes = notes
         self._by_hand: list[str] = []
-        self._view = whole_view(email, run, max_bytes)
+        self.use_notes(notes)
         self._doubts: list[str] | None = None
         self._outline: OutlineReport | None = None
         self._said: list[str] = []
@@ -218,6 +213,16 @@ class ReplyWriter:
             OutlineReport,
             MAX_OUTPUT_TOKENS,
         )
+
+    def use_notes(self, notes: ReplyNotes) -> None:
+        """For the next draft. The user may have changed or deleted some."""
+        run = self._run
+        max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
+        max_bytes -= len(notes.prompt.encode())
+        if max_bytes <= 0:
+            raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the reply agent")
+        self._notes = notes
+        self._view = whole_view(self._email, run, max_bytes)
 
     async def write(self, wish: str) -> ReplyDraft:
         """The first wish is the rough idea, which may be empty. Later ones change the last draft."""

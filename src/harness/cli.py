@@ -697,7 +697,9 @@ def _remember(book: NoteBook, text: str) -> None:
     except sqlite3.Error as error:
         print(f"Not saved: {type(error).__name__}.")
     else:
-        print("Saved. You can change or delete it in Profile, Memory on the home page.")
+        _print(
+            f'Saved: "{_line(text)}". You can change or delete it in Profile, Memory on the home page.'
+        )
 
 
 def _no_memory(error: ModelCallError, settings: LlmSettings) -> str:
