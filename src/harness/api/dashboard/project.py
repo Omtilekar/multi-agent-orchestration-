@@ -108,7 +108,14 @@ AGENT_NAMES = {
     part.key: part.name
     for part in PARTS
     if part.key in {"planner", "email", "news", "chat", "critic", "synthesizer"}
-} | {"reply": "Reply agent", "slack": "Slack agent"}
+} | {
+    "reply": "Reply agent",
+    "slack": "Slack agent",
+    "summary": "Summary agent",
+    "meetings": "Meeting agent",
+    "calendar": "Google Calendar",
+    "github": "GitHub update",
+}
 
 
 @dataclass(frozen=True)

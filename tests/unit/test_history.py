@@ -224,3 +224,24 @@ def test_totals_count_each_run_and_email_once(
     totals = history.totals(NOW - timedelta(days=7))
     assert (totals.runs, totals.tool_calls, totals.model_calls, totals.withheld) == (2, 1, 0, 1)
     assert [(day.runs, day.failed) for day in totals.days] == [(2, 1)]
+
+
+def test_agents_at_work_come_first_and_old_tasks_do_not_count(tmp_path: Path) -> None:
+    made_up, now = MadeUpHistory(tmp_path / "harness.db"), datetime.now(UTC)
+    minute = timedelta(minutes=1)
+    made_up.task("old", now - timedelta(days=9), agent="news")
+    made_up.task("a", now - 9 * minute, agent="email", seconds=10)
+    made_up.task("b", now - 8 * minute, agent="email", seconds=20)
+    made_up.task("c", now - 7 * minute, agent="email", seconds=500, status=TaskStatus.FAILED)
+    made_up.task("d", now - 200 * minute, agent="planner", status=TaskStatus.RUNNING)
+    made_up.task("e", now - 6 * minute, agent="critic", status=TaskStatus.RUNNING)
+    made_up.task("f", now - 5 * minute, agent="critic", seconds=30)
+
+    found = HistoryRepository(made_up.database).agents(now - timedelta(days=7))
+
+    assert [agent.agent for agent in found] == ["critic", "email", "planner"]
+    critic, email, planner = found
+    assert (critic.status, critic.run_id, critic.tasks) == ("running", "e", 2)
+    assert (email.status, email.run_id, email.failed) == ("failed", "c", 1)
+    assert email.average_s == pytest.approx(15, abs=0.01)
+    assert (planner.status, planner.failed, planner.average_s) == ("unfinished", 1, None)

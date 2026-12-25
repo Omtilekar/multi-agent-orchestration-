@@ -8,6 +8,7 @@ from enum import StrEnum
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt
 
 from harness.schemas.email import EmailSource
+from harness.schemas.task import TaskStatus
 
 
 class _HistoryModel(BaseModel):
@@ -85,6 +86,22 @@ class CallEntry(_HistoryModel):
     result_sha256: str | None
     error_type: str | None
     finished_at: AwareDatetime
+
+
+class AgentActivity(_HistoryModel):
+    """What one agent did in a period."""
+
+    agent: str
+    status: RunStatus | TaskStatus
+    """Of the task that it works on, or else of its last one."""
+    run_id: str
+    goal: str = Field(repr=False)
+    active_at: AwareDatetime
+    tasks: NonNegativeInt
+    failed: NonNegativeInt
+    """Failed or unfinished."""
+    average_s: NonNegativeFloat | None
+    """None if no task was completed."""
 
 
 class DayCount(_HistoryModel):

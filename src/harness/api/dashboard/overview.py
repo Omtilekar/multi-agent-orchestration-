@@ -48,7 +48,7 @@ def _opening(shell: Shell) -> Markup:
             element(
                 "div",
                 shell.play_button(),
-                element("a", "See the runs", href="/runs", class_="button"),
+                element("a", "See the runs", href=shell.url("/runs"), class_="button"),
                 github_link("Code on GitHub", "button"),
                 class_="actions",
             ),

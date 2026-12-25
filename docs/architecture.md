@@ -210,6 +210,10 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Important people** (`pages.important_ids`): code marks mail and Slack messages of the people that the user named, whatever the model says, but no
   adverts and nothing suspicious.
 - **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.
+- **Two modes** (ADR 0020): `Desk.technical` holds the switch of the Profile page and the options that only the technical mode has, saved as `technical`
+  in the table `settings`. `with_options` lays them over the settings of the installation for each run. `words.py` says what went wrong in the simple mode.
+- **Agents tab** (`agents.py`), only in the technical mode: `HistoryRepository.agents` tells what each agent does, and the pages of the dashboard are shown under
+  `/agents`, in the frame of the home page (`HomeShell`).
 - **Without a terminal:** `harness.start` is what the icon runs. `core/one_copy.py` lets a second start wake the first, `core/windows_start.py` holds the
   choice to open with Windows, and the page has a Quit button (ADR 0018).
 - **The AI:** `llm/setup.py` finds out whether Ollama and the model are there, and `/ai` (`engine.py`) installs them after a click.
@@ -238,7 +242,7 @@ the records, `app.py` picks the page, `pages.py` and `html.py` write it, and `se
 ## Database
 One SQLite file, `harness.db` (`demo.db` for all runs with `--fake`) in `HARNESS_DATA_DIR` (default `data/`; a relative folder starts at the project
 root). Each entry point opens `Database(database_path())` once and builds the repositories on it. Every
-transaction uses its own connection, so threads and event loops can share them. Schema changes are
+transaction uses its own connection, so threads and event loops can share them. Writers of one process take turns in the order they asked. Schema changes are
 appended to `_MIGRATIONS` in `harness.storage.database` and run at the next start.
 
 - **Audit log:** `AuditRepository` is the recorder for `LocalLlm`. Tool calls are written by
@@ -274,3 +278,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0017 Pop-ups through Windows PowerShell](decisions/0017-pop-ups-through-windows-powershell.md)
 - [0018 One setup file for Windows](decisions/0018-setup-file-for-windows.md)
 - [0019 The user can add a meeting to their calendar](decisions/0019-user-adds-meetings-to-the-calendar.md)
+- [0020 Two modes in one app](decisions/0020-two-modes-in-one-app.md)

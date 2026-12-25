@@ -48,6 +48,12 @@ _LOOKS = {
 class Shell:
     demo: bool = False
     """The records are made up. The pages say so, and offer to play a sample run."""
+    base: str = ""
+    """Where the pages are, if they are a part of another app. Such as `/agents`."""
+
+    def url(self, path: str) -> str:
+        """The address of a page of the dashboard. `path` starts with a slash."""
+        return self.base + path
 
     def page(
         self, title: str, current: str | None, *content: Child, reload_after: int | None = None
@@ -56,7 +62,7 @@ class Shell:
         address of the page in the menu. `reload_after` is in seconds."""
         pages = {"/": "Overview", **{f"/{view}": name for view, name in TITLES.items()}}
         links = [
-            element("a", name, href=url, aria_current="page" if url == current else None)
+            element("a", name, href=self.url(url), aria_current="page" if url == current else None)
             for url, name in pages.items()
         ]
         data = "Made-up data" if self.demo else "Your data"
@@ -68,13 +74,13 @@ class Shell:
             element("meta", name="google", content="notranslate"),
             element("meta", http_equiv="refresh", content=reload_after) if reload_after else None,
             element("title", f"{title} · local-harness"),
-            element("link", rel="stylesheet", href="/style.css"),
+            element("link", rel="stylesheet", href=self.url("/style.css")),
         )
         body = element(
             "body",
             element(
                 "header",
-                element("a", "local-harness", href="/", class_="brand"),
+                element("a", "local-harness", href=self.url("/"), class_="brand"),
                 element("nav", *links, aria_label="Pages of the dashboard"),
                 element("span", data, class_="data made-up" if self.demo else "data"),
                 github_link("GitHub"),
@@ -93,7 +99,7 @@ class Shell:
         if not self.demo:
             return None
         button = element("button", "Play a sample run", type="submit", class_="primary")
-        return element("form", button, method="post", action="/play", class_="play")
+        return element("form", button, method="post", action=self.url("/play"), class_="play")
 
 
 def github_link(text: str, class_: str = "github") -> Markup:

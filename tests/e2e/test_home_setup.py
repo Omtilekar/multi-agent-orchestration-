@@ -10,7 +10,7 @@ from harness.api.home.profile import Startup
 from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
 from harness.llm.setup import ModelSetup, Stage, State
-from harness.schemas import HomeSettings
+from harness.schemas import HomeSettings, TechnicalSettings
 
 
 class QuietDesk:
@@ -19,6 +19,8 @@ class QuietDesk:
     settings = HomeSettings(name="Om", cards=())
     updated_at = None
     accounts: dict[str, object] = {}  # noqa: RUF012
+
+    technical = TechnicalSettings()
 
     def __getattr__(self, name: str) -> object:
         class Empty:

@@ -30,6 +30,7 @@ from harness.agents.reply import ReplyWriter, is_withheld
 from harness.agents.run import Run
 from harness.agents.summary import summarize_email
 from harness.api.home.accounts import Account, SavedButFailedError
+from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
 from harness.connectors.github import GitHub
 from harness.connectors.news import NewsClient, open_news
@@ -56,6 +57,7 @@ from harness.schemas import (
     NewsSummary,
     ProposedTime,
     ReplyDraft,
+    TechnicalSettings,
 )
 from harness.storage import Database, SettingsRepository
 
@@ -68,6 +70,7 @@ MAX_RETRIES = 3
 SETTINGS = "home"
 CALENDAR_DAYS = 30
 """From now on."""
+TECHNICAL = "technical"
 READ_MAILS = "read_mails"
 MAX_READ_MAILS = 2000
 """The ones marked last. Only their IDs are kept."""
@@ -186,6 +189,7 @@ class Desk:
         self._sources = sources
         self._saved = SettingsRepository(sources.database)
         self.settings = self._load_settings()
+        self.technical = self._load_technical()
         self._read = (self._saved.get(READ_MAILS) or "").split()
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
@@ -215,6 +219,10 @@ class Desk:
         self._added_count = 0
         """Stay here even when they are too old for the list, so that no draft is lost."""
         self._articles: dict[str, Slot[NewsSummary]] = {}
+
+    @property
+    def database(self) -> Database:
+        return self._sources.database
 
     def refresh(self, card: Card | None = None) -> None:
         """Get everything again, or one part. Parts that are still on their way are left alone."""
@@ -331,6 +339,20 @@ class Desk:
         except ValidationError:  # written by another version
             logger.warning("the saved settings of the home page could not be read")
             return self._sources.first_settings
+
+    def _load_technical(self) -> TechnicalSettings:
+        saved = self._saved.get(TECHNICAL)
+        try:
+            return TechnicalSettings.model_validate_json(saved) if saved else TechnicalSettings()
+        except ValidationError:  # written by another version
+            logger.warning("the saved technical settings could not be read")
+            return TechnicalSettings()
+
+    def change_technical(self, new: TechnicalSettings) -> None:
+        """The next run uses it."""
+        self._saved.set(TECHNICAL, new.model_dump_json())
+        self._sorted = ()  # the next refresh sorts again, as more mail may fit now
+        self.technical = new
 
     def change_settings(self, new: HomeSettings) -> None:
         self._saved.set(SETTINGS, new.model_dump_json())
@@ -510,7 +532,7 @@ class Desk:
                     reply.note = "Say what should change."
                     return
                 if len(text.encode()) > MAX_CHANGE_BYTES:
-                    reply.note = "The draft is too long for the model. Change it by hand."
+                    reply.note = "The draft is too long for the AI. Change it by hand."
                     return
             self._drafted[email.id] = email
 
@@ -522,7 +544,7 @@ class Desk:
             if first:
                 reply.idea = wish
             elif draft.text == text:
-                reply.note = "The model changed nothing. Say it in other words, or change the text."
+                reply.note = "The AI changed nothing. Say it in other words, or change the text."
             reply.text, reply.wish = draft.text, ""
             return draft
 
@@ -566,7 +588,10 @@ class Desk:
         self._tell()
 
     def explain(self, error: Exception) -> str:
-        return str(error) if isinstance(error, HomeError) else self._sources.explain(error)
+        if isinstance(error, HomeError):
+            return str(error)
+        text = self._sources.explain(error)
+        return text if self.technical.on else explain_simply(error, text)
 
     def _read_mail(self) -> FoundEmails:
         slot = self.mails
@@ -816,7 +841,7 @@ class Desk:
     def _sum_up(self, headline: Headline) -> NewsSummary:
         article = self._news_room.read_article(headline.id)
         if not article.text:
-            raise HomeError("The site does not let the harness read this one. Open the article.")
+            raise HomeError("The site does not let this app read this one. Open the article.")
         run = self._sources.new_run()
         return asyncio.run(
             summarize_article(

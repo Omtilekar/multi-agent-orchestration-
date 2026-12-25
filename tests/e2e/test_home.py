@@ -14,6 +14,7 @@ from functools import partial
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import pytest
@@ -107,6 +108,7 @@ class StubOllama(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.answers = dict(ANSWERS)
         self.prompts: list[str] = []
+        self.requests: list[dict[str, Any]] = []
         self.down = False
         self.wait = threading.Event()
         self.wait.set()
@@ -124,6 +126,7 @@ class _Handler(BaseHTTPRequestHandler):
         if "messages" in request:
             prompt = "\n".join(message["content"] for message in request["messages"])
             self.server.prompts.append(prompt)
+            self.server.requests.append(request)
             self.server.wait.wait(10)
             starts = [start for start in self.server.answers if prompt.startswith(start)]
             answer = self.server.answers[starts[0]] if starts else _other(prompt)
@@ -258,6 +261,7 @@ type Open = Callable[..., Page]
 @pytest.fixture
 def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Iterator[Open]:
     servers: list[LocalServer] = []
+    desks: list[Desk] = []
 
     def open_page(**changes: object) -> Page:
         ready = cli._prepare(fake=True)
@@ -277,8 +281,9 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
         copied: list[str] = []
         copy = changes.pop("copy", copied.append)
         desk = Desk(Sources(**{**sources, **changes}))  # type: ignore[arg-type]
+        desks.append(desk)
         desk.refresh()
-        server = LocalServer(Home(desk, copy=copy, made_up=True))  # type: ignore[arg-type]
+        server = LocalServer(Home(desk, copy=copy, made_up=True, llm=settings))  # type: ignore[arg-type]
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         servers.append(server)
         return Page(server, desk, copied)
@@ -287,6 +292,12 @@ def open_page(ollama: StubOllama, portal: BlockingPortal, tmp_path: Path) -> Ite
     for server in servers:
         server.shutdown()
         server.server_close()
+    # Else the next tests wait for its model calls, which take long on Windows once the stub is gone.
+    ollama.wait.set()
+    deadline = time.monotonic() + 30
+    while any(slot.busy for desk in desks for slot in (desk.mails, desk.sorting, desk.looking)):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
 @pytest.fixture
@@ -379,7 +390,7 @@ def test_a_failed_draft_keeps_what_was_typed(page: Page, ollama: StubOllama) -> 
     page.settled(address)
     ollama.down = True
     text = page.post(f"{address}/reply", wish=IDEA)
-    assert "Is Ollama running" in text and f'value="{IDEA}"' in text
+    assert "The AI on this PC does not answer" in text and f'value="{IDEA}"' in text
     ollama.down = False
     text = page.post(f"{address}/reply", wish=IDEA)
     assert BODY in text and f'value="{IDEA}"' not in text
@@ -390,7 +401,7 @@ def test_a_draft_that_is_too_long_for_the_model_is_kept(page: Page, ollama: Stub
     page.settled(address)
     page.post(f"{address}/reply", wish=IDEA)
     text = page.post(f"{address}/reply", wish="shorter", text="long " * 1000)
-    assert "too long for the model" in text and "long long" in text and 'value="shorter"' in text
+    assert "too long for the AI" in text and "long long" in text and 'value="shorter"' in text
     assert not ollama.asked("You change")
 
 
@@ -506,7 +517,7 @@ def test_without_a_model_the_mail_is_still_there(page: Page, ollama: StubOllama)
     ollama.down = True
     address = page.mail("Invitation: Pilot review")
     text = page.settled(address)
-    assert "Is Ollama running" in text and "Try again" in text
+    assert "The AI on this PC does not answer" in text and "Try again" in text
     ollama.down = False
     assert SUMMARY in page.post(f"{address.split('?')[0]}/again")
 
@@ -514,7 +525,7 @@ def test_without_a_model_the_mail_is_still_there(page: Page, ollama: StubOllama)
 def test_mail_that_cannot_be_sorted_is_shown_unsorted(open_page: Open, ollama: StubOllama) -> None:
     ollama.down = True
     text = open_page().settled("/")
-    assert "Not sorted by importance." in text and "Is Ollama running" in text
+    assert "Not sorted by importance." in text and "The AI on this PC does not answer" in text
     assert "Re: Vendor contract" in text and "important</b>" not in text
 
 
@@ -545,7 +556,7 @@ def test_old_mail_stays_when_a_refresh_fails(page: Page) -> None:
 
     object.__setattr__(page.desk._sources, "new_run", offline)
     text = page.post("/refresh")
-    assert "Cannot reach Google" in text and "What you see is from before." in text
+    assert "Gmail cannot be reached" in text and "What you see is from before." in text
     assert "Re: Vendor contract" in text
     assert 'href="/profile/slack"' in text and "sign-in to Slack has ended" in text
 

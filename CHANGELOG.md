@@ -6,9 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- A setting could fail to save while the agents were busy writing their records: writers now take turns (task 024).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- The home page has a simple and a technical mode. The technical one adds an Agents tab (what each agent does, runs, tasks, audit log, critic flags) and
+  options for the AI. The simple one, which it starts in, explains problems without technical words (task 024).
 - Google Calendar on the home page: the next 30 days, and meetings that people suggest in a mail. One click adds such a meeting to the calendar, with a
   reminder 10 minutes before. `harness --login calendar`, or Profile on the page. Setup: docs/calendar-setup.md (task 023).
 - A checkbox on every mail of the home page to mark it as read, which highlights it, and a star on every important mail.

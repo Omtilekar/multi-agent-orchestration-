@@ -60,6 +60,7 @@ For a GitHub update every morning, follow [docs/github-setup.md](docs/github-set
 
 For your day on one page, run `uv run harness --home`: cards for mail, AI news, GitHub, Slack and your calendar. Click a mail for a summary and a
 reply draft to copy. It works on this PC only and closes with Ctrl+C. With `--fake`, everything in it is made up.
+It starts in a simple mode. The technical mode, on its Profile page, also shows what each agent does and has options for the AI.
 
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this
 PC only, and closes with Ctrl+C. To show the project to others, use `uv run harness --dashboard --fake`: all runs in it are made up,

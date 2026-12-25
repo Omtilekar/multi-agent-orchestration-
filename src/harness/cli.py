@@ -50,6 +50,7 @@ from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
 from harness.api.home.notices import Notices
 from harness.api.home.profile import Startup
+from harness.api.home.technical import with_options
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.calendar import (
     CalendarError,
@@ -1122,7 +1123,7 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     def new_run() -> Run:
         """With the model that the user has chosen by now."""
         chosen = LlmSettings(**{**settings.model_dump(), "model": f"ollama_chat/{ai.model}"})
-        return _new_run(chosen, database, token)
+        return _new_run(with_options(chosen, desk.technical), database, token)
 
     accounts = real_accounts(
         gmail=gmail,
@@ -1174,6 +1175,7 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                 copy=copy if can_copy() else None,
                 made_up=fake,
                 test_notice=partial(_try_notice, notices) if can_notify() else None,
+                llm=settings,
                 ai=ai,
                 pc=look_at_pc(),
                 save_model=partial(saved.set, CHOSEN_MODEL),

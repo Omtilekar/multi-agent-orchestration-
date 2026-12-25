@@ -76,7 +76,7 @@ class Filters:
 def runs_page(shell: Shell, filters: Filters, page: HistoryPage[RunSummary]) -> str:
     today = datetime.now().astimezone().date()
     days = [
-        join(element("h2", _day(day, today)), element("ol", *map(_run_item, runs), class_="runs"))
+        join(element("h2", _day(day, today)), run_list(shell, runs))
         for day, runs in groupby(page.entries, lambda run: run.started_at.astimezone().date())
     ]
     return _list_page(shell, filters, page, join(*days))
@@ -90,22 +90,22 @@ def tasks_page(shell: Shell, filters: Filters, page: HistoryPage[Task]) -> str:
         rows.append(
             (
                 moment(task.created_at),
-                element("a", _short(task.goal), href=_run_url(task.run_id)),
+                element("a", _short(task.goal), href=run_url(shell, task.run_id)),
                 agent_name(task.agent),
                 status_with_error(RunStatus.UNFINISHED if old else task.status, task.error_type),
                 took((task.finished_at - since).total_seconds()) if task.finished_at else "-",
             )
         )
-    table = _table(["Created", "Goal", "Agent", "Status", "#Took"], rows)
-    return _list_page(shell, filters, page, table)
+    shown = table(["Created", "Goal", "Agent", "Status", "#Took"], rows)
+    return _list_page(shell, filters, page, shown)
 
 
 def calls_page(shell: Shell, filters: Filters, page: HistoryPage[CallEntry]) -> str:
-    return _list_page(shell, filters, page, _call_table(page.entries, link=True))
+    return _list_page(shell, filters, page, _call_table(page.entries, shell))
 
 
 def flags_page(shell: Shell, filters: Filters, page: HistoryPage[FlagEntry]) -> str:
-    return _list_page(shell, filters, page, _flag_table(page.entries, link=True))
+    return _list_page(shell, filters, page, _flag_table(page.entries, shell))
 
 
 _SETTLED = timedelta(seconds=3)
@@ -131,7 +131,7 @@ def run_page(
         ("Critic flags", str(run.flags)),
     ]
     content: list[Child] = [
-        element("a", "All runs", href="/runs", class_="back"),
+        element("a", "All runs", href=shell.url("/runs"), class_="back"),
         element("h1", run.goal or NO_GOAL),
         element(
             "p",
@@ -148,7 +148,7 @@ def run_page(
         element(
             "div",
             element("h2", "Who worked when"),
-            None if reload else element("a", "Replay", href=_run_url(run.run_id)),
+            None if reload else element("a", "Replay", href=run_url(shell, run.run_id)),
             shell.play_button(),
             class_="title",
         ),
@@ -163,7 +163,7 @@ def run_page(
         ),
     ]
     if flags:
-        content += [element("h2", "What the critic flagged"), _flag_table(flags, link=False)]
+        content += [element("h2", "What the critic flagged"), _flag_table(flags)]
     if tasks:
         content += [
             element("h2", "Step by step"),
@@ -174,7 +174,7 @@ def run_page(
             element(
                 "details",
                 element("summary", f"All {count(len(calls), 'tool and model call')}"),
-                _call_table(calls, link=False),
+                _call_table(calls),
             )
         )
     return shell.page(
@@ -196,11 +196,15 @@ def list_url(filters: Filters, page: int = 1) -> str:
     return f"/{filters.view}{'?' if query else ''}{query}"
 
 
-def _run_url(run_id: str) -> str:
-    return f"/runs/{quote(run_id, safe='')}"
+def run_url(shell: Shell, run_id: str) -> str:
+    return shell.url(f"/runs/{quote(run_id, safe='')}")
 
 
-def _run_item(run: RunSummary) -> Markup:
+def run_list(shell: Shell, runs: Iterable[RunSummary]) -> Markup:
+    return element("ol", *(_run_item(shell, run) for run in runs), class_="runs")
+
+
+def _run_item(shell: Shell, run: RunSummary) -> Markup:
     facts = [took(_seconds(run)), count(run.tool_calls + run.model_calls, "call")]
     flags = element("span", count(run.flags, "flag"), class_="flags") if run.flags else None
     return element(
@@ -214,7 +218,7 @@ def _run_item(run: RunSummary) -> Markup:
                 "span", *(element("span", agent_name(name)) for name in run.agents), class_="path"
             ),
             element("span", flags, " · ".join(facts), class_="facts"),
-            href=_run_url(run.run_id),
+            href=run_url(shell, run.run_id),
         ),
     )
 
@@ -233,12 +237,13 @@ def _steps(run: RunSummary, tasks: Sequence[Task]) -> Iterable[Markup]:
         )
 
 
-def _call_table(calls: Iterable[CallEntry], *, link: bool) -> Markup:
+def _call_table(calls: Iterable[CallEntry], links: Shell | None = None) -> Markup:
+    """With `links`, each call leads to its run."""
     rows: list[Row] = [
         (
             moment(call.finished_at),
             call.kind,
-            _name(call, link=link),
+            _name(call, links),
             agent_name(call.agent) if call.agent else "-",
             status_with_error(call.status, call.error_type),
             took(call.duration_s),
@@ -246,22 +251,23 @@ def _call_table(calls: Iterable[CallEntry], *, link: bool) -> Markup:
         )
         for call in calls
     ]
-    return _table(["Finished", "Kind", "Name", "Agent", "Status", "#Took", "Details"], rows)
+    return table(["Finished", "Kind", "Name", "Agent", "Status", "#Took", "Details"], rows)
 
 
-def _flag_table(flags: Iterable[FlagEntry], *, link: bool) -> Markup:
+def _flag_table(flags: Iterable[FlagEntry], links: Shell | None = None) -> Markup:
+    """With `links`, each flag leads to its run."""
     rows: list[Row] = [
         (
             moment(entry.flag.created_at),
             badge(entry.flag.kind),
-            element("a", entry.flag.detail, href=_run_url(entry.flag.run_id))
-            if link
+            element("a", entry.flag.detail, href=run_url(links, entry.flag.run_id))
+            if links
             else entry.flag.detail,
             _email(entry),
         )
         for entry in flags
     ]
-    return _table(["Time", "Kind", "Finding", "Email"], rows)
+    return table(["Time", "Kind", "Finding", "Email"], rows)
 
 
 def _email(entry: FlagEntry) -> Child:
@@ -272,9 +278,9 @@ def _email(entry: FlagEntry) -> Child:
     return "-"
 
 
-def _name(call: CallEntry, *, link: bool) -> Child:
-    if link and call.run_id:
-        return element("a", call.name, href=_run_url(call.run_id))
+def _name(call: CallEntry, links: Shell | None) -> Child:
+    if links and call.run_id:
+        return element("a", call.name, href=run_url(links, call.run_id))
     return call.name
 
 
@@ -308,7 +314,7 @@ def _list_page[Entry: BaseModel](
 ) -> str:
     title = TITLES[filters.view]
     if page.entries:
-        found = join(shown, _pager(filters, page))
+        found = join(shown, _pager(shell, filters, page))
     else:
         found = element("p", "Nothing found for these filters.", class_="empty")
     return shell.page(
@@ -318,7 +324,7 @@ def _list_page[Entry: BaseModel](
             "section",
             element("div", element("h1", title), shell.play_button(), class_="title"),
             element("p", _ABOUT[filters.view], class_="lead"),
-            _filter_form(filters),
+            _filter_form(shell, filters),
             element("p", f"{page.total:,} found", class_="count"),
             found,
             class_="band list",
@@ -326,7 +332,7 @@ def _list_page[Entry: BaseModel](
     )
 
 
-def _filter_form(filters: Filters) -> Markup:
+def _filter_form(shell: Shell, filters: Filters) -> Markup:
     label = "Kind" if filters.view is View.FLAGS else "Status"
     statuses = {"": "All", **{status: status for status in STATUSES[filters.view]}}
     return element(
@@ -350,9 +356,9 @@ def _filter_form(filters: Filters) -> Markup:
         _select("Period", "period", PERIODS, filters.period),
         _select(label, "status", statuses, filters.status or ""),
         element("button", "Search", type="submit"),
-        element("a", "Clear", href=f"/{filters.view}"),
+        element("a", "Clear", href=shell.url(f"/{filters.view}")),
         method="post",
-        action="/search",
+        action=shell.url("/search"),
         role="search",
         class_="filters",
     )
@@ -366,14 +372,16 @@ def _select(label: str, name: str, options: dict[str, str], chosen: str) -> Mark
     return element("label", label, element("select", *shown, name=name))
 
 
-def _pager[Entry: BaseModel](filters: Filters, page: HistoryPage[Entry]) -> Markup | None:
+def _pager[Entry: BaseModel](
+    shell: Shell, filters: Filters, page: HistoryPage[Entry]
+) -> Markup | None:
     if page.pages == 1:
         return None
 
     def link(text: str, number: int) -> Markup:
         if not 1 <= number <= page.pages:
             return element("span", text)
-        return element("a", text, href=list_url(filters, number))
+        return element("a", text, href=shell.url(list_url(filters, number)))
 
     return element(
         "nav",
@@ -385,7 +393,7 @@ def _pager[Entry: BaseModel](filters: Filters, page: HistoryPage[Entry]) -> Mark
     )
 
 
-def _table(heads: Sequence[str], rows: Iterable[Row]) -> Markup:
+def table(heads: Sequence[str], rows: Iterable[Row]) -> Markup:
     """A name with # in front marks a column of numbers."""
     classes = ["number" if head.startswith("#") else None for head in heads]
     head_cells = [

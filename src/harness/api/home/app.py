@@ -13,12 +13,14 @@ from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import engine, pages, profile
+from harness.api.home import engine, pages, profile, technical
 from harness.api.home.accounts import Account
+from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
 from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
+from harness.llm import LlmSettings
 from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup
 from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent
@@ -27,6 +29,7 @@ from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 logger = logging.getLogger(__name__)
 
 _CSS = Path(__file__).with_name("static") / "home.css"
+_AGENTS_CSS = _CSS.with_name("agents.css")
 MAX_REPLY_CHARS = 10_000
 
 
@@ -40,6 +43,7 @@ class Home:
         copy: Callable[[str], None] | None = None,
         made_up: bool = False,
         test_notice: Callable[[], str] | None = None,
+        llm: LlmSettings | None = None,
         ai: ModelSetup | None = None,
         pc: Pc | None = None,
         save_model: Callable[[str], None] = lambda model: None,
@@ -48,12 +52,15 @@ class Home:
     ) -> None:
         """`copy` puts text on the clipboard of this PC. None if that does not work here. `test_notice` shows a
         pop-up and returns what to say about it, also None if there are none. `startup` is the
-        choice to open with Windows, also None if there is none. `close` ends the app soon after the call."""
+        choice to open with Windows, also None if there is none. `close` ends the app soon after the call.
+        `llm` are the settings of the installation, for the technical options."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
         self._test_notice = test_notice
+        self._llm = llm
         self._note = ""
+        self._agents = AgentPages(desk.database, lambda: self._frame(pages.AGENTS_PATH))
         self._ai = ai
         self._pc = pc or Pc()
         self._save_model = save_model
@@ -61,6 +68,7 @@ class Home:
         self._close = close
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
         self._files = {"home.css": ("text/css; charset=utf-8", _CSS.read_bytes()), **fonts}
+        self._files["agents.css"] = ("text/css; charset=utf-8", _AGENTS_CSS.read_bytes())
 
     def get(self, target: str) -> Response:
         try:
@@ -73,7 +81,7 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", "try-notice" | "delete-records" | "startup"]
+                | ["profile", "try-notice" | "delete-records" | "startup" | "mode" | "options"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
@@ -81,6 +89,8 @@ class Home:
                 | ["mail", _, "again" | "reply" | "copy" | "important" | "read" | "meeting"]
             ):
                 return True
+            case ["agents", *_]:
+                return self._desk.technical.on and self._agents.takes(_after_agents(target))
         return False
 
     def post(self, target: str, form: Mapping[str, str]) -> Response:
@@ -95,7 +105,9 @@ class Home:
 
     def _failed(self, error: Exception) -> Response:
         logger.error("home page failed: %s", type(error).__name__)
-        text = f"This page could not be made: {type(error).__name__}."
+        text = "This page could not be made. Go back and try again."
+        if self._desk.technical.on:
+            text = f"This page could not be made: {type(error).__name__}."
         return Response(500, self.message("Something went wrong", text))
 
     def _frame(self, current: str | None) -> pages.Frame:
@@ -121,6 +133,11 @@ class Home:
             case [name] if name in pages.LISTS:
                 text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
                 return Response(200, self.message("Switched off", text))
+            case ["agents", *_] if desk.technical.on:
+                return self._agents.get(_after_agents(target))
+            case ["agents", *_]:
+                text = "This page belongs to the technical mode. Switch that on in Profile."
+                return Response(200, self.message("Switched off", text))
             case ["profile"]:
                 note, self._note = self._note, ""
                 page = profile.profile_page(
@@ -128,6 +145,7 @@ class Home:
                     saved=parts.query == "saved",
                     note=note,
                     can_notify=self._test_notice is not None,
+                    llm=self._llm_now(),
                     startup=self._startup,
                     can_close=self._close is not None,
                     model=self._ai.model if self._ai else None,
@@ -166,7 +184,8 @@ class Home:
                 card = form.get("card", "")
                 desk.refresh(Card(card) if card in desk.settings.cards else None)
                 back = form.get("back", "").removeprefix("/")
-                return Response(303, location=f"/{back}" if back in desk.settings.cards else "/")
+                known = back in desk.settings.cards or f"/{back}" == pages.AGENTS_PATH
+                return Response(303, location=f"/{back}" if known else "/")
             case ["profile"]:
                 settings = profile.read_settings(form, desk.settings)
                 if settings is None:
@@ -174,6 +193,21 @@ class Home:
                     return Response(400, self.message("Not saved", text))
                 desk.change_settings(settings)
                 return Response(303, location="/profile?saved#settings")
+            case ["agents", *_] if desk.technical.on:
+                return self._agents.post(_after_agents(target), form)
+            case ["profile", "mode"]:
+                on = "on" in form
+                desk.change_technical(desk.technical.model_copy(update={"on": on}))
+                self._note = f"You are now in the {'technical' if on else 'simple'} mode."
+                return Response(303, location="/profile")
+            case ["profile", "options"] if self._llm and desk.technical.on:
+                options = technical.read_options(form, self._llm)
+                if options is None:
+                    text = "These options do not fit, so nothing was saved. Go back and try again."
+                    return Response(400, self.message("Not saved", text))
+                desk.change_technical(options)
+                self._note = "The AI options are saved. They count for new work. An open reply draft keeps the old ones."
+                return Response(303, location="/profile")
             case ["profile", "try-notice"]:
                 self._note = self._test_notice() if self._test_notice else ""
                 return Response(303, location="/profile")
@@ -217,6 +251,12 @@ class Home:
                 return Response(303, location=f"/mail/{key}{back}")
         text = "This is no longer here. Go back to the start."
         return Response(404, self.message("Not found", text))
+
+    def _llm_now(self) -> LlmSettings | None:
+        """With the model that the user chose."""
+        if self._llm is None or self._ai is None:
+            return self._llm
+        return self._llm.model_copy(update={"model": f"ollama_chat/{self._ai.model}"})
 
     def _account(self, address: str) -> Account | None:
         accounts = self._desk.accounts.values()
@@ -279,6 +319,10 @@ def read_event(key: str, form: Mapping[str, str]) -> NewEvent | None:
     except (ValueError, OverflowError, OSError):  # pydantic's error is a ValueError too
         return None
     return event if event.starts_at > datetime.now().astimezone() else None
+
+
+def _after_agents(target: str) -> str:
+    return target.removeprefix(pages.AGENTS_PATH)
 
 
 def _behind(query: str) -> str:
