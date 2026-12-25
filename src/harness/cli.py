@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import _thread
 import argparse
 import asyncio
 import getpass
@@ -18,6 +19,7 @@ from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from threading import Timer
 from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
@@ -45,6 +47,7 @@ from harness.api.github_page import error_page, to_page, to_text
 from harness.api.home import Desk, Home, serve_home
 from harness.api.home.accounts import fake_accounts, real_accounts
 from harness.api.home.desk import Sources
+from harness.api.home.profile import Startup
 from harness.clipboard import ClipboardError, can_copy, copy
 from harness.connectors.calendar import (
     CalendarError,
@@ -102,13 +105,21 @@ from harness.connectors.slack.api import (
 from harness.core.daily import DailyError, next_start, start_daily, stop_daily
 from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
+from harness.core.hardware import look_at_pc
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
+from harness.core.windows_start import (
+    can_start_with_windows,
+    set_start_with_windows,
+    starts_with_windows,
+)
 from harness.env import load_env
 from harness.llm import LlmSettings, LocalEmbedder, ModelCallError
+from harness.llm.setup import ModelSetup
 from harness.memory import ChatMemory
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    Card,
     ChatAnswer,
     ChatContext,
     ChatTurn,
@@ -167,6 +178,8 @@ FAKE_CALENDAR = PROJECT_ROOT / "tests" / "fixtures" / "calendar" / "events.json"
 FAKE_GITHUB = PROJECT_ROOT / "tests" / "fixtures" / "github" / "update.json"
 
 DEFAULT_QUESTION = "What needs my attention?"
+CHOSEN_MODEL = "model"
+"""The name of the setting. Only the home page uses it: the commands take HARNESS_MODEL."""
 MAX_BRIEFING_DAYS = 7
 NO_AGENT = "None of the agents can answer that. They can look in your email inbox, in Slack, and at this week's AI news."
 _NAMES = {
@@ -321,6 +334,45 @@ def _quiet_adk() -> Iterator[None]:
     finally:
         adk.propagate = propagate
         adk.removeHandler(silence)
+
+
+def forget_sign_ins() -> bool:
+    """Before the app is uninstalled. One that fails does not stop the others. Returns False if the user has to
+    end an access at Google, Slack or GitHub by hand."""
+
+    def forget_github() -> bool:
+        store = WindowsTokenStore()
+        had_token = store.load() is not None
+        store.delete()
+        return not had_token  # GitHub has no way to end this kind of token from here
+
+    def forget_daily() -> bool:
+        stop_daily()
+        return True
+
+    def forget_calendar() -> bool:
+        """Google is told with Gmail, if both use the same app."""
+        calendar, gmail = calendar_store(), WindowsSignInStore()
+        events, mail = calendar.load(), gmail.load()
+        shared = events and mail and events.client_id == mail.client_id
+        return log_out_of_calendar(calendar, gmail) or bool(shared)
+
+    steps: tuple[Callable[[], bool], ...] = (
+        forget_calendar,  # before Gmail
+        lambda: log_out(WindowsSignInStore()),
+        lambda: log_out_of_slack(WindowsSlackStore()),
+        forget_github,
+        forget_daily,
+    )
+    all_ended = True
+    for sign_out in steps:
+        try:
+            ended = sign_out()
+        except Exception as error:  # whatever it is, the others must still be deleted
+            print(f"Not signed out: {type(error).__name__}", file=sys.stderr)
+            ended = False
+        all_ended = all_ended and ended
+    return all_ended
 
 
 def _sign_in() -> int:
@@ -1044,7 +1096,13 @@ def _open_dashboard(url: str, *, fake: bool) -> None:
     webbrowser.open(url)
 
 
-def _home(*, fake: bool) -> int:
+def home_without_terminal(opened: Callable[[str], None], *, fake: bool) -> int:
+    """For the desktop icon. `opened` gets the link, which holds the key. Problems go to stderr."""
+    with _quiet_adk():
+        return _home(fake=fake, opened=opened)
+
+
+def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     if (ready := _prepare(fake=fake)) is None:
         return 1
     settings, database = ready
@@ -1053,6 +1111,16 @@ def _home(*, fake: bool) -> int:
     token = None if fake else gmail_token
     calendar = calendar_store()
     events_token = calendar_token(calendar)
+    saved = SettingsRepository(database)
+    # Sorting the mail failed without the model, so it is done as soon as that is there.
+    ai = ModelSetup(settings, on_ready=lambda: desk.refresh(Card.MAILS))
+    ai.model = saved.get(CHOSEN_MODEL) or ai.model
+
+    def new_run() -> Run:
+        """With the model that the user has chosen by now."""
+        chosen = LlmSettings(**{**settings.model_dump(), "model": f"ollama_chat/{ai.model}"})
+        return _new_run(chosen, database, token)
+
     accounts = real_accounts(
         gmail=gmail,
         token=gmail_token,
@@ -1061,14 +1129,14 @@ def _home(*, fake: bool) -> int:
         secrets=secrets_dir(),
         slack=WindowsSlackStore(),
         github=github,
-        settings=SettingsRepository(database),
+        settings=saved,
         forget_github_page=lambda: _github_page_path(fake=False).unlink(missing_ok=True),
     )
     try:
         with start_blocking_portal() as portal:
             desk = Desk(
                 Sources(
-                    new_run=partial(_new_run, settings, database, token),
+                    new_run=new_run,
                     github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
                     calendar=FakeCalendar(FAKE_CALENDAR, datetime.now().astimezone())
                     if fake
@@ -1085,14 +1153,30 @@ def _home(*, fake: bool) -> int:
             )
             desk.refresh()
             desk.keep_updated()
-            home = Home(desk, copy=copy if can_copy() else None, made_up=fake)
-            serve_home(home, partial(_open_home, fake=fake))
+            startup = Startup(starts_with_windows, set_start_with_windows)
+            home = Home(
+                desk,
+                copy=copy if can_copy() else None,
+                made_up=fake,
+                ai=ai,
+                pc=look_at_pc(),
+                save_model=partial(saved.set, CHOSEN_MODEL),
+                # Windows would start the real app, so made-up data does not offer it.
+                startup=startup if can_start_with_windows() and not fake else None,
+                close=_close_soon,
+            )
+            serve_home(home, opened or partial(_open_home, fake=fake))
     # Out here: an exception makes the portal stop the news server instead of waiting for it.
     except KeyboardInterrupt:
         print("Home page closed.")
     except Exception as error:
         return _fail(f"The home page could not start: {type(error).__name__}")
     return 0
+
+
+def _close_soon() -> None:
+    """Like Ctrl+C, but after the browser got its last page."""
+    Timer(1, _thread.interrupt_main).start()
 
 
 def _clean(database: Database) -> None:

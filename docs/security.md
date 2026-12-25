@@ -56,6 +56,8 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | A secret typed or uploaded on the Profile page | It goes only to the harness on the same PC, from there to Windows Credential Manager, and to the service that it belongs to. It is never shown again, logged, or written to the database. The fields are no password fields, because browsers offer to copy those to a cloud account. Google's downloaded file stays where the browser saved it: the user can delete it |
 | Another website starting a sign-in or disconnecting an account | The same rule as for all forms of the home page. A sign-in still needs the user at Google or Slack, and its answer needs a random state |
 | Content of an account after it is disconnected | It is taken off the page, with summaries and drafts. Briefings, chats and records in the database stay until they are too old, and so does a `client_secret` file in `secrets/`. What is still being fetched ends in a place that no page shows |
+| A changed setup file | It is not signed, so nobody can check who made it: only use one that comes straight from this project. It holds the exact packages of `uv.lock`, compared with their hashes. winget checks the download of Ollama |
+| The app running without a window | It opens only for the icon or, if the user chose so, for the start of Windows. The page and the uninstaller close it. The signals between two starts hold no data, and any program of the same Windows user could send them: they can only show the page to the user, or close the app |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |
@@ -85,3 +87,5 @@ Keep `HARNESS_DATA_DIR` at `data/`. The Claude Code deny rules and hook do not c
 synced one (such as OneDrive) would copy the database off this machine.
 
 Before making the repo public: run `gitleaks detect` over the full history.
+
+Uninstalling the app asks whether to delete the sign-ins and the folder `data/` too. If the answer is no, both stay on the PC.

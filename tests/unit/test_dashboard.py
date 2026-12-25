@@ -6,6 +6,7 @@ import http.client
 import ipaddress
 import logging
 import re
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -112,6 +113,18 @@ def test_nothing_is_shown_without_the_key(
     assert running.key not in text
     for action in ("/search", "/play"):
         assert browser.send("POST", action, {"view": "runs"})[0].status == 403
+
+
+def test_a_refused_form_is_read_to_its_end(running: DashboardServer) -> None:
+    """Closing a connection with unread text in it resets it, and Windows can then lose the answer."""
+    head = f"POST /search HTTP/1.1\r\nHost: {running.host}\r\nContent-Length: 30000\r\n\r\n"
+    with socket.create_connection((running.server_name, running.server_port), 10) as connection:
+        connection.sendall(head.encode() + bytes(30000))
+        time.sleep(0.3)  # until the server has answered and closed
+        answer = b""
+        while part := connection.recv(65536):
+            answer += part
+    assert b" 403 " in answer.splitlines()[0]
 
 
 def test_another_host_name_is_refused(running: DashboardServer, browser: Browser) -> None:

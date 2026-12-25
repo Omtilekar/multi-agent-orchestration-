@@ -25,6 +25,11 @@ lock so an 8 GB GPU is enough. Details: [docs/architecture.md](docs/architecture
 - [uv](https://docs.astral.sh/uv/) and Python 3.12 (`uv python install 3.12`)
 - [Ollama](https://ollama.com) running locally
 
+## Install (no terminal)
+
+Open `My-day-setup.exe` and follow [docs/install.md](docs/install.md). It puts the home page on your desktop as an icon, and the page installs the AI and connects
+your accounts.
+
 ## Quick start (development)
 
 ```powershell

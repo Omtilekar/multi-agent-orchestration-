@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 023 Google Calendar
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 022 setup file for Windows, 023 Google Calendar
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -35,6 +35,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   made-up accounts only: no real sign-in through the page yet.
 - The home page shows Google Calendar, and offers to add meetings found in mail with a reminder 10 minutes before (task 023, ADR 0019, `docs/calendar-setup.md`).
   `tests/integration/test_meetings_ollama.py` with Bonsai: 16 of 16 made-up mails right. Not yet tried with a real calendar.
+- `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
+  model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
@@ -45,6 +47,9 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- The setup file is not signed, so Windows warns about it, and there is no public place to download it.
+- An installed app does not update itself.
+- The home page suggests smaller models for weaker PCs, but only `bonsai-2:9b` was measured with our prompts.
 - A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
 - A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.
