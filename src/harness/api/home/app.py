@@ -22,6 +22,7 @@ from harness.core.windows_start import StartupError
 from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup
 from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent
+from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +39,21 @@ class Home:
         *,
         copy: Callable[[str], None] | None = None,
         made_up: bool = False,
+        test_notice: Callable[[], str] | None = None,
         ai: ModelSetup | None = None,
         pc: Pc | None = None,
         save_model: Callable[[str], None] = lambda model: None,
         startup: profile.Startup | None = None,
         close: Callable[[], None] | None = None,
     ) -> None:
-        """`copy` puts text on the clipboard of this PC. None if that does not work here. `startup` is the
+        """`copy` puts text on the clipboard of this PC. None if that does not work here. `test_notice` shows a
+        pop-up and returns what to say about it, also None if there are none. `startup` is the
         choice to open with Windows, also None if there is none. `close` ends the app soon after the call."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
+        self._test_notice = test_notice
+        self._note = ""
         self._ai = ai
         self._pc = pc or Pc()
         self._save_model = save_model
@@ -68,12 +73,12 @@ class Home:
             case (
                 ["refresh"]
                 | ["profile"]
-                | ["profile", "startup"]
+                | ["profile", "try-notice" | "delete-records" | "startup"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
                 | ["news", _, "again"]
-                | ["mail", _, "again" | "reply" | "copy" | "meeting"]
+                | ["mail", _, "again" | "reply" | "copy" | "important" | "read" | "meeting"]
             ):
                 return True
         return False
@@ -117,10 +122,12 @@ class Home:
                 text = f"{pages.CARD_NAMES[Card(name)]} is switched off. Switch it on in Profile."
                 return Response(200, self.message("Switched off", text))
             case ["profile"]:
-                saved = parts.query == "saved"
+                note, self._note = self._note, ""
                 page = profile.profile_page(
                     self._frame("/profile"),
-                    saved=saved,
+                    saved=parts.query == "saved",
+                    note=note,
+                    can_notify=self._test_notice is not None,
                     startup=self._startup,
                     can_close=self._close is not None,
                     model=self._ai.model if self._ai else None,
@@ -161,12 +168,18 @@ class Home:
                 back = form.get("back", "").removeprefix("/")
                 return Response(303, location=f"/{back}" if back in desk.settings.cards else "/")
             case ["profile"]:
-                settings = profile.read_settings(form)
+                settings = profile.read_settings(form, desk.settings)
                 if settings is None:
                     text = "These settings do not fit, so nothing was saved. Go back and try again."
                     return Response(400, self.message("Not saved", text))
                 desk.change_settings(settings)
-                return Response(303, location="/profile?saved")
+                return Response(303, location="/profile?saved#settings")
+            case ["profile", "try-notice"]:
+                self._note = self._test_notice() if self._test_notice else ""
+                return Response(303, location="/profile")
+            case ["profile", "delete-records"]:
+                self._note = desk.delete_records()
+                return Response(303, location="/profile")
             case ["profile", "startup"] if self._startup:
                 try:
                     self._startup.set("on" in form)
@@ -195,6 +208,9 @@ class Home:
             case ["news", key, "again"] if headline := desk.find_headline(key):
                 desk.article(headline, again=True)
                 return Response(303, location=f"/news/{key}")
+            case ["mail", key, "read"] if email := desk.find_mail(key):
+                desk.mark_read(email, form.get("read") == "yes")
+                return Response(303, location=f"{_behind(parts.query)}#mail-{key}")
             case ["mail", key, action] if email := desk.find_mail(key):
                 self._mail_action(email, action, form)
                 back = "?from=mails" if _behind(parts.query) == "/mails" else ""
@@ -208,6 +224,14 @@ class Home:
 
     def _mail_action(self, email: Email, action: str, form: Mapping[str, str]) -> None:
         if is_withheld(email):  # no model may read it, and the page offers nothing for it
+            return
+        if action == "important":
+            settings = self._desk.settings
+            address = pages.split_sender(email.sender)[1].casefold()
+            people = settings.important_people
+            if 0 < len(address) <= MAX_PERSON_CHARS and len(people) < MAX_PEOPLE:
+                people = tuple(dict.fromkeys((*people, address)))
+                self._desk.change_settings(settings.model_copy(update={"important_people": people}))
             return
         if action == "again":
             self._desk.summary(email, again=True)

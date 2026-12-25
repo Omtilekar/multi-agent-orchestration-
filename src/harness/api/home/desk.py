@@ -68,6 +68,9 @@ MAX_RETRIES = 3
 SETTINGS = "home"
 CALENDAR_DAYS = 30
 """From now on."""
+READ_MAILS = "read_mails"
+MAX_READ_MAILS = 2000
+"""The ones marked last. Only their IDs are kept."""
 _NOT_CONNECTED = {
     "GmailSignInNeededError",
     "SlackSignInNeededError",
@@ -155,6 +158,8 @@ class Sources:
     fake_news: Path | None = None
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
+    delete_records: Callable[[], None] = lambda: None
+    """Deletes everything that past runs left on this PC, but not the accounts and settings."""
     accounts: Mapping[Card, Account] = field(default_factory=dict)
     open_browser: Callable[[str], object] = lambda url: None
     first_settings: HomeSettings = HomeSettings()  # noqa: RUF009  (it cannot be changed)
@@ -181,11 +186,14 @@ class Desk:
         self._sources = sources
         self._saved = SettingsRepository(sources.database)
         self.settings = self._load_settings()
+        self._read = (self._saved.get(READ_MAILS) or "").split()
         self.accounts = sources.accounts
         self.connections = {card: Connection() for card in sources.accounts}
         self._retries = 0
         self._tried_at: datetime | None = None
         self._cleaned = datetime.now().date()  # the command has just done it
+        self.changed: Callable[[], None] = lambda: None
+        """Called when a part has something new, and every few seconds."""
         self._news_room = _NewsRoom(sources)
         self._secret = secrets.token_bytes(16)
         self._lock = Lock()
@@ -230,8 +238,15 @@ class Desk:
                 time.sleep(TICK_S)
                 self.clean_if_due()
                 self.update_if_due()
+                self._tell()
 
         Thread(target=watch, daemon=True).start()
+
+    def _tell(self) -> None:
+        try:
+            self.changed()
+        except Exception as error:  # a pop-up must never stop the updates
+            logger.warning("what is new could not be told: %s", type(error).__name__)
 
     def clean_if_due(self) -> None:
         """Before the update, because it rebuilds the database file, and that writes to it."""
@@ -330,6 +345,26 @@ class Desk:
                 self._forget(card)
             self._get(card)
 
+    def delete_records(self) -> str:
+        """Returns what to say about it."""
+        with self._lock:
+            slots: list[Slot[Any]] = [self.sorting, *(self.slot(card) for card in Card)]
+            slots += [reply.slot for reply in self._replies.values()]
+            slots += self._summaries.values()
+            slots += self._articles.values()
+            slots += [self.looking, *self._meetings.values()]
+            slots += [adding.slot for adding in self._adding.values()]
+        if any(slot.busy for slot in slots):  # its records are still being written
+            return (
+                "Not deleted, because the app is still working on something. Try again in a minute."
+            )
+        try:
+            self._sources.delete_records()
+        except Exception as error:
+            logger.warning("records were not deleted: %s", type(error).__name__)
+            return "Not everything could be deleted. Try again in a minute."
+        return "The saved records are deleted."
+
     def connect(self, card: Card, form: Mapping[str, str]) -> None:
         """Waits in the background until the user has signed in, in another tab."""
         account, connection = self.accounts[card], self.connections[card]
@@ -375,6 +410,10 @@ class Desk:
         except Exception as error:
             connection.slot.problem = self.explain(error)
         else:
+            if card is Card.MAILS:
+                with self._lock:
+                    self._saved.delete(READ_MAILS)
+                    self._read = []
             connection.note = (
                 f"{account.name} is disconnected, and its sign-in is deleted from this PC."
             )
@@ -422,6 +461,17 @@ class Desk:
         found = self.headlines.value
         return next((h for h in found.headlines if self.key(h.id) == key), None) if found else None
 
+    def is_read(self, email: Email) -> bool:
+        return email.id in self._read
+
+    def mark_read(self, email: Email, read: bool) -> None:
+        """Only in this app: the harness cannot change anything in Gmail."""
+        with self._lock:
+            ids = [own_id for own_id in self._read if own_id != email.id]
+            ids = [*ids, email.id][-MAX_READ_MAILS:] if read else ids
+            self._saved.set(READ_MAILS, " ".join(ids))
+            self._read = ids
+
     def was_opened(self, email: Email) -> bool:
         with self._lock:
             return email.id in self._replies
@@ -466,7 +516,7 @@ class Desk:
 
         def write() -> ReplyDraft:
             if reply.writer is None:
-                reply.writer = ReplyWriter(self._sources.new_run(), email)
+                reply.writer = ReplyWriter(self._sources.new_run(), email, self.settings.tone)
             reply.writer.edited(text)
             draft = asyncio.run(reply.writer.write(wish))
             if first:
@@ -513,6 +563,7 @@ class Desk:
                 then()  # before this one ends, so that the page sees one of the two at work
         finally:
             slot.busy = False
+        self._tell()
 
     def explain(self, error: Exception) -> str:
         return str(error) if isinstance(error, HomeError) else self._sources.explain(error)
@@ -543,6 +594,13 @@ class Desk:
             }
             self._adding = {k: a for k, a in self._adding.items() if k in keys or a.slot.busy}
         return found
+
+    @property
+    def is_sorted(self) -> bool:
+        """Whether the email agent and the critic have seen exactly the mail that is on the page."""
+        found, slot = self.mails.value, self.sorting
+        done = slot.value is not None and not slot.busy and slot.problem is None
+        return done and found is not None and self._state(found) == self._sorted
 
     def _sort_if_new(self) -> None:
         """The model needs a while for it, so not again for the same emails on the same day."""

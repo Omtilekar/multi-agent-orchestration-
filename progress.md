@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 022 setup file for Windows, 023 Google Calendar
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -33,6 +33,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   summaries and reply drafts to copy. Tried with made-up data and a stub model on Linux: not yet with Bonsai or on Om's PC.
 - The home page updates itself every hour, and its Profile page has settings and connects Gmail, Slack and GitHub (task 020, ADR 0016). Tried with
   made-up accounts only: no real sign-in through the page yet.
+- The Profile page also has important people, pop-ups with quiet hours, dark colors, tone of replies, order of the cards, and deleting records
+  (task 021, ADR 0017). No pop-up has been seen on a real screen yet, and the tones have not been tried with Bonsai.
 - The home page shows Google Calendar, and offers to add meetings found in mail with a reminder 10 minutes before (task 023, ADR 0019, `docs/calendar-setup.md`).
   `tests/integration/test_meetings_ollama.py` with Bonsai: 16 of 16 made-up mails right. Not yet tried with a real calendar.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
