@@ -315,16 +315,35 @@ def _quiet_adk() -> Iterator[None]:
         adk.removeHandler(silence)
 
 
-def forget_sign_ins() -> None:
-    """Before the app is uninstalled. One that fails does not stop the others, and nobody reads why."""
-    for sign_out in (
+def forget_sign_ins() -> bool:
+    """Before the app is uninstalled. One that fails does not stop the others. Returns False if the user has to
+    end an access at Google, Slack or GitHub by hand."""
+
+    def forget_github() -> bool:
+        store = WindowsTokenStore()
+        had_token = store.load() is not None
+        store.delete()
+        return not had_token  # GitHub has no way to end this kind of token from here
+
+    def forget_daily() -> bool:
+        stop_daily()
+        return True
+
+    steps: tuple[Callable[[], bool], ...] = (
         lambda: log_out(WindowsSignInStore()),
         lambda: log_out_of_slack(WindowsSlackStore()),
-        WindowsTokenStore().delete,
-        stop_daily,
-    ):
-        with suppress(InboxError, SlackError, GitHubError, DailyError):
-            sign_out()
+        forget_github,
+        forget_daily,
+    )
+    all_ended = True
+    for sign_out in steps:
+        try:
+            ended = sign_out()
+        except Exception as error:  # whatever it is, the others must still be deleted
+            print(f"Not signed out: {type(error).__name__}", file=sys.stderr)
+            ended = False
+        all_ended = all_ended and ended
+    return all_ended
 
 
 def _sign_in() -> int:

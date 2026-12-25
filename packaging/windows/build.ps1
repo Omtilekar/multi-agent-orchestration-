@@ -1,3 +1,4 @@
+#Requires -Version 7.4
 # Builds dist\My-day-setup.exe: the app with its own Python and all packages, so that nobody has to install
 # uv, Python or git. Needs uv and Inno Setup 6. Runs in .github/workflows/installer.yml, or by hand from anywhere.
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,7 @@ Set-Content "$app\python\Lib\site-packages\my-day.pth" '..\..\..\src' -Encoding 
 Copy-Item .env.example "$app\settings.env"
 Copy-Item packaging\windows\my-day.ico $app
 & $python -m compileall -q "$app\src"
-& $python -c "import harness.cli, harness.start; print('The app can be imported')"
+& $python -I -c "import harness.cli, harness.start; print('The app can be imported')"
 
 $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
 if (-not $iscc) {
@@ -36,6 +37,6 @@ if (-not $iscc) {
         Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $iscc) { throw 'Inno Setup 6 is missing. Get it with: winget install JRSoftware.InnoSetup' }
-$version = & $python -c "import harness; print(harness.__version__)"
+$version = & $python -I -c "import harness; print(harness.__version__)"
 & $iscc /Qp "/DVersion=$version" "/DApp=$app" "/O$root\dist" packaging\windows\my-day.iss
 Get-Item "$root\dist\My-day-setup.exe" | Select-Object Name, @{ n = 'MB'; e = { [int]($_.Length / 1MB) } }

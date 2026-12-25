@@ -17,10 +17,10 @@ class StartupError(Exception):
 
 
 def start_command(executable: Path | None = None) -> str:
-    """Starts the app without a terminal window."""
+    """Starts the app without a terminal window. `-I` keeps Python from loading modules of other folders."""
     python = Path(sys.executable) if executable is None else executable
     silent = python.with_name("pythonw.exe")
-    return f'"{silent if silent.exists() else python}" -m harness.start --at-login'
+    return f'"{silent if silent.exists() else python}" -I -m harness.start --at-login'
 
 
 if sys.platform == "win32":

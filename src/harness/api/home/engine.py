@@ -66,7 +66,7 @@ def engine_page(frame: Frame, state: State, model: str) -> str:
 def closed_page() -> str:
     """Stands alone: the app answers nothing after it, not even the style sheet."""
     head = element("head", element("meta", charset="utf-8"), element("title", "Closed · My day"))
-    text = "My day is closed. You can close this tab. The icon on the desktop opens it again."
+    text = "My day is closed. You can close this tab. To open it again, click its icon."
     body = element("body", element("h1", "Closed"), element("p", text))
     return "<!doctype html>\n" + element("html", head, body, lang="en")
 

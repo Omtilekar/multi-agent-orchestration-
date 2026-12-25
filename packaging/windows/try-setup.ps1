@@ -26,10 +26,14 @@ $icon = Join-Path ([Environment]::GetFolderPath('Desktop')) 'My day.lnk'
 Assert 'there is an icon on the desktop' (Test-Path $icon)
 Assert 'there is a settings file' (Test-Path "$app\.env")
 $command = (Get-ItemProperty $run).'My day'
-Assert 'it starts with Windows' ($command -like '*pythonw.exe" -m harness.start --at-login')
+Assert 'it starts with Windows' ($command -like '*pythonw.exe" -I -m harness.start --at-login')
 Push-Location $env:TEMP
-$same = & "$app\python\python.exe" -c "from harness.core.windows_start import *; print(start_command()); print(starts_with_windows()); set_start_with_windows(False); print(starts_with_windows()); set_start_with_windows(True)"
+$same = & "$app\python\python.exe" -I -c "from harness.core.windows_start import *; print(start_command()); print(starts_with_windows()); set_start_with_windows(False); print(starts_with_windows())"
 Pop-Location
+# Packages that the user installed for a Python of their own must not get into the app.
+$others = "$env:APPDATA\Python\Python312\site-packages"
+New-Item -ItemType Directory $others -Force | Out-Null
+Set-Content "$others\pydantic.py" 'raise SystemExit("a module of another Python was loaded")'
 Assert 'the app writes the same command as the setup' ($same[0] -eq $command)
 Assert 'the app can switch it off' ($same[1] -eq 'True' -and $same[2] -eq 'False')
 
@@ -63,7 +67,7 @@ Assert 'the Quit button says goodbye' ($bye.Content -like '*My day is closed*')
 Wait-Until 'and closes the app' 30 { (Get-Processes).Count -eq 0 }
 Open-App
 Wait-Until 'it opens with a new link' 60 { @(Get-Content $links).Count -eq 3 -and @(Get-Content $links)[2] -ne $link }
-Start-Process "$app\python\pythonw.exe" '-m harness.start --quit --fake' -Wait
+Start-Process "$app\python\pythonw.exe" '-I -m harness.start --quit --fake' -Wait
 Wait-Until 'the setup can close it too' 30 { (Get-Processes).Count -eq 0 }
 
 Set-Content "$app\data\keep.txt" 'mine'
@@ -72,6 +76,7 @@ Open-App
 Wait-Until 'it opens again' 60 { @(Get-Content $links).Count -eq 4 }
 $setup = Start-Process "$root\dist\My-day-setup.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
 Assert 'an update works while the app is open' ($setup.ExitCode -eq 0)
+Assert 'an update keeps the choice not to start with Windows' (-not (Get-ItemProperty $run).'My day')
 Assert 'an update keeps data and settings' ((Test-Path "$app\data\keep.txt") -and ((Get-Content "$app\.env")[-1] -eq '# mine'))
 
 $removed = Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru

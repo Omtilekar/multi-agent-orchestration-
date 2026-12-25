@@ -23,6 +23,8 @@ class Ask(StrEnum):
 class Copies(Protocol):
     def is_first(self) -> bool: ...
 
+    def is_running(self) -> bool: ...
+
     def ask(self, what: Ask) -> bool:
         """False if no copy is running."""
         ...
@@ -51,7 +53,6 @@ if sys.platform == "win32":
     _kernel.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
     _kernel.OpenEventW.restype = wintypes.HANDLE
     _kernel.SetEvent.argtypes = (wintypes.HANDLE,)
-    _kernel.ResetEvent.argtypes = (wintypes.HANDLE,)
     _kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
     _kernel.WaitForMultipleObjects.argtypes = (
         wintypes.DWORD,
@@ -70,23 +71,24 @@ if sys.platform == "win32":
             return f"Local\\{self._name}-{what}"
 
         def is_first(self) -> bool:
-            """Windows keeps an event for as long as a program holds it, so a crash leaves nothing behind."""
-            first = True
+            """Windows keeps an event for as long as a program holds it, so a crash leaves nothing behind.
+            The first of the events decides, so that two starts at the same moment cannot both lose."""
             for what in Ask:
                 event = _kernel.CreateEventW(None, False, False, self._event(what))
+                error = ctypes.get_last_error()
                 if not event:
-                    raise ctypes.WinError(ctypes.get_last_error())
-                if ctypes.get_last_error() == _ALREADY_EXISTS:
-                    first = False
+                    raise ctypes.WinError(error)
+                if error == _ALREADY_EXISTS and not self._events:
+                    _kernel.CloseHandle(event)
+                    return False
                 self._events.append(event)
-            if not first:
-                self._let_go()
-            return first
+            return True
 
-        def _let_go(self) -> None:
-            for event in self._events:
+        def is_running(self) -> bool:
+            event = _kernel.OpenEventW(_MAY_SIGNAL, False, self._event(Ask.OPEN))
+            if event:
                 _kernel.CloseHandle(event)
-            self._events.clear()
+            return bool(event)
 
         def ask(self, what: Ask) -> bool:
             event = _kernel.OpenEventW(_MAY_SIGNAL, False, self._event(what))
@@ -100,8 +102,6 @@ if sys.platform == "win32":
         def listen(self, on: Callable[[Ask], None]) -> None:
             asks = list(Ask)
             events = (wintypes.HANDLE * len(asks))(*self._events)
-            # A second click while the app was starting: the page is about to open anyway.
-            _kernel.ResetEvent(events[asks.index(Ask.OPEN)])
 
             def wait() -> None:
                 while True:
@@ -122,6 +122,9 @@ else:
 
         def is_first(self) -> bool:
             return True
+
+        def is_running(self) -> bool:
+            return False
 
         def ask(self, what: Ask) -> bool:
             return False

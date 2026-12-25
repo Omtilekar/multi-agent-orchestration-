@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -27,11 +28,15 @@ class Running:
 
     def __init__(self, first: bool) -> None:
         self.first = first
+        self.still_running = False
         self.asked: list[Ask] = []
         self.on: Callable[[Ask], None] | None = None
 
     def is_first(self) -> bool:
         return self.first
+
+    def is_running(self) -> bool:
+        return self.still_running
 
     def ask(self, what: Ask) -> bool:
         self.asked.append(what)
@@ -102,39 +107,74 @@ def test_without_a_terminal_a_problem_is_shown_in_a_box(monkeypatch: pytest.Monk
 
 
 def test_after_the_login_it_waits_for_the_internet(monkeypatch: pytest.MonkeyPatch) -> None:
-    answers, slept = [False, False, True], list[float]()
-    start._wait_for_internet(lambda: answers.pop(0), slept.append)
-    assert not answers and len(slept) == 2
+    monkeypatch.setattr(start, "_LOOK_AGAIN_S", 0.001)
+    answers, hurry = [False, False, True], Event()
+    start._wait_for_internet(hurry, lambda: answers.pop(0))
+    assert not answers
+    hurry.set()  # a click on the icon
+    start._wait_for_internet(hurry, lambda: False)
     monkeypatch.setattr(start, "_WAIT_FOR_INTERNET_S", 0)
-    start._wait_for_internet(lambda: False, slept.append)
-    assert len(slept) == 2, "it gives up, and the page says what is wrong"
+    start._wait_for_internet(Event(), lambda: False)  # gives up: the page says what is wrong
+
+
+def test_it_can_be_closed_while_it_still_starts(
+    monkeypatch: pytest.MonkeyPatch, browser: list[str]
+) -> None:
+    running = Running(first=True)
+    monkeypatch.setattr(start, "copies", lambda name: running)
+
+    def quit_meanwhile(hurry: Event) -> None:
+        assert running.on
+        running.on(Ask.OPEN)
+        assert hurry.is_set() and not browser
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(start, "_wait_for_internet", quit_meanwhile)
+    assert start.main(["--at-login"]) == 0 and not browser
+
+
+def test_quitting_says_whether_the_app_has_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    running = Running(first=False)
+    monkeypatch.setattr(start, "copies", lambda name: running)
+    assert start.main(["--quit"]) == 0
+    running.still_running = True
+    monkeypatch.setattr(start, "_WAIT_FOR_END_S", 0)
+    assert start.main(["--quit"]) == 1
 
 
 def test_forgetting_goes_on_when_one_sign_out_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     done: list[str] = []
+    saved: str | None = "a token"
 
     def fails(store: object) -> bool:
-        raise cli.InboxError("no")
+        raise RuntimeError("not one of ours")
 
     class Store:
+        def load(self) -> str | None:
+            return saved
+
         def delete(self) -> None:
             done.append("github")
 
     monkeypatch.setattr(cli, "log_out", fails)
-    monkeypatch.setattr(cli, "log_out_of_slack", lambda store: done.append("slack"))
+    monkeypatch.setattr(cli, "log_out_of_slack", lambda store: not done.append("slack"))
     monkeypatch.setattr(cli, "WindowsTokenStore", Store)
     monkeypatch.setattr(cli, "stop_daily", lambda: done.append("daily"))
-    assert start.main(["--forget"]) == 0
+    assert start.main(["--forget"]) == 1
     assert done == ["slack", "github", "daily"]
+    monkeypatch.setattr(cli, "log_out", lambda store: True)
+    assert start.main(["--forget"]) == 1, "the token has to be deleted at GitHub"
+    saved = None
+    assert start.main(["--forget"]) == 0
 
 
 def test_the_command_runs_without_a_window_if_it_can(tmp_path: Path) -> None:
     python = tmp_path / "my folder" / "python.exe"
     python.parent.mkdir()
-    assert start_command(python) == f'"{python}" -m harness.start --at-login'
+    assert start_command(python) == f'"{python}" -I -m harness.start --at-login'
     silent = python.with_name("pythonw.exe")
     silent.touch()
-    assert start_command(python) == f'"{silent}" -m harness.start --at-login'
+    assert start_command(python) == f'"{silent}" -I -m harness.start --at-login'
 
 
 @windows_only
@@ -147,7 +187,9 @@ def test_windows_events_reach_the_first_copy() -> None:
     assert first.is_first() and not second.is_first()
     assert second.ask(Ask.OPEN)
     heard: Queue[Ask] = Queue()
-    first.listen(heard.put)  # the click during the start is dropped
+    first.listen(heard.put)
+    assert heard.get(timeout=5) is Ask.OPEN, "a click during the start is not lost"
+    assert second.is_running()
     for what in (Ask.QUIT, Ask.OPEN):
         assert second.ask(what)
         assert heard.get(timeout=5) is what

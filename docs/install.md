@@ -22,7 +22,7 @@ Open **Profile** and choose an app. Each one shows its steps, and can be left ou
 ## Every day
 - The icon opens the page. If it is open already, the icon just shows it again.
 - Closing the browser tab does not stop the app. It goes on until you quit it or shut down the PC.
-- To change whether it opens with Windows, use **Settings, Apps, Startup** in Windows.
+- **Profile, This app** has the choice to open it with Windows, and a button to quit it.
 
 ## Update
 Open the newer `My-day-setup.exe`. Your sign-ins, settings and saved data stay.

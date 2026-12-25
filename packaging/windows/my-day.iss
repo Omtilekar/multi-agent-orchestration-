@@ -8,6 +8,7 @@ AppName={#Name}
 AppVersion={#Version}
 AppPublisher=Om Tilekar
 DefaultDirName={localappdata}\Programs\{#Name}
+DisableWelcomePage=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -28,7 +29,7 @@ WelcomeLabel2=This installs [name] for you. It shows your mail, Slack, GitHub an
 
 [Tasks]
 Name: icon; Description: "Put an icon on the desktop"
-Name: login; Description: "Open {#Name} when Windows starts"; Flags: unchecked
+Name: login; Description: "Open {#Name} when Windows starts"; Flags: unchecked; Check: IsFirstInstall
 
 [InstallDelete]
 ; Files of an older version. Never the folders data, secrets and logs, which are the user's.
@@ -43,16 +44,18 @@ Source: "{#App}\my-day.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#App}\settings.env"; DestDir: "{app}"; DestName: ".env"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
-Name: "{autoprograms}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m harness.start"; WorkingDir: "{app}"; IconFilename: "{app}\my-day.ico"
-Name: "{autodesktop}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m harness.start"; WorkingDir: "{app}"; IconFilename: "{app}\my-day.ico"; Tasks: icon
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m harness.start"; WorkingDir: "{app}"; IconFilename: "{app}\my-day.ico"
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m harness.start"; WorkingDir: "{app}"; IconFilename: "{app}\my-day.ico"; Tasks: icon
 
 [Registry]
-; The same value as in src/harness/core/windows_start.py. An update without this box ticked leaves it alone.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Name}"; ValueData: """{app}\python\pythonw.exe"" -m harness.start --at-login"; Tasks: login
+; The same value as in src/harness/core/windows_start.py. Only at the first install: later the choice is made in the app.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Name}"; ValueData: """{app}\python\pythonw.exe"" -I -m harness.start --at-login"; Tasks: login
+; An earlier "off" in the settings of Windows would win.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Name}"; Flags: deletevalue; Tasks: login
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#Name}"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: "-m harness.start"; WorkingDir: "{app}"; Description: "Open {#Name} now"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m harness.start"; WorkingDir: "{app}"; Description: "Open {#Name} now"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 ; Python writes these while the app runs.
@@ -60,40 +63,77 @@ Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\src"
 
 [Code]
-procedure CloseApp;
+var
+  FirstInstall: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  FirstInstall := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B7C1A-52E4-4B57-9D0E-2B0B0F6C9A41}_is1');
+  Result := True;
+end;
+
+function IsFirstInstall: Boolean;
+begin
+  Result := FirstInstall;
+end;
+
+function Run(Arguments: String): Boolean;
 var
   Code: Integer;
 begin
+  Result := Exec(ExpandConstant('{app}\python\pythonw.exe'), '-I -m harness.start ' + Arguments,
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+{ False if the app still runs. Its files could then not be replaced or deleted. }
+function CloseApp: Boolean;
+begin
+  Result := True;
   if FileExists(ExpandConstant('{app}\python\pythonw.exe')) then
-  begin
-    Exec(ExpandConstant('{app}\python\pythonw.exe'), '-m harness.start --quit', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
-    Exec(ExpandConstant('{app}\python\pythonw.exe'), '-m harness.start --quit --fake', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(3000);
-  end;
+    Result := Run('--quit') and Run('--quit --fake');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  CloseApp;
   Result := '';
+  if not CloseApp then
+    Result := '{#Name} is still running. Close it with the Quit button on its Profile page, or restart the PC. Then try again.';
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := CloseApp;
+  if not Result then
+    SuppressibleMsgBox('{#Name} is still running. Close it with the Quit button on its Profile page, or restart the PC. Then try again.',
+      mbError, MB_OK, IDOK);
+end;
+
+function DeleteFolder(Name: String): Boolean;
+begin
+  Name := ExpandConstant('{app}\') + Name;
+  if DirExists(Name) then
+    DelTree(Name, True, True, True);
+  Result := not DirExists(Name);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
-  Code: Integer;
+  Deleted: Boolean;
 begin
-  if Step <> usUninstall then
-    Exit;
-  CloseApp;
-  if UninstallSilent then
+  if (Step <> usUninstall) or UninstallSilent then
     Exit;
   if MsgBox('Also delete your sign-ins and everything that {#Name} has saved on this PC?' + #13#10#13#10 +
-    'Choose No if you want to install it again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-  begin
-    Exec(ExpandConstant('{app}\python\pythonw.exe'), '-m harness.start --forget', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
-    DelTree(ExpandConstant('{app}\data'), True, True, True);
-    DelTree(ExpandConstant('{app}\secrets'), True, True, True);
-    DelTree(ExpandConstant('{app}\logs'), True, True, True);
-    DeleteFile(ExpandConstant('{app}\.env'));
-  end;
+    'Choose No if you want to install it again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    Exit;
+  if not Run('--forget') then
+    MsgBox('Some access may still be open. End it yourself:' + #13#10#13#10 +
+      'Google: myaccount.google.com/connections' + #13#10 +
+      'Slack: slack.com/apps/manage' + #13#10 +
+      'GitHub: github.com/settings/personal-access-tokens', mbInformation, MB_OK);
+  Deleted := DeleteFolder('data');
+  Deleted := DeleteFolder('secrets') and Deleted;
+  Deleted := DeleteFolder('logs') and Deleted;
+  DeleteFile(ExpandConstant('{app}\.env'));
+  if not Deleted then
+    MsgBox('Some saved data could not be deleted. Delete this folder yourself:' + #13#10#13#10 + ExpandConstant('{app}'), mbError, MB_OK);
 end;

@@ -33,13 +33,19 @@ class Server(ThreadingHTTPServer):
         self.steps: list[dict[str, Any]] = DOWNLOAD
         self.asked: list[object] = []
         self.up = True
+        self.remote_host = ""
 
 
 class _Handler(BaseHTTPRequestHandler):
     server: Server
 
     def do_GET(self) -> None:
-        found = {"models": [{"name": name, "size": 1} for name in self.server.models]}
+        found = {
+            "models": [
+                {"name": name, "remote_host": self.server.remote_host}
+                for name in self.server.models
+            ]
+        }
         self._send(200 if self.server.up else 503, json.dumps(found).encode())
 
     def do_POST(self) -> None:
@@ -134,6 +140,15 @@ def test_only_what_is_missing_is_done(server: Server) -> None:
     assert setup.check().stage is Stage.NOT_RUNNING
     assert finish(setup).stage is Stage.READY
     assert ollama.did == ["start"] and len(server.asked) == 1
+
+
+def test_a_model_that_passes_prompts_on_does_not_count(server: Server) -> None:
+    setup, _ = make(server, FakeOllama(server, installed=True))
+    server.models.append(setup.model)
+    server.remote_host = "https://ollama.com"
+    assert setup.check().stage is Stage.NO_MODEL
+    server.remote_host = ""
+    assert setup.check().stage is Stage.READY
 
 
 def test_a_problem_is_kept_until_it_works(server: Server) -> None:

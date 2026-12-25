@@ -68,6 +68,8 @@ class Ollama(Protocol):
 
 class _Model(BaseModel):
     name: str
+    remote_host: str = ""
+    """Set if Ollama only passes the prompts on to another computer. Such a model does not count."""
 
 
 class _Models(BaseModel):
@@ -86,14 +88,14 @@ class WindowsOllama:
     """Uses winget, which is part of Windows and compares the download with a known checksum."""
 
     def is_installed(self) -> bool:
-        return self._app().exists() or shutil.which("ollama") is not None
+        return self._app().exists() or _find("ollama") is not None
 
     @staticmethod
     def _app() -> Path:
         return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
 
     def install(self) -> None:
-        winget = shutil.which("winget")
+        winget = _find("winget")
         if winget is None:
             raise SetupError(f"This Windows cannot install it for you. Get it from {OLLAMA_PAGE}")
         command = [winget, "install", "--id", "Ollama.Ollama", "--exact", "--source", "winget"]
@@ -101,7 +103,13 @@ class WindowsOllama:
         command += ["--accept-package-agreements", "--accept-source-agreements"]
         try:
             done = subprocess.run(  # noqa: S603  (a fixed command)
-                command, capture_output=True, timeout=_INSTALL_S, creationflags=_no_window()
+                command,
+                stdin=subprocess.DEVNULL,
+                # Not a pipe: Ollama starts at the end, and would keep it open.
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=_INSTALL_S,
+                creationflags=_no_window(),
             )
         except subprocess.TimeoutExpired:
             raise SetupError("Installing Ollama took too long. Try again") from None
@@ -115,7 +123,7 @@ class WindowsOllama:
 
     def start(self) -> None:
         app = self._app()
-        found = shutil.which("ollama")
+        found = _find("ollama")
         command = [str(app)] if app.exists() else [found, "serve"] if found else None
         if command is None:
             raise SetupError("Ollama is not installed")
@@ -129,6 +137,14 @@ class WindowsOllama:
             )
         except OSError as error:
             raise SetupError(f"Ollama did not start: {type(error).__name__}") from None
+
+
+def _find(program: str) -> str | None:
+    """Not in the current folder, where Windows looks first and where anything could lie."""
+    found = shutil.which(program)
+    if found is None or Path(found).absolute().parent == Path.cwd():
+        return None
+    return found
 
 
 def _no_window() -> int:
@@ -171,10 +187,11 @@ class ModelSetup:
 
     def check(self) -> State:
         """Look again now, unless something is being installed."""
+        known = self.state
         stage = self._stage()
         with self._lock:
             self._looking, self._looked_at = False, time.monotonic()
-            if self._busy:
+            if self._busy or self.state is not known:  # what was found may be old already
                 return self.state
             problem = None if stage is Stage.READY else self.state.problem
             before, self.state = self.state.stage, State(stage, problem=problem)
@@ -237,7 +254,11 @@ class ModelSetup:
         except (OSError, HTTPException, ValidationError):
             return Stage.NOT_RUNNING if self._ollama.is_installed() else Stage.NO_OLLAMA
         wanted = self.model if ":" in self.model else f"{self.model}:latest"
-        return Stage.READY if wanted in {m.name for m in found.models} else Stage.NO_MODEL
+        return (
+            Stage.READY
+            if wanted in {m.name for m in found.models if not m.remote_host}
+            else Stage.NO_MODEL
+        )
 
     def _download(self) -> None:
         """Ollama goes on where it stopped if this is started again."""

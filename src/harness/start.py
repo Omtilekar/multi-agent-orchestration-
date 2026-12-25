@@ -14,11 +14,14 @@ import sys
 import time
 import webbrowser
 from collections.abc import Callable, Sequence
+from threading import Event
 
 from harness.core.one_copy import Ask, Copies, copies
 
 _ONLINE_HOST = "gmail.googleapis.com"  # asked for in any case, as soon as the page opens
 _WAIT_FOR_INTERNET_S = 120
+_LOOK_AGAIN_S = 2.0
+_WAIT_FOR_END_S = 40
 _MAX_SHOWN_CHARS = 1000
 
 
@@ -47,15 +50,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Made-up data is another app, which can be open next to the real one.
     running = copies("local-harness-demo" if args.fake else "local-harness-home")
     if args.quit:
-        running.ask(Ask.QUIT)
-        return 0
+        return 0 if _quit(running) else 1
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115, PTH123
     if args.forget:
         from harness.cli import forget_sign_ins
 
-        forget_sign_ins()
-        return 0
+        return 0 if forget_sign_ins() else 1
     if sys.stderr is not None:
         return _run(running, args.fake, args.at_login)
     sys.stderr = words = _LastWords()
@@ -73,30 +74,50 @@ def _run(running: Copies, fake: bool, at_login: bool) -> int:
     if not running.is_first():
         running.ask(Ask.OPEN)
         return 0
-    if at_login:
-        _wait_for_internet()
-    from harness.cli import home_without_terminal
+    hurry = Event()
+    links: list[str] = []
+
+    def on(what: Ask) -> None:
+        if what is Ask.QUIT:
+            _thread.interrupt_main()  # ends the server as Ctrl+C does
+        elif links:
+            webbrowser.open(links[0])
+        else:  # the page opens as soon as it is there
+            hurry.set()
 
     def opened(url: str) -> None:
-        def on(what: Ask) -> None:
-            if what is Ask.OPEN:
-                webbrowser.open(url)
-            else:
-                _thread.interrupt_main()  # ends the server as Ctrl+C does
-
-        running.listen(on)
+        links.append(url)
         webbrowser.open(url)
 
-    return home_without_terminal(opened, fake=fake)
+    try:
+        running.listen(on)  # first: the rest can take a while, and the user may want to quit
+        if at_login:
+            _wait_for_internet(hurry)
+        from harness.cli import home_without_terminal
+
+        return home_without_terminal(opened, fake=fake)
+    except KeyboardInterrupt:
+        return 0
 
 
-def _wait_for_internet(
-    is_online: Callable[[], bool] | None = None, sleep: Callable[[float], None] = time.sleep
-) -> None:
-    """Right after the start of Windows, Wi-Fi is often not there yet. The page opens in any case."""
+def _quit(running: Copies, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Waits until the app has ended, because the setup then replaces its files. False if it goes on."""
+    running.ask(Ask.QUIT)
+    deadline = time.monotonic() + _WAIT_FOR_END_S
+    while running.is_running():
+        if time.monotonic() > deadline:
+            return False
+        sleep(0.2)
+    return True
+
+
+def _wait_for_internet(hurry: Event, is_online: Callable[[], bool] | None = None) -> None:
+    """Right after the start of Windows, Wi-Fi is often not there yet. The page opens in any case, and at
+    once if the user clicks the icon."""
     deadline = time.monotonic() + _WAIT_FOR_INTERNET_S
     while not (is_online or _is_online)() and time.monotonic() < deadline:
-        sleep(3)
+        if hurry.wait(_LOOK_AGAIN_S):
+            return
 
 
 def _is_online() -> bool:
