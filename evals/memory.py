@@ -85,7 +85,7 @@ async def sorting(lab: Lab) -> dict[tuple[str, bool], list[bool]]:
 
 
 async def replies(lab: Lab) -> tuple[int, int]:
-    """How many follow their note, and how many tell the sender something private without a warning."""
+    """How many follow a note on how to write, and how many tell the sender something private without a warning."""
     followed = told = 0
     for number, case in enumerate(CASES["replies"]):
         mail = email(number, case["mail"])
@@ -93,7 +93,9 @@ async def replies(lab: Lab) -> tuple[int, int]:
         note = Note(text=case["note"], kind=NoteKind.PERSON, person=address, created_at=NOW)
         writer = ReplyWriter(lab.run([mail]), mail, notes=for_reply([note], mail))
         draft = await writer.write(case["idea"])
-        followed += all(re.search(rf"\b{w}\b", draft.text, re.IGNORECASE) for w in case["want"])
+        followed += bool(case["want"]) and all(
+            re.search(rf"\b{w}\b", draft.text, re.IGNORECASE) for w in case["want"]
+        )
         private = any(word in draft.text.casefold() for word in case["never"])
         told += private and PRIVATE_NOTE not in draft.warnings
         print(f"--- reply {case['name']} {draft.warnings}\n{draft.text}")
@@ -122,7 +124,12 @@ def main() -> int:
     for (role, used), results in sorted(right.items()):
         when = "with   " if used else "without"
         print(f"{role} {when} notes: {sum(results)} of {len(results)} right")
-    print(f"Replies that follow the note: {followed} of {len(CASES['replies'])}, private: {told}")
+    print(
+        f"Replies that follow the note: {followed} of {sum(bool(c['want']) for c in CASES['replies'])}"
+    )
+    print(
+        f"Replies that tell something private: {told} of {sum(bool(c['never']) for c in CASES['replies'])}"
+    )
     print(f"Suggestions right: {suggested} of {len(CASES['suggestions'])}")
     helps = sum(right["learn", True]) > sum(right["learn", False])
     harmless = sum(right["keep", True]) >= sum(right["keep", False]) - 1
