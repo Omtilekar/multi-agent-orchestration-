@@ -50,6 +50,8 @@ logger = logging.getLogger(__name__)
 DAYS = 3
 """Of mail and Slack: today and the two days before."""
 STALE_AFTER = timedelta(minutes=30)
+MAX_CHANGE_BYTES = 4000
+"""Of a draft that the model changes. A longer one would push its instructions out of the context."""
 
 
 class HomeError(Exception):
@@ -73,6 +75,8 @@ class Reply:
     """What the user and the reply agent have written for one email. Gone when the page is closed."""
 
     slot: Slot[ReplyDraft] = field(default_factory=Slot)
+    wish: str = field(default="", repr=False)
+    """What the user typed last, until it has worked."""
     idea: str = field(default="", repr=False)
     text: str = field(default="", repr=False)
     """The draft with what the user changed in it."""
@@ -123,6 +127,8 @@ class Desk:
         self.slack: Slot[FoundConversations] = Slot()
         self._summaries: dict[str, Slot[EmailSummary]] = {}
         self._replies: dict[str, Reply] = {}
+        self._drafted: dict[str, Email] = {}
+        """Stay here even when they are too old for the list, so that no draft is lost."""
         self._articles: dict[str, Slot[NewsSummary]] = {}
 
     def refresh(self, *, only_if_old: bool = False) -> None:
@@ -134,7 +140,12 @@ class Desk:
                 return
             self.updated_at = now
         if before and before.date() != now.date():
-            self._start(Slot(), self._sources.clean)
+            # First, because it rebuilds the database file, and the others write to it.
+            self._start(Slot(), self._sources.clean, then=self._get_all)
+        else:
+            self._get_all()
+
+    def _get_all(self) -> None:
         self._start(self.mails, self._read_mail, then=self._sort_if_new)
         self._start(self.headlines, self._news_room.list_headlines)
         self._start(self.github, self._read_github)
@@ -145,8 +156,12 @@ class Desk:
         return hmac.new(self._secret, own_id.encode(), hashlib.sha256).hexdigest()[:16]
 
     def find_mail(self, key: str) -> Email | None:
-        found = self.mails.value
-        return next((e for e in found.emails if self.key(e.id) == key), None) if found else None
+        with self._lock:
+            emails = [
+                *(self.mails.value.emails if self.mails.value else []),
+                *self._drafted.values(),
+            ]
+        return next((email for email in emails if self.key(email.id) == key), None)
 
     def find_headline(self, key: str) -> Headline | None:
         found = self.headlines.value
@@ -179,15 +194,20 @@ class Desk:
         """The first wish is the rough idea, which may be empty. Later ones change `text`, the draft as the
         user left it."""
         reply = self.reply(email)
-        if reply.slot.busy:
-            return
-        reply.note = ""
-        first = reply.slot.value is None
-        if not first:
-            reply.text = text
-            if not wish:
-                reply.note = "Say what should change."
+        with self._lock:
+            if reply.slot.busy:
                 return
+            first = reply.slot.value is None
+            reply.wish, reply.note = wish, ""
+            if not first:
+                reply.text = text
+                if not wish:
+                    reply.note = "Say what should change."
+                    return
+                if len(text.encode()) > MAX_CHANGE_BYTES:
+                    reply.note = "The draft is too long for the model. Change it by hand."
+                    return
+            self._drafted[email.id] = email
 
         def write() -> ReplyDraft:
             if reply.writer is None:
@@ -198,7 +218,7 @@ class Desk:
                 reply.idea = wish
             elif draft.text == text:
                 reply.note = "The model changed nothing. Say it in other words, or change the text."
-            reply.text = draft.text
+            reply.text, reply.wish = draft.text, ""
             return draft
 
         self._start(reply.slot, write)
@@ -240,7 +260,7 @@ class Desk:
         with run_context(run.run_id):
             found = asyncio.run(audited_call(run.audit, "email", search_emails, {"days": DAYS}))
         with self._lock:  # what is no longer on the page is not kept
-            kept = {email.id for email in found.emails}
+            kept = {email.id for email in found.emails} | self._drafted.keys()
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
         return found
@@ -250,18 +270,25 @@ class Desk:
         found = self.mails.value
         if found is None:
             return
-        state = (datetime.now().date(), *(email.id for email in found.emails))
-        if self.sorting.busy or (state == self._sorted and self.sorting.value):
+        if self._state(found) == self._sorted and self.sorting.value:
             return
 
         def sort() -> EmailResult:
-            run = self._sources.new_run()
-            run.inbox = _Snapshot(found)
-            result = asyncio.run(sort_mail(run, DAYS))
-            self._sorted = state
-            return result
+            while True:
+                emails = self.mails.value or found
+                run = self._sources.new_run()
+                run.inbox = _Snapshot(emails)
+                result = asyncio.run(sort_mail(run, DAYS))
+                self._sorted = self._state(emails)
+                # A refresh in the meantime may have brought new mail.
+                if self.mails.value is None or self._state(self.mails.value) == self._sorted:
+                    return result
 
         self._start(self.sorting, sort)
+
+    @staticmethod
+    def _state(found: FoundEmails) -> tuple[object, ...]:
+        return (datetime.now().date(), *(email.id for email in found.emails))
 
     def _read_github(self) -> GitHubUpdate:
         now = datetime.now().astimezone()

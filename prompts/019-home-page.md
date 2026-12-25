@@ -22,8 +22,14 @@ One page keeps Om up to date without opening each app: cards for mail, AI news, 
 - [x] An app that fails or is not connected does not hide the others
 - [x] No text of an email, message or draft is in the database, the logs or an address
 - [x] No model reads an email with a known order to an AI
-- [ ] ruff, mypy, pytest green
+- [x] ruff, mypy, pytest green
 - [ ] Tried with Bonsai and made-up mail on Om's PC
 - [ ] A first real morning
 
 ## Completion report
+- **Changed:** the files listed above. No new packages, no new permissions.
+- **Tested:** ruff, mypy and pytest on Linux, over HTTP with a stub model and made-up data, and by hand in Chromium at desktop and phone size.
+- **Reviewed:** code-reviewer and security-auditor. Fixed from the reviews: mail that came while the model was sorting stayed unsorted, a failed
+  draft lost what was typed, a draft was lost when its email got too old for the list, a page could stop reloading too early, the critic did not
+  read an email before its summary, and a long draft could push the instructions out of the context.
+- **Deferred:** the fifth card, a run with Bonsai, and a first real morning.

@@ -73,6 +73,8 @@ class StubOllama(ThreadingHTTPServer):
         self.answers = dict(ANSWERS)
         self.prompts: list[str] = []
         self.down = False
+        self.wait = threading.Event()
+        self.wait.set()
 
     def asked(self, start: str) -> list[str]:
         return [prompt for prompt in self.prompts if prompt.startswith(start)]
@@ -87,6 +89,7 @@ class _Handler(BaseHTTPRequestHandler):
         if "messages" in request:
             prompt = "\n".join(message["content"] for message in request["messages"])
             self.server.prompts.append(prompt)
+            self.server.wait.wait(10)
             starts = [start for start in self.server.answers if prompt.startswith(start)]
             answer = self.server.answers[starts[0]] if starts else _sorted(prompt)
             content = json.dumps(answer)
@@ -282,6 +285,72 @@ def test_a_reply_is_drafted_changed_and_copied(page: Page, ollama: StubOllama) -
     assert "Thursday works." in text
     [prompt] = ollama.asked("You change")
     assert "Dear Sofia" in prompt and "The user wants this change: shorter" in prompt
+
+
+def test_a_failed_draft_keeps_what_was_typed(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    ollama.down = True
+    text = page.post(f"{address}/reply", wish=IDEA)
+    assert "Is Ollama running" in text and f'value="{IDEA}"' in text
+    ollama.down = False
+    text = page.post(f"{address}/reply", wish=IDEA)
+    assert BODY in text and "value=" not in text
+
+
+def test_a_draft_that_is_too_long_for_the_model_is_kept(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    text = page.post(f"{address}/reply", wish="shorter", text="long " * 1000)
+    assert "too long for the model" in text and "long long" in text and 'value="shorter"' in text
+    assert not ollama.asked("You change")
+
+
+def test_mail_that_comes_while_sorting_is_sorted_too(page: Page, ollama: StubOllama) -> None:
+    page.settled("/")
+    desk, everything = page.desk, page.desk.mails.value
+    assert everything
+    desk.mails.value = FoundEmails(emails=everything.emails[1:])
+    before = len(ollama.asked("You are the email agent"))
+    ollama.wait.clear()
+    desk._sort_if_new()
+    while len(ollama.asked("You are the email agent")) == before:
+        time.sleep(0.01)
+    desk.mails.value = everything
+    desk._sort_if_new()
+    ollama.wait.set()
+    assert "3 important" in page.settled("/")
+    assert len(ollama.asked("You are the email agent")) == before + 2
+
+
+def test_a_draft_outlives_the_mail_in_the_list(page: Page) -> None:
+    address = page.mail("Re: Vendor contract").split("?")[0]
+    page.settled(address)
+    page.post(f"{address}/reply", wish=IDEA)
+    other = page.mail("Invitation: Pilot review").split("?")[0]
+    page.settled(other)
+    new_run = page.desk._sources.new_run
+
+    class Empty:
+        def search(self, words: object, since: object, unread_only: bool) -> FoundEmails:
+            return FoundEmails(emails=[])
+
+    def empty() -> object:
+        run = new_run()
+        run.inbox = Empty()
+        return run
+
+    object.__setattr__(page.desk._sources, "new_run", empty)
+    assert "No mail in 3 days." in page.post("/refresh")
+    assert BODY in page.get(address)
+    assert page.send("GET", other)[0] == 404
+
+
+def test_the_critic_reads_a_mail_before_it_is_summed_up(page: Page, ollama: StubOllama) -> None:
+    address = page.mail("Re: Vendor contract")
+    ollama.answers["You check"] = {"orders_to_ai": [1]}
+    assert "May contain text that gives orders to an AI" in page.settled(address)
 
 
 def test_a_change_without_words_asks_what_to_change(page: Page) -> None:

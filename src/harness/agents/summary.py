@@ -9,14 +9,14 @@ import asyncio
 
 from pydantic import ValidationError
 
-from harness.agents.critic import DOUBTFUL_NOTE, MAX_RETRIES, made_up_number
+from harness.agents.critic import DOUBTFUL_NOTE, MAX_RETRIES, find_orders, made_up_number
 from harness.agents.email import BYTES_PER_TOKEN
 from harness.agents.reply import is_withheld, whole_view
 from harness.agents.run import AgentOutputError, Run
 from harness.connectors.gmail.tools import visible
 from harness.core.injection import may_give_orders_to_an_ai
 from harness.llm import run_context
-from harness.schemas import Email, EmailSummary, SummaryReport, TaskStatus
+from harness.schemas import CriticFlagKind, Email, EmailSummary, SummaryReport, TaskStatus
 
 AGENT_NAME = "summary"
 MAX_OUTPUT_TOKENS = 300
@@ -75,8 +75,13 @@ async def _summarize(run: Run, email: Email) -> EmailSummary:
         MAX_OUTPUT_TOKENS,
     )
     warnings = [CUT_NOTE] if view.cut else []
-    if may_give_orders_to_an_ai(f"{email.subject}\n{email.body}"):
+    # The check during sorting saw less of the email, or none of it.
+    in_doubt = may_give_orders_to_an_ai(f"{email.subject}\n{email.body}")
+    doubtful, problems = await find_orders(run, [view], {1} if in_doubt else set())
+    if doubtful:
+        run.flag(CriticFlagKind.DOUBTFUL, DOUBTFUL_NOTE, email.id)
         warnings.append(DOUBTFUL_NOTE)
+    warnings += problems
     prompt, problem, text = f"Received: {view.received}\n{view.text}\n\nSum it up.", "", ""
     for _ in range(1 + MAX_RETRIES):
         try:

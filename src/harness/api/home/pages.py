@@ -134,12 +134,14 @@ class OpenMail:
 def home_page(frame: Frame) -> str:
     desk = frame.desk
     slots: list[AnySlot] = [desk.mails, desk.sorting, desk.headlines, desk.github, desk.slack]
-    return frame.page("Home", *_home(frame), reload_after=_reload(slots))
+    reload_after = _reload(slots)  # first, or a part that ends meanwhile would not show up
+    return frame.page("Home", *_home(frame), reload_after=reload_after)
 
 
 def mails_page(frame: Frame) -> str:
     slots: list[AnySlot] = [frame.desk.mails, frame.desk.sorting]
-    return frame.page("Mails", *_mails(frame), reload_after=_reload(slots))
+    reload_after = _reload(slots)
+    return frame.page("Mails", *_mails(frame), reload_after=reload_after)
 
 
 def mail_page(frame: Frame, view: OpenMail) -> str:
@@ -162,6 +164,8 @@ def news_page(frame: Frame, opened: Headline | None = None) -> str:
     desk, content = frame.desk, list[Child]()
     found = desk.headlines.value
     summary = desk.article(opened) if opened else None
+    slots: list[AnySlot] = [desk.headlines, *([summary] if summary else [])]
+    reload_after = _reload(slots)
     if opened and summary:
         content.append(_open_headline(frame, opened, summary))
     for item in found.headlines if found else []:
@@ -177,19 +181,19 @@ def news_page(frame: Frame, opened: Headline | None = None) -> str:
                 )
             )
     count = f"{len(found.headlines)} from the last 7 days" if found else None
-    slots: list[AnySlot] = [desk.headlines, *([summary] if summary else [])]
     return frame.page(
         "AI news",
         _title("AI news", count),
         _state(desk.headlines, "Getting the headlines...", "No AI news found.", bool(content)),
         element("div", *content, class_="stories"),
         _failed_sources(frame),
-        reload_after=_reload(slots),
+        reload_after=reload_after,
     )
 
 
 def github_page(frame: Frame) -> str:
     slot, content = frame.desk.github, list[Child]()
+    reload_after = _reload([slot])
     if slot.value:
         for name, items in sections(slot.value):
             rows = []
@@ -204,12 +208,13 @@ def github_page(frame: Frame) -> str:
         _title("GitHub", since),
         _state(slot, "Asking GitHub...", "Nothing new on GitHub.", bool(content)),
         element("div", *content, class_="columns"),
-        reload_after=_reload([slot]),
+        reload_after=reload_after,
     )
 
 
 def slack_page(frame: Frame) -> str:
     slot, content = frame.desk.slack, list[Child]()
+    reload_after = _reload([slot])
     for conversation in _conversations(frame):
         messages = [
             element(
@@ -236,7 +241,7 @@ def slack_page(frame: Frame) -> str:
         _title("Slack", f"The last {DAYS} days"),
         _state(slot, "Reading Slack...", f"No messages in the last {DAYS} days.", bool(content)),
         element("div", *content, class_="columns"),
-        reload_after=_reload([slot]),
+        reload_after=reload_after,
     )
 
 
@@ -455,10 +460,10 @@ def _sorting_note(desk: Desk) -> Markup | None:
     if slot.problem:
         text = f"Not sorted by importance. {slot.problem}"
         return element("p", text, class_="problem")
+    notes = list(slot.value.warnings) if slot.value else []
     if slot.value and slot.value.left_out:
-        text = f"{slot.value.left_out} mails were too many to sort, so look at them yourself."
-        return element("p", text, class_="problem")
-    return None
+        notes.append(f"Not sorted, because there was too much mail: {slot.value.left_out}.")
+    return element("p", " ".join(notes), class_="problem") if notes else None
 
 
 def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
@@ -545,6 +550,7 @@ def _reply_form(view: OpenMail, write: str, copy: str) -> Markup:
                 "input",
                 id="wish",
                 name="wish",
+                value=reply.wish or None,
                 maxlength=MAX_GOAL_CHARS,
                 placeholder=f"Such as: {hint}",
                 autocomplete="off",

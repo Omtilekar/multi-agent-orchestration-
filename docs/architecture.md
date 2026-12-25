@@ -28,7 +28,7 @@ flowchart LR
     SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only four kinds of calls leave the machine: requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+Only four kinds of calls leave the machine (`harness --home` makes all four at its start, and again when a page is loaded after 30 minutes): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it.
 
