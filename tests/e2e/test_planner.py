@@ -23,8 +23,8 @@ EMAIL_PART, NEWS_PART = "What does the school want?", "Is there news about Quill
 EMAIL_ONLY_TEXT = ("Maya", "oakfield", "Call the school")
 
 
-def plan(*steps: tuple[str, str], **more: Any) -> str:
-    return json.dumps({"steps": [{"agent": a, "question": q} for a, q in steps], **more})
+def plan(*parts: tuple[str, str]) -> str:
+    return json.dumps({"parts": [{"topic": t, "question": q} for t, q in parts]})
 
 
 SEARCH = {"tool_calls": [{"function": {"name": "search_emails", "arguments": {"days": 7}}}]}
@@ -51,7 +51,7 @@ class StubOllama(HTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), StubHandler)
         self.replies: dict[str, list[Any]] = {
-            "planner": [plan(("email", EMAIL_PART), ("news", NEWS_PART))],
+            "planner": [plan(("inbox", EMAIL_PART), ("ai_news", NEWS_PART))],
             "email": [SEARCH, EMAIL_ANSWER],
             "critic": ['{"orders_to_ai": []}'],
             "choice": ['{"headlines": [1, 2], "summarize": [1]}'],
@@ -160,7 +160,7 @@ def test_no_email_text_reaches_the_planner_the_news_agent_or_a_news_request(
 
 
 def test_one_agent_gets_the_question_as_the_user_wrote_it(ollama: StubOllama) -> None:
-    ollama.replies["planner"] = [plan(("email", "School?"), ("email", "Maya?"))]
+    ollama.replies["planner"] = [plan(("inbox", "School?"), ("inbox", "Maya?"))]
     assert cli.main(["--fake", "What did the school write about Maya?"]) == 0
     assert "What did the school write about Maya?" in ollama.prompts["email"][0]
     assert not ollama.prompts["choice"]
@@ -180,18 +180,18 @@ def test_a_news_question_needs_no_gmail(
     monkeypatch.setattr(
         cli, "carry_out", lambda run, made, fake: real(run, made, fake or cli.FAKE_NEWS)
     )
-    ollama.replies["planner"] = [plan(("news", NEWS_PART))]
+    ollama.replies["planner"] = [plan(("ai_news", NEWS_PART))]
     assert cli.main([NEWS_PART]) == 0
     assert "Quillmind released Quill-4B." in capsys.readouterr().out
 
-    ollama.replies["planner"] = [plan(("email", EMAIL_PART))]
+    ollama.replies["planner"] = [plan(("inbox", EMAIL_PART))]
     assert cli.main([EMAIL_PART]) == 1
     assert "uv run harness --login" in capsys.readouterr().err
     assert not ollama.prompts["email"]
 
 
 def test_nobody_can_answer(ollama: StubOllama, capsys: pytest.CaptureFixture[str]) -> None:
-    ollama.replies["planner"] = [plan(not_covered="the weather")]
+    ollama.replies["planner"] = [plan(("other", "Will it rain?"))]
     assert cli.main(["--fake", "Will it rain?"]) == 0
     assert cli.NO_AGENT in capsys.readouterr().out
     assert not ollama.prompts["email"] and not ollama.prompts["choice"]
@@ -200,9 +200,9 @@ def test_nobody_can_answer(ollama: StubOllama, capsys: pytest.CaptureFixture[str
 def test_a_part_that_nobody_can_answer_is_named(
     ollama: StubOllama, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    ollama.replies["planner"] = [plan(("email", EMAIL_PART), not_covered="the weather")]
+    ollama.replies["planner"] = [plan(("inbox", EMAIL_PART), ("other", "Will it rain?"))]
     assert cli.main(["--fake", EMAIL_PART + " Will it rain?"]) == 0
-    assert "Not answered, because no agent can look it up: the weather" in capsys.readouterr().out
+    assert "Not answered, because no agent can look it up: Will it rain?" in capsys.readouterr().out
 
 
 def test_an_unusable_plan_falls_back_to_email(
@@ -254,7 +254,7 @@ def test_a_news_server_that_does_not_start(
     assert "Call the school." in out
     assert "No answer. The news agent gave up: the news server did not start" in out
 
-    ollama.replies["planner"] = [plan(("news", NEWS_PART))]
+    ollama.replies["planner"] = [plan(("ai_news", NEWS_PART))]
     assert cli.main(["--fake", NEWS_PART]) == 1
     assert "The news agent gave up" in capsys.readouterr().err
     assert the_tasks(tmp_path)[3] == ("news", TaskStatus.FAILED)
@@ -279,7 +279,7 @@ def test_what_the_news_agent_makes_of_odd_choices(
     expected: str,
 ) -> None:
     ollama.replies |= {
-        "planner": [plan(("news", NEWS_PART))],
+        "planner": [plan(("ai_news", NEWS_PART))],
         "choice": [choice],
         "summary": [summary],
     }

@@ -10,8 +10,10 @@ decides what to ask the news agent, and an email could steer that. A small model
 right, where one short answer is enough.
 
 ## Decision
-- The planner is an agent without tools. It sees only the user's question and returns a `PlanReport`: which agents, and
-  which part of the question each one gets. `harness.agents.dispatch` runs that plan.
+- The planner is an agent without tools. It sees only the user's question, splits it into parts and gives each
+  part a topic: inbox, AI news or other. Code turns the topics into steps, and `harness.agents.dispatch` runs them.
+- "Other" is a topic of its own. In a first version the model listed the agents and left the list empty if none fitted.
+  Bonsai got 11 of 20 tuning questions right with that: it often picked some agent, or none where one was needed.
 - The agents never see each other's results. Code puts their answers side by side. No model merges them.
 - If only one agent is needed, it gets the question exactly as the user wrote it, not as the model repeated it.
 - If the planner gives no usable plan twice, the email agent gets the question, and the answer says so.
@@ -25,4 +27,4 @@ right, where one short answer is enough.
 - A question where one agent needs what the other found, such as "is there news about the company Tom wrote about?", does
   not work.
 - Each typed question costs one more short model call.
-- A new specialist needs a name in `Specialist`, a description in the planner, a branch in `dispatch`, and new eval questions.
+- A new specialist needs a name in `Specialist`, a topic in the planner, a branch in `dispatch`, and new eval questions.

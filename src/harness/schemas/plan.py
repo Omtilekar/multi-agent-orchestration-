@@ -20,28 +20,37 @@ class Specialist(StrEnum):
     NEWS = "news"
 
 
-class PlanStep(_PlanModel):
-    agent: Specialist
+class Topic(StrEnum):
+    """Where the answer to a part of a question can be found."""
+
+    INBOX = "inbox"
+    AI_NEWS = "ai_news"
+    OTHER = "other"
+    """No agent can look it up. The model needs a name for this: without one it picks some agent, or
+    leaves out a part that an agent could answer."""
+
+
+class PlanPart(_PlanModel):
+    # First, so that the model has written the part down when it sorts it.
     question: str = Field(
         min_length=1,
         max_length=MAX_GOAL_CHARS,
-        description="The part of the user's question for this agent, in the user's words, with every "
-        "name and time in it.",
+        description="One part of the question, in the user's words, with every name and time in it. "
+        "The whole question if it asks for one thing.",
         repr=False,
     )
+    topic: Topic
 
 
 class PlanReport(_PlanModel):
     """What the planner model must return."""
 
-    steps: list[PlanStep] = Field(
-        description="The agents that are needed. Empty if no agent can help."
-    )
-    not_covered: str | None = Field(
-        default=None,
-        description="The part of the question that no agent can answer, in a few words. Usually null.",
-        repr=False,
-    )
+    parts: list[PlanPart] = Field(min_length=1, max_length=6)
+
+
+class PlanStep(_PlanModel):
+    agent: Specialist
+    question: str = Field(min_length=1, max_length=MAX_GOAL_CHARS, repr=False)
 
 
 class Plan(_PlanModel):
@@ -49,6 +58,7 @@ class Plan(_PlanModel):
 
     steps: list[PlanStep]
     not_covered: str | None = Field(default=None, repr=False)
+    """The parts of the question that no agent can answer."""
     fallback: bool = False
     """The planner gave no usable plan, so the question goes to the email agent."""
 

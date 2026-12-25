@@ -8,36 +8,50 @@ from pydantic import ValidationError
 
 from harness.agents.run import Run
 from harness.llm import run_context
-from harness.schemas import MAX_GOAL_CHARS, Plan, PlanReport, PlanStep, Specialist, TaskStatus
+from harness.schemas import (
+    MAX_GOAL_CHARS,
+    Plan,
+    PlanReport,
+    PlanStep,
+    Specialist,
+    TaskStatus,
+    Topic,
+)
 
 AGENT_NAME = "planner"
 MAX_ATTEMPTS = 2
 MAX_OUTPUT_TOKENS = 768  # the longest question fits in twice
 MAX_NOT_COVERED_CHARS = 200
 
-_AGENTS = {
-    Specialist.EMAIL: "searches the user's own inbox. It knows what people, companies and programs wrote "
-    "to the user, and which emails need attention. It also takes requests to delete, answer or change "
-    "email, and explains that it can only read.",
-    Specialist.NEWS: "reads this week's public news about artificial intelligence: AI models, AI "
-    "companies, AI research and AI laws. It has no other news.",
-}
+_AGENTS = {Topic.INBOX: Specialist.EMAIL, Topic.AI_NEWS: Specialist.NEWS}
 
-_INSTRUCTION = f"""\
-You are the planner of a personal assistant. You decide which agents work on the user's question. You do
-not answer the question yourself.
+# The examples must not be in evals/, or the score says nothing about new questions.
+_INSTRUCTION = """\
+You are the planner of a personal assistant. You split the user's question into its parts and sort each
+part by topic. You do not answer the question.
 
-Agents:
-{"\n".join(f"- {agent}: {text}" for agent, text in _AGENTS.items())}
+Topics:
+- inbox: the user's own email. What people, companies and programs wrote to the user, what waits for an
+  answer, deadlines, invitations, bills, offers and newsletters in it. Also requests to delete, answer or
+  change an email.
+- ai_news: public news about artificial intelligence. AI models, products, companies, research and laws,
+  and questions about one such story or article.
+- other: everything else. Other news, such as politics, general knowledge, calculations, writing or
+  translating a text, the weather, a calendar, files and chat apps.
 
 Rules:
-- Choose only the agents that the question needs. That is usually one.
-- Choose both only if the user asks for something from their inbox and also for something from the news.
-- The name of a company does not decide it. What the company sent to the user is for email. What it
-  released or announced to the world is for news.
-- The agents cannot see a calendar, files, chat apps, the weather or other websites, and they do not
-  answer general questions or write texts. Leave steps empty for such a question.
-- If only a part of the question is for an agent, plan that part, and put the rest in not_covered.
+- Most questions have one part. Make more parts only if the user asks for different things.
+- What a company sent to the user is inbox. What a company does, says or releases is ai_news.
+- If somebody may have written to the user about it, such as a reply or an order, it is inbox.
+
+Examples:
+"Has the plumber answered?" -> inbox
+"What did Samsung send me?" -> inbox
+"What is Samsung planning with AI?" -> ai_news
+"Explain the story about AI that writes music" -> ai_news
+"Who is the president of France?" -> other
+"Has the plumber answered, and what time is it in Tokyo?" -> two parts: "Has the plumber answered?" is
+inbox, "What time is it in Tokyo?" is other
 """
 
 
@@ -68,19 +82,18 @@ async def _ask(run: Run, question: str) -> Plan:
 
 
 def _checked(report: PlanReport, question: str) -> Plan:
-    """One step per agent. An agent that works alone gets the user's own words, because a small model
-    can lose a detail when it repeats them."""
-    parts: dict[Specialist, list[str]] = {}
-    for step in report.steps:
-        parts.setdefault(step.agent, []).append(step.question)
-    alone = len(parts) == 1
+    """One step per agent. If all parts have the same topic, the agent gets the user's own words, because
+    a small model can lose a detail when it repeats them."""
+    parts: dict[Topic, list[str]] = {}
+    for part in report.parts:
+        parts.setdefault(part.topic, []).append(part.question)
+    if len(parts) == 1:
+        parts = {topic: [question] for topic in parts}
     return Plan(
         steps=[
-            PlanStep(
-                agent=agent,
-                question=question if alone else " ".join(questions)[:MAX_GOAL_CHARS],
-            )
-            for agent, questions in parts.items()
+            PlanStep(agent=_AGENTS[topic], question=" ".join(questions)[:MAX_GOAL_CHARS])
+            for topic, questions in parts.items()
+            if topic in _AGENTS
         ],
-        not_covered=(report.not_covered or "").strip()[:MAX_NOT_COVERED_CHARS] or None,
+        not_covered=" ".join(parts.get(Topic.OTHER, []))[:MAX_NOT_COVERED_CHARS] or None,
     )
