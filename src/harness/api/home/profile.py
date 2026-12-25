@@ -44,7 +44,12 @@ class Startup:
 
 
 def profile_page(
-    frame: Frame, *, saved: bool = False, startup: Startup | None = None, can_close: bool = False
+    frame: Frame,
+    *,
+    saved: bool = False,
+    startup: Startup | None = None,
+    can_close: bool = False,
+    model: str | None = None,
 ) -> str:
     accounts = element(
         "section",
@@ -65,7 +70,7 @@ def profile_page(
             element(
                 "div",
                 accounts if frame.desk.accounts else None,
-                _app_card(startup, can_close) if startup or can_close else None,
+                _app_card(startup, can_close, model) if startup or can_close or model else None,
                 class_="column",
             ),
             element(
@@ -76,8 +81,17 @@ def profile_page(
     )
 
 
-def _app_card(startup: Startup | None, can_close: bool) -> Markup:
+def _app_card(startup: Startup | None, can_close: bool, model: str | None) -> Markup:
     content: list[Child] = []
+    if model:
+        content.append(
+            element(
+                "div",
+                element("p", f"AI on this PC: {model}"),
+                element("a", "Manage the AI", href="/ai", class_="button"),
+                class_="part",
+            )
+        )
     if startup:
         on = startup.is_on()
         button = "Don't open with Windows" if on else "Open with Windows"

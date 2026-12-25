@@ -47,6 +47,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 ## Known gaps
 - The setup file is not signed, so Windows warns about it, and there is no public place to download it.
 - An installed app does not update itself.
+- The home page suggests smaller models for weaker PCs, but only `bonsai-2:9b` was measured with our prompts.
 - A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
 - A reply draft does not know Om's writing style, or earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.

@@ -16,7 +16,9 @@ from harness.api.home import engine, pages, profile
 from harness.api.home.accounts import Account
 from harness.api.home.desk import Desk
 from harness.clipboard import ClipboardError
+from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
+from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup
 from harness.schemas import MAX_GOAL_CHARS, Card, Email
 
@@ -36,6 +38,8 @@ class Home:
         copy: Callable[[str], None] | None = None,
         made_up: bool = False,
         ai: ModelSetup | None = None,
+        pc: Pc | None = None,
+        save_model: Callable[[str], None] = lambda model: None,
         startup: profile.Startup | None = None,
         close: Callable[[], None] | None = None,
     ) -> None:
@@ -45,6 +49,8 @@ class Home:
         self._copy = copy
         self._made_up = made_up
         self._ai = ai
+        self._pc = pc or Pc()
+        self._save_model = save_model
         self._startup = startup
         self._close = close
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
@@ -116,10 +122,13 @@ class Home:
                     saved=saved,
                     startup=self._startup,
                     can_close=self._close is not None,
+                    model=self._ai.model if self._ai else None,
                 )
                 return Response(200, page)
             case ["ai"] if self._ai:
-                page = engine.engine_page(self._frame(None), self._ai.look(), self._ai.model)
+                page = engine.engine_page(
+                    self._frame(None), self._ai.look(), self._ai.model, self._pc
+                )
                 return Response(200, page)
             case ["profile", address] if account := self._account(address):
                 return Response(200, profile.account_page(self._frame("/profile"), account))
@@ -163,7 +172,12 @@ class Home:
                     return Response(500, self.message("Not saved", f"{error}."))
                 return Response(303, location="/profile")
             case ["ai"] if self._ai:
-                self._ai.begin()
+                model = form.get("model")
+                offered = {self._ai.model, *(choice.name for choice in CHOICES)}
+                if model is not None and model not in offered:
+                    return Response(400, self.message("Not known", "Choose one of the models."))
+                if self._ai.begin(model) and model:
+                    self._save_model(model)
                 return Response(303, location="/ai")
             case ["quit"] if self._close:
                 self._close()

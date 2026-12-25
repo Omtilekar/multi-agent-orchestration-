@@ -163,7 +163,7 @@ class ModelSetup:
         sleep: Callable[[float], None] = time.sleep,
         on_ready: Callable[[], None] = lambda: None,
     ) -> None:
-        """`on_ready` is called after the model was missing and is there now."""
+        """`on_ready` is called when a model has just become ready."""
         self.model = settings.model.removeprefix("ollama_chat/")
         self._url = settings.api_base.rstrip("/")
         self._ollama = ollama or WindowsOllama()
@@ -194,24 +194,25 @@ class ModelSetup:
             if self._busy or self.state is not known:  # what was found may be old already
                 return self.state
             problem = None if stage is Stage.READY else self.state.problem
-            before, self.state = self.state.stage, State(stage, problem=problem)
-        self._tell_if_ready(before)
+            self.state = State(stage, problem=problem)
+        if stage is Stage.READY and known.stage not in (Stage.READY, Stage.CHECKING):
+            self._on_ready()
         return self.state
 
-    def _tell_if_ready(self, before: Stage) -> None:
-        if self.state.stage is Stage.READY and before not in (Stage.READY, Stage.CHECKING):
-            self._on_ready()
-
-    def begin(self) -> None:
-        """Do all that is missing, one step after the other. A second call meanwhile does nothing."""
+    def begin(self, model: str | None = None) -> bool:
+        """Do all that is missing, one step after the other, for this model from now on. A second call
+        meanwhile does nothing and returns False."""
         with self._lock:
             if self._busy:
-                return
-            self._busy, before = True, self.state.stage
+                return False
+            if model:
+                self.model = model
+            self._busy = True
             self.state = State(self.state.stage, "Looking what is missing")
-        Thread(target=self._run, args=(before,), daemon=True).start()
+        Thread(target=self._run, daemon=True).start()
+        return True
 
-    def _run(self, before: Stage) -> None:
+    def _run(self) -> None:
         problem = None
         try:
             self._get_all()
@@ -224,7 +225,8 @@ class ModelSetup:
         with self._lock:
             self._busy = False
             self.state = State(stage, problem=None if stage is Stage.READY else problem)
-        self._tell_if_ready(before)
+        if stage is Stage.READY:
+            self._on_ready()
 
     def _get_all(self) -> None:
         stage = self._stage()
@@ -265,6 +267,10 @@ class ModelSetup:
         sizes: dict[str, tuple[int, int]] = {}
         try:
             for step in self._steps():
+                if step.error and "newer version" in step.error:
+                    raise SetupError(
+                        f"The Ollama on this PC is too old for this model. Get the new one from {OLLAMA_PAGE}"
+                    )
                 if step.error is not None:  # Ollama's own text, so only a hint of ours is shown
                     raise SetupError(
                         "The model could not be downloaded. Check the internet connection and"

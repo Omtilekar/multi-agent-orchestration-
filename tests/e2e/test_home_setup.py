@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import cast
 
 from harness.api.home import Desk, Home
 from harness.api.home.profile import Startup
+from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
 from harness.llm.setup import ModelSetup, Stage, State
 from harness.schemas import HomeSettings
@@ -35,8 +37,10 @@ class FakeSetup:
     def look(self) -> State:
         return self.state
 
-    def begin(self) -> None:
+    def begin(self, model: str | None = None) -> bool:
+        self.model = model or self.model
         self.state = State(Stage.NO_MODEL, "Downloading the AI model: 1.0 of 4.0 GB", 25)
+        return True
 
 
 def make(**parts: object) -> tuple[Home, FakeSetup]:
@@ -67,6 +71,24 @@ def test_the_page_installs_the_ai_and_shows_how_far_it_is() -> None:
     assert "The AI is ready" in text(home, "/ai") and "/ai" not in text(home, "/")
 
 
+def test_the_page_suggests_a_model_that_fits_the_pc() -> None:
+    saved: list[str] = []
+    pc = Pc(ram_gb=16, graphics_gb=0)
+    home, ai = make(pc=pc, save_model=saved.append)
+    page = text(home, "/ai")
+    assert "16 GB of memory" in page and "answers take longer" in page
+    checked = re.findall(r'value="([^"]*)" checked', page)
+    assert checked == ["bonsai-2:4b"] and page.count("Fits this PC") == 1
+    assert home.post("/ai", {"model": "evil:cloud"}).status == 400 and not saved
+    assert home.post("/ai", {"model": "bonsai-2:4b"}).location == "/ai"
+    assert saved == ["bonsai-2:4b"] == [ai.model]
+    ai.state = State(Stage.READY)
+    page = text(home, "/ai")
+    assert "the Light model, bonsai-2:4b" in page and "Use another model" in page
+    ai.model = "own:7b"
+    assert "Your own" in text(home, "/ai")
+
+
 def test_the_profile_page_switches_the_start_with_windows() -> None:
     on = [False]
     home, _ = make(startup=Startup(lambda: on[0], lambda value: on.__setitem__(0, value)))
@@ -94,4 +116,4 @@ def test_quitting_says_goodbye_first() -> None:
     response = home.post("/quit", {})
     assert closed and response.status == 200 and "My day is closed" in str(response.body)
     home, _ = make()
-    assert "This app" not in text(home, "/profile") and home.post("/quit", {}).status == 404
+    assert "Quit My day" not in text(home, "/profile") and home.post("/quit", {}).status == 404

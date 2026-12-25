@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -11,7 +12,9 @@ from typing import Any
 
 import pytest
 
+from harness.core.hardware import Pc, look_at_pc
 from harness.llm import LlmSettings
+from harness.llm.choices import suggest
 from harness.llm.setup import ModelSetup, SetupError, Stage, State
 
 GB = 10**9
@@ -183,3 +186,42 @@ def test_looking_does_not_wait_and_tells_when_the_model_arrives(server: Server) 
     assert setup.look().stage is Stage.NO_MODEL and not ready.is_set()
     server.models.append(setup.model)  # the user got it without us
     assert setup.check().stage is Stage.READY and ready.is_set()
+
+
+def test_another_model_is_used_from_then_on(server: Server) -> None:
+    setup, _ = make(server, FakeOllama(server, installed=True))
+    assert setup.begin("bonsai-2:4b")
+    deadline = time.monotonic() + 10
+    while setup.state.doing:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    assert setup.state.stage is Stage.READY and setup.model == "bonsai-2:4b"
+    assert server.asked == [{"model": "bonsai-2:4b", "stream": True}]
+
+
+def test_an_old_ollama_is_named_as_the_problem(server: Server) -> None:
+    server.steps = [{"error": "412: this model requires a newer version of Ollama"}]
+    setup, _ = make(server, FakeOllama(server, installed=True))
+    assert "too old" in (finish(setup).problem or "")
+
+
+@pytest.mark.parametrize(
+    ("pc", "name"),
+    [
+        (Pc(ram_gb=32, graphics_gb=8), "bonsai-2:9b"),
+        (Pc(ram_gb=64, graphics_gb=24), "bonsai-2:9b"),
+        (Pc(ram_gb=8, graphics_gb=4), "bonsai-2:4b"),
+        (Pc(ram_gb=16, graphics_gb=0), "bonsai-2:4b"),
+        (Pc(ram_gb=8, graphics_gb=1), "bonsai-2:2b"),
+        (Pc(), "bonsai-2:9b"),
+    ],
+)
+def test_the_suggestion_fits_the_pc(pc: Pc, name: str) -> None:
+    assert suggest(pc).name == name
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
+def test_windows_tells_how_much_memory_there_is() -> None:
+    pc = look_at_pc()
+    assert pc.ram_gb and pc.ram_gb >= 2
+    assert pc.graphics_gb is not None and pc.graphics_gb >= 0

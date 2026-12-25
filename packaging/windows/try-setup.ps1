@@ -62,6 +62,7 @@ Open-App
 Wait-Until 'a second click opens the page again' 30 { @(Get-Content $links).Count -eq 2 }
 Assert 'with the same link' (@(Get-Content $links)[1] -eq $link)
 Wait-Until 'the page offers to install the AI' 30 { (Invoke-WebRequest "${home_page}ai" -WebSession $browser).Content -like '*Install the AI*' }
+Write-Host "    this PC: $(& "$app\python\python.exe" -I -c 'from harness.core.hardware import look_at_pc; print(look_at_pc())')"
 $bye = Invoke-WebRequest "${home_page}quit" -Method Post -Body @{} -WebSession $browser
 Assert 'the Quit button says goodbye' ($bye.Content -like '*My day is closed*')
 Wait-Until 'and closes the app' 30 { (Get-Processes).Count -eq 0 }

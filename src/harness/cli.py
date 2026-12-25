@@ -96,6 +96,7 @@ from harness.connectors.slack.api import (
 from harness.core.daily import DailyError, next_start, start_daily, stop_daily
 from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
+from harness.core.hardware import look_at_pc
 from harness.core.retention import delete_old_records, retention_days
 from harness.core.task_board import TaskBoard
 from harness.core.windows_start import (
@@ -167,6 +168,8 @@ FAKE_SLACK = PROJECT_ROOT / "tests" / "fixtures" / "slack" / "workspace.json"
 FAKE_GITHUB = PROJECT_ROOT / "tests" / "fixtures" / "github" / "update.json"
 
 DEFAULT_QUESTION = "What needs my attention?"
+CHOSEN_MODEL = "model"
+"""The name of the setting. Only the home page uses it: the commands take HARNESS_MODEL."""
 MAX_BRIEFING_DAYS = 7
 NO_AGENT = "None of the agents can answer that. They can look in your email inbox, in Slack, and at this week's AI news."
 _NAMES = {
@@ -1034,20 +1037,30 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     gmail, github = WindowsSignInStore(), WindowsTokenStore()
     gmail_token = AccessToken(gmail)
     token = None if fake else gmail_token
+    saved = SettingsRepository(database)
+    # Sorting the mail failed without the model, so it is done as soon as that is there.
+    ai = ModelSetup(settings, on_ready=lambda: desk.refresh(Card.MAILS))
+    ai.model = saved.get(CHOSEN_MODEL) or ai.model
+
+    def new_run() -> Run:
+        """With the model that the user has chosen by now."""
+        chosen = LlmSettings(**{**settings.model_dump(), "model": f"ollama_chat/{ai.model}"})
+        return _new_run(chosen, database, token)
+
     accounts = real_accounts(
         gmail=gmail,
         token=gmail_token,
         secrets=secrets_dir(),
         slack=WindowsSlackStore(),
         github=github,
-        settings=SettingsRepository(database),
+        settings=saved,
         forget_github_page=lambda: _github_page_path(fake=False).unlink(missing_ok=True),
     )
     try:
         with start_blocking_portal() as portal:
             desk = Desk(
                 Sources(
-                    new_run=partial(_new_run, settings, database, token),
+                    new_run=new_run,
                     github=FakeGitHub(FAKE_GITHUB) if fake else RealGitHub(github),
                     database=database,
                     portal=portal,
@@ -1061,14 +1074,14 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
             )
             desk.refresh()
             desk.keep_updated()
-            # Sorting the mail failed without the model, so it is done as soon as that is there.
-            ai = ModelSetup(settings, on_ready=lambda: desk.refresh(Card.MAILS))
             startup = Startup(starts_with_windows, set_start_with_windows)
             home = Home(
                 desk,
                 copy=copy if can_copy() else None,
                 made_up=fake,
                 ai=ai,
+                pc=look_at_pc(),
+                save_model=partial(saved.set, CHOSEN_MODEL),
                 # Windows would start the real app, so made-up data does not offer it.
                 startup=startup if can_start_with_windows() and not fake else None,
                 close=_close_soon,

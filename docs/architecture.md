@@ -205,6 +205,8 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Without a terminal:** `harness.start` is what the icon runs. `core/one_copy.py` lets a second start wake the first, `core/windows_start.py` holds the
   choice to open with Windows, and the page has a Quit button (ADR 0018).
 - **The AI:** `llm/setup.py` finds out whether Ollama and the model are there, and `/ai` (`engine.py`) installs them after a click.
+  `core/hardware.py` reads the memory of the PC and its graphics card, and `llm/choices.py` suggests a model from that. The choice is saved in the table `settings` and
+  counts for the home page from the next run on; the commands take `HARNESS_MODEL`.
 - **Setup file:** `packaging/windows` builds it, with its own Python ([development.md](development.md#the-setup-file-for-windows)).
 - **Copy** puts the draft on the clipboard through `harness.clipboard`, because the page has no scripts.
 
