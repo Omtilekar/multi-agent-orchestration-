@@ -1,13 +1,16 @@
 """Chats: does a follow-up go to the right agent, and does the memory find the right answer?
 
 Everything here is made up. Usage (Ollama running, from the repo root):
-    uv run python evals/chat.py
+    uv run python evals/chat.py          # the follow-ups that count
+    uv run python evals/chat.py --dev    # other ones, for work on the planner
+The first question of a chat is routed as in evals/routing.py.
 Needs the model in HARNESS_MODEL, and the one in HARNESS_EMBED_MODEL for the memory part.
 Exit code 1 means that one of the two is below its target.
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import sys
@@ -40,11 +43,8 @@ def turn(question: str, answer: str | None = None) -> ChatTurn:
     )
 
 
-async def routing(run: Run) -> float:
-    cases = json.loads((FOLDER / "chat_routing.json").read_text(encoding="utf-8"))
-    # In a chat, the chat agent takes what nobody else can answer.
-    for case in json.loads((FOLDER / "routing.json").read_text(encoding="utf-8")):
-        cases.append({"earlier": [], "agents": ["chat"], **{k: v for k, v in case.items() if v}})
+async def routing(run: Run, name: str) -> float:
+    cases = json.loads((FOLDER / name).read_text(encoding="utf-8"))
     right = 0
     for case in cases:
         context = ChatContext(recent=[turn(question) for question in case["earlier"]])
@@ -88,8 +88,8 @@ async def recall(run: Run, database: Database) -> float:
     return right / len(data["questions"])
 
 
-async def score(run: Run, database: Database) -> bool:
-    routed = await routing(run)
+async def score(run: Run, database: Database, name: str) -> bool:
+    routed = await routing(run, name)
     try:
         return min(routed, await recall(run, database)) >= TARGET
     except ModelCallError as error:
@@ -98,6 +98,9 @@ async def score(run: Run, database: Database) -> bool:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Score follow-ups and the memory.")
+    parser.add_argument("--dev", action="store_true", help="use the follow-ups for tuning")
+    name = "chat_routing_dev.json" if parser.parse_args().dev else "chat_routing.json"
     load_env()
     with TemporaryDirectory() as folder:  # so the user's own database stays clean
         database = Database(Path(folder) / "harness.db")
@@ -109,7 +112,7 @@ def main() -> int:
             board=TaskBoard(TaskRepository(database)),
             now=datetime.now().astimezone(),
         )
-        return 0 if asyncio.run(score(run, database)) else 1
+        return 0 if asyncio.run(score(run, database, name)) else 1
 
 
 if __name__ == "__main__":

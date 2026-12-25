@@ -41,8 +41,15 @@ class Embedder(Protocol):
     async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
 
 
+_TIME = re.compile(
+    r"\b(?:this|that|these|before) (?:week|weekend|month|year|morning|afternoon|evening|noon)\b",
+    re.IGNORECASE,
+)
+
+
 def refers_back(question: str) -> bool:
     """Whether the question may need the one before it: "And when is it due?", "Why?"."""
+    question = _TIME.sub("", question)
     return len(question.split()) <= MAX_SHORT_QUESTION or bool(_POINTS_BACK.search(question))
 
 

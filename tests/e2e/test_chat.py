@@ -158,7 +158,11 @@ def test_no_email_text_reaches_the_planner_the_news_agent_or_a_log(
 ) -> None:
     for name in (None, "google_adk", "LiteLLM", "harness", "mcp"):
         caplog.set_level(logging.DEBUG, logger=name)
-    ollama.plans = [INBOX, NEWS, plan(("ai_news", "News about the school?"), ("other", "Thanks"))]
+    ollama.plans = [
+        INBOX,
+        NEWS,
+        plan(("ai_news", "The first news about the school?"), ("other", "What is one?")),
+    ]
     out = chat("What needs doing?", "Is there news about it?", "What is the first one about?")
     assert out.count("Quillmind released Quill-4B.") == 2
     assert "Maya" in ollama.prompts["chat"][0], "the chat agent may see it"
@@ -171,7 +175,7 @@ def test_no_email_text_reaches_the_planner_the_news_agent_or_a_log(
     assert "What needs doing?" in ollama.prompts["planner"][1]
     assert "What needs doing?" not in first + second, "that question was for the email agent"
     assert "Quillmind released Quill-4B." in second and "Is there news about it?" in second
-    assert "News about the school?" not in second, "the planner took that from another question"
+    assert "about the school?" not in second, "the planner took that from another question"
 
 
 def test_a_missing_embedding_model_is_explained_once(ollama: StubOllama, chat: Any) -> None:

@@ -102,7 +102,7 @@ def to_result(
     """Turn a report into a result, with everything code knows better filled in by code.
 
     What is still wrong after the last try is corrected or left out, and said in `warnings`.
-    `doubtful` are emails in which the critic agent saw orders to an AI, and `checks` its own problems.
+    `doubtful` are emails in which the critic agent saw orders to an AI, and `checks` says why its search did not finish.
     """
     report = checked.report
     if report is None:
@@ -145,6 +145,7 @@ def to_result(
             and (number not in items or items[number].category is EmailCategory.JUNK)
         ],
         doubtful=[tools.shown[number].id for number in doubtful],
+        unchecked=bool(checks),
         warnings=warnings,
     )
 

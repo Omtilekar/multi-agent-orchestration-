@@ -54,6 +54,7 @@ from harness.memory import ChatMemory
 from harness.schemas import (
     MAX_GOAL_CHARS,
     ChatAnswer,
+    ChatContext,
     ChatTurn,
     EmailCategory,
     EmailResult,
@@ -294,7 +295,7 @@ def _chat(*, fake: bool) -> int:
     embedder = LocalEmbedder(settings, AuditRepository(database))
     memory = ChatMemory(ChatRepository(database), embedder, made_up=fake)
     print(f"Ask about your email or this week's AI news. {CHAT_COMMANDS}")
-    explained = False
+    explained, cleaned = False, date.today()
     while True:
         try:
             text = input("\nYou: ").strip()
@@ -311,6 +312,9 @@ def _chat(*, fake: bool) -> int:
             print(f"That is too long: {MAX_GOAL_CHARS} characters at most.")
         elif text:
             try:
+                if cleaned != date.today():  # a chat can stay open for days
+                    delete_old_records(database, retention_days())
+                    cleaned = date.today()
                 _print(_answer(_new_run(settings, database, token), text, token, memory))
             except KeyboardInterrupt:
                 _fail("Stopped.")
@@ -344,8 +348,8 @@ def _forget(memory: ChatMemory, database: Database) -> None:
         _fail(f"The chats could not be deleted completely: {type(error).__name__}. Try again.")
     else:
         print(
-            f"Deleted {count} saved answers. The questions stay in the list of past runs until they"
-            " are too old."
+            f"Deleted {count} saved answers. The questions, and the words that the email agent searched for,"
+            " stay in the list of past runs until they are too old."
         )
 
 
@@ -353,7 +357,13 @@ def _answer(
     run: Run, question: str, token: AccessToken | None, memory: ChatMemory | None = None
 ) -> str:
     """`token` is None for the made-up inbox and news. With a `memory`, the question is part of a chat."""
-    context = asyncio.run(memory.context(run.run_id, question)) if memory else None
+    context = None
+    if memory:
+        try:
+            context = asyncio.run(memory.context(run.run_id, question))
+        except sqlite3.Error as error:
+            print(f"Earlier chats could not be read: {type(error).__name__}.")
+            context = ChatContext()
     if question == DEFAULT_QUESTION:  # it is always about email
         plan = Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)])
     else:

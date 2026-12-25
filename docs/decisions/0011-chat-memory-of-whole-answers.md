@@ -23,8 +23,11 @@ for the chat, and `nomic-embed-text` with `sqlite-vec` for the memory.
   | Email agent, chat agent | Questions and answers, in a block marked as untrusted |
   | News agent | Only its own last answer and the part of the question it got then |
 
+- The planner's prompt is the same as for single questions. A follow-up is put behind the earlier questions as one text, and code
+  takes the parts that belong to the new one. In a first version the prompt explained what a chat is. Then Bonsai sorted 6 of 10
+  follow-ups, and even "What does Sofia want?", as "other".
 - A fourth agent, `chat`, takes what no other agent can answer. It has no tools. Its answers always say that nothing was looked up.
-- An answer is not kept if the critic doubted an email in it, or if it holds a known order to an AI. Else one email could steer later chats.
+- An answer about email is not kept if the critic doubted an email in it or did not finish its check. No answer is kept if it holds a known order to an AI. Else one email could steer later chats.
 - Similar turns are found by comparing all vectors in Python. A month of chats is some thousand turns at most, so `sqlite-vec`, a new
   package, would gain nothing. The embedding model runs on the processor, so that it does not push the big model out of the graphics card.
 - Without the embedding model the chat still works, but only the last turns are used. The missing vectors are made later.

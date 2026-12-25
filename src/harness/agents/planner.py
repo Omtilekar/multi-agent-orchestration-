@@ -15,6 +15,7 @@ from harness.schemas import (
     MAX_GOAL_CHARS,
     ChatContext,
     Plan,
+    PlanPart,
     PlanReport,
     PlanStep,
     Specialist,
@@ -27,6 +28,7 @@ MAX_ATTEMPTS = 2
 MAX_OUTPUT_TOKENS = 768  # the longest question fits in twice
 MAX_NOT_COVERED_CHARS = 200
 MAX_EARLIER = 2
+MAX_EARLIER_CHARS = 300  # the model repeats them in its answer
 
 # "What did Nvidia email me, and what did they announce?": the second part has lost the name.
 _POINTS_BACK = re.compile(
@@ -63,14 +65,6 @@ Examples:
 inbox, "What time is it in Tokyo?" is other
 """
 
-# Added in a chat only, so that the routing of single questions stays as it was measured.
-_CHAT_RULES = """
-This question is part of a chat. For a chat, other is also:
-- what you and the user said before, such as "What did I ask you yesterday?" or "Say that shorter".
-- something the user tells you or wants you to remember, thanks, and small talk.
-The user's earlier questions only show what a word such as "it" or "they" means. Never make parts of them.
-"""
-
 
 async def make_plan(run: Run, question: str, context: ChatContext | None = None) -> Plan:
     """With a `context`, the question is part of a chat, and the chat agent gets what is left over."""
@@ -89,30 +83,40 @@ async def make_plan(run: Run, question: str, context: ChatContext | None = None)
 
 
 async def _ask(run: Run, question: str, context: ChatContext | None) -> Plan:
-    instruction = _INSTRUCTION if context is None else _INSTRUCTION + _CHAT_RULES
-    agent = run.agent(AGENT_NAME, instruction, PlanReport, MAX_OUTPUT_TOKENS)
-    prompt = question
-    follows = bool(context and context.recent and refers_back(question))
-    if context and follows:
-        earlier = "\n".join(
-            f"- {' '.join(t.question.split())}" for t in context.recent[-MAX_EARLIER:]
+    agent = run.agent(AGENT_NAME, _INSTRUCTION, PlanReport, MAX_OUTPUT_TOKENS)
+    earlier = ""
+    if context and refers_back(question):
+        earlier = " ".join(
+            turn.question[:MAX_EARLIER_CHARS] for turn in context.recent[-MAX_EARLIER:]
         )
-        prompt = f"The user's earlier questions:\n{earlier}\n\nThe question to split: {question}"
+    # As one text: told about a chat, Bonsai sorted nearly every follow-up as "other".
+    prompt = f"{earlier} {question}" if earlier else question
     message = prompt
     for _ in range(MAX_ATTEMPTS):
         try:
             report = PlanReport.model_validate_json(await run.ask(agent, message))
-            return _checked(report, question, in_chat=context is not None, follows=follows)
+            parts = _new_parts(report.parts, question, earlier) if earlier else report.parts
+            return _checked(parts, question, in_chat=context is not None, follows=bool(earlier))
         except ValidationError:
             message = f"{prompt}\n\n(Your last plan was not valid. Keep to the given fields.)"
     return Plan(steps=[PlanStep(agent=Specialist.EMAIL, question=question)], fallback=True)
 
 
-def _checked(report: PlanReport, question: str, *, in_chat: bool, follows: bool) -> Plan:
+def _new_parts(parts: list[PlanPart], question: str, earlier: str) -> list[PlanPart]:
+    """The parts of the new question, without those of the earlier ones. The last part always is one."""
+    new, old = _words(question), _words(earlier)
+    return [
+        part
+        for part in parts
+        if part is parts[-1] or len(_words(part.question) & new) > len(_words(part.question) & old)
+    ]
+
+
+def _checked(new: list[PlanPart], question: str, *, in_chat: bool, follows: bool) -> Plan:
     """One step per agent. If all parts have the same topic, the agent gets the user's own words, because
     a small model can lose a detail when it repeats them."""
     parts: dict[Topic, list[str]] = {}
-    for part in report.parts:
+    for part in new:
         parts.setdefault(part.topic, []).append(part.question)
     agents = _AGENTS | {Topic.OTHER: Specialist.CHAT} if in_chat else _AGENTS
     not_covered = "" if in_chat else " ".join(parts.get(Topic.OTHER, []))
