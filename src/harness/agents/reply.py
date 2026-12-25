@@ -22,6 +22,7 @@ from harness.connectors.gmail.tools import MAX_DAYS, describe_time, short_header
 from harness.core.audit import audited_call
 from harness.core.injection import gives_orders_to_an_ai, may_give_orders_to_an_ai
 from harness.llm import run_context
+from harness.memory.notes import NO_NOTES, ReplyNotes
 from harness.schemas import (
     ChangeReport,
     CriticFlagKind,
@@ -51,6 +52,7 @@ NUMBER_NOTE = "A number in the draft is neither in the email nor in what you typ
 MAX_QUESTIONS = 5
 MAX_QUESTION_CHARS = 150
 WHO_NOTE = 'You wrote "he", "she" or "they", and the draft may mean the wrong person. Check it, or type the name.'
+PRIVATE_NOTE = "The draft may say something from your own notes about this person. Check it before you send it."
 LINK_NOTE = "The draft has a link in it. Check where it goes before you send it."
 
 _ANY_TAG = re.compile(r"untrusted_\w+", re.IGNORECASE)
@@ -176,17 +178,25 @@ class ReplyWriter:
     """Drafts for one email. Remembers the last one, so that the user can ask for changes."""
 
     def __init__(
-        self, run: Run, email: Email, tone: Tone = Tone.AS_EMAIL, habits: ReplyHabits = NO_HABITS
+        self,
+        run: Run,
+        email: Email,
+        tone: Tone = Tone.AS_EMAIL,
+        habits: ReplyHabits = NO_HABITS,
+        notes: ReplyNotes = NO_NOTES,
     ) -> None:
-        """`habits` are how the user changed earlier drafts."""
+        """`habits` are how the user changed earlier drafts, and `notes` what they want the AI to remember."""
         if is_withheld(email):
             raise ValueError("no model may read this email")
         max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
+        max_bytes -= len(notes.prompt.encode())
         if max_bytes <= 0:
             raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the reply agent")
         self._run = run
         self._email = email
         self._habits = habits
+        self._notes = notes
+        self._by_hand: list[str] = []
         self._view = whole_view(email, run, max_bytes)
         self._doubts: list[str] | None = None
         self._outline: OutlineReport | None = None
@@ -234,8 +244,9 @@ class ReplyWriter:
 
     def edited(self, text: str) -> None:
         """The user changed the last draft by hand, so the next change starts from that."""
-        if self._last:
+        if self._last and text != self._last:
             self._last = text
+            self._by_hand.append(text)
 
     async def _check_email(self) -> list[str]:
         """What the critic says about the email. It does not stop the draft, because it can be wrong."""
@@ -254,7 +265,7 @@ class ReplyWriter:
         email, run = self._email, self._run
         # Not the last draft, or a number that it made up would count as known.
         known = [email.sender, email.subject, email.body, self._view.received, *self._said, wish]
-        known.append(str(run.now.year + 1))
+        known += [str(run.now.year + 1), *self._notes.style]
         problem, draft = "", None
         for _ in range(1 + MAX_RETRIES):
             try:
@@ -268,6 +279,7 @@ class ReplyWriter:
                 )
                 continue
             wrong_number = made_up_number(text, known)
+            gives_away = self._notes.given_away(text, [*known, *self._by_hand])
             has_gaps = any(gap not in email.body for gap in _GAP.findall(text))
             new = ReplyDraft(
                 text=text,
@@ -279,6 +291,7 @@ class ReplyWriter:
                     *(self._doubts or []),
                     *([NUMBER_NOTE] if wrong_number else []),
                     *([WHO_NOTE] if mixed_up else []),
+                    *([PRIVATE_NOTE] if gives_away else []),
                     *([LINK_NOTE] if _LINK.search(text) else []),
                 ],
             )
@@ -293,6 +306,8 @@ class ReplyWriter:
                 else '\n\n(Your last draft wrote about the wrong person. "he", "she" or "they" in the rough idea'
                 " is neither the user nor the sender, but somebody else in the email. Name that person.)"
                 if mixed_up
+                else "\n\n(Your last draft told the sender what the user has noted about them. Leave that out.)"
+                if gives_away
                 else "\n\n(Your last draft left out these words of the rough idea: "
                 f"{'; '.join(missing)}. Write a sentence for them too.)"
             )
@@ -304,7 +319,7 @@ class ReplyWriter:
         """The text of the reply, the words of the rough idea that it leaves out, and whether it mixes up
         who "he" or "she" is."""
         run, email = self._run, self._email
-        shown = f"Received: {self._view.received}\n{self._view.text}\n\n"
+        shown = f"Received: {self._view.received}\n{self._view.text}\n\n{self._notes.prompt}"
         if self._outline is None:
             prompt = f"{shown}Prepare the reply.{problem}"
             outline = OutlineReport.model_validate_json(await run.ask(self._outliner, prompt))
@@ -377,7 +392,10 @@ def draft_notes(draft: ReplyDraft) -> list[str]:
 
 def _faults(draft: ReplyDraft) -> int:
     return (
-        len(draft.missing) + 10 * (NUMBER_NOTE in draft.warnings) + 5 * (WHO_NOTE in draft.warnings)
+        len(draft.missing)
+        + 10 * (NUMBER_NOTE in draft.warnings)
+        + 5 * (WHO_NOTE in draft.warnings)
+        + 3 * (PRIVATE_NOTE in draft.warnings)
     )
 
 

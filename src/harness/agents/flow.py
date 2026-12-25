@@ -31,7 +31,8 @@ async def answer_question(run: Run, question: str, background: str = "") -> Emai
 
 async def sort_mail(run: Run, days: int, examples: str = "") -> EmailResult:
     """What in the mail of the last `days` days needs the user. Like a briefing, but without its opening.
-    `examples` are from `lessons.sorting_examples`."""
+    `examples` are what the user
+    said about earlier mail and in their notes."""
     steps = _Steps(run, email_agent.OVERVIEW_QUESTION, days, examples)
     return await _run_graph(run, steps, brief=False)
 

@@ -248,3 +248,16 @@ def test_chat_takes_no_question(ollama: StubOllama, chat: Any) -> None:
     with pytest.raises(SystemExit):
         cli.main(["--chat", "x"])
     assert "too long" in chat("x" * 1001)
+
+
+def test_the_chat_saves_what_it_is_told_to_remember(ollama: StubOllama, chat: Any) -> None:
+    out = chat("Remember that my landlord is Maria", "/remember No calls before 10", "/remember")
+    assert out.count("Saved. You can change") == 2 and "Not saved: Type what" in out
+    assert not ollama.prompts["planner"], "no model takes part"
+    ollama.plans = [OTHER, INBOX, NEWS]
+    chat("Who is my landlord?", "And what about her mail?", "Any news?")
+    assert "my landlord is Maria" in ollama.prompts["chat"][0]
+    others = "".join(p for role in ("planner", "email", "choice") for p in ollama.prompts[role])
+    assert "is Maria" not in others and "No calls before" not in others, (
+        "agents that search or read public sites get no notes"
+    )

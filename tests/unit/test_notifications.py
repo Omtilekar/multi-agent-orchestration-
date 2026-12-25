@@ -9,7 +9,7 @@ import pytest
 
 from harness import notifications
 from harness.api.home.notices import is_quiet
-from harness.api.home.pages import is_important
+from harness.memory.people import is_one_of
 from harness.notifications import NotificationError, notify
 from harness.schemas import HomeSettings
 
@@ -46,7 +46,7 @@ def test_quiet_hours(start: int, end: int, quiet: set[int]) -> None:
     ],
 )
 def test_whom_the_user_means(sender: str, person: str, expected: bool) -> None:
-    assert is_important(sender, [person]) is expected
+    assert is_one_of(sender, [person]) is expected
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="would show a pop-up")

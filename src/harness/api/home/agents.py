@@ -25,6 +25,7 @@ _ABOUT = {
     "summary": "Sums up a mail when you open it",
     "reply": "Drafts replies to mail",
     "meetings": "Looks for meetings that people suggest in a mail",
+    "memory": "Suggests a note about the sender of a mail, when you ask for one",
     "news": "Reads the AI news and sums up articles",
     "slack": "Answers questions about Slack in the terminal",
     "github": "Collects what is new on GitHub. Code only, no AI",

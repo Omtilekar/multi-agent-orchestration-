@@ -49,15 +49,17 @@ class SummaryOutputError(AgentOutputError):
     """The summary agent gave no usable summary."""
 
 
-async def summarize_email(run: Run, email: Email, level: int = 0, wrong: str = "") -> EmailSummary:
+async def summarize_email(
+    run: Run, email: Email, level: int = 0, wrong: str = "", notes: str = ""
+) -> EmailSummary:
     """As one task on the board. Its goal does not name the email. `level` is a key of `SUMMARY_LENGTHS`, and `wrong` is
-    an earlier summary that the user called wrong."""
+    an earlier summary that the user called wrong. `notes` are from `harness.memory.notes.for_summary`."""
     if is_withheld(email):
         raise ValueError("no model may read this email")
     run.begin(AGENT_NAME, "Sum up an email")
     try:
         with run_context(run.run_id):
-            result = await _summarize(run, email, SUMMARY_LENGTHS[level], wrong)
+            result = await _summarize(run, email, SUMMARY_LENGTHS[level], wrong, notes)
     except asyncio.CancelledError:
         run.end_all(TaskStatus.CANCELLED)
         raise
@@ -68,10 +70,11 @@ async def summarize_email(run: Run, email: Email, level: int = 0, wrong: str = "
     return result
 
 
-async def _summarize(run: Run, email: Email, length: str, wrong: str) -> EmailSummary:
-    max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
+async def _summarize(run: Run, email: Email, length: str, wrong: str, notes: str) -> EmailSummary:
+    max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN - len(notes.encode())
     if max_bytes <= 0:
         raise ValueError(f"HARNESS_NUM_CTX must be above {RESERVED_TOKENS} for the summary agent")
+    notes = f"{notes}\n\n" if notes else ""
     view = whole_view(email, run, max_bytes)
     known = [email.sender, email.subject, email.body, view.received, str(run.now.year + 1)]
     agent = run.agent(
@@ -88,7 +91,7 @@ async def _summarize(run: Run, email: Email, length: str, wrong: str) -> EmailSu
         run.flag(CriticFlagKind.DOUBTFUL, DOUBTFUL_NOTE, email.id)
         warnings.append(DOUBTFUL_NOTE)
     warnings += problems
-    prompt, problem, text = f"Received: {view.received}\n{view.text}\n\nSum it up.", "", ""
+    prompt, problem, text = f"Received: {view.received}\n{view.text}\n\n{notes}Sum it up.", "", ""
     if wrong:  # it can quote the email
         prompt += (
             " The user says that the summary below is wrong. Read the email again, word by word, and write a correct one."

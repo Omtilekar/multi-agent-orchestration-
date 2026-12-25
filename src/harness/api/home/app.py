@@ -13,7 +13,7 @@ from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import engine, outside, pages, profile, technical
+from harness.api.home import engine, memory, outside, pages, profile, technical
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
@@ -24,7 +24,9 @@ from harness.core.windows_start import StartupError
 from harness.llm import LlmSettings
 from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup
-from harness.schemas import MAX_GOAL_CHARS, Card, Email, NewEvent, Verdict
+from harness.memory import NoteError
+from harness.memory.people import split_sender
+from harness.schemas import MAX_GOAL_CHARS, MAX_NOTE_CHARS, Card, Email, NewEvent, Verdict
 from harness.schemas.feedback import SUMMARY_VERDICTS
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
@@ -89,6 +91,7 @@ class Home:
                 ]
                 | ["profile", "outside-ai"]
                 | ["profile", "outside-ai", "off"]
+                | ["profile", "memory", "save" | "delete" | "switch" | "forget"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
@@ -96,7 +99,16 @@ class Home:
                 | [
                     "mail",
                     _,
-                    "again" | "reply" | "copy" | "important" | "read" | "meeting" | "mark" | "rate",
+                    "again"
+                    | "reply"
+                    | "copy"
+                    | "important"
+                    | "read"
+                    | "meeting"
+                    | "mark"
+                    | "rate"
+                    | "note"
+                    | "suggest",
                 ]
             ):
                 return True
@@ -171,6 +183,9 @@ class Home:
                 note, self._note = self._note, ""
                 page = outside.outside_page(self._frame("/profile"), desk.outside, note)
                 return Response(200, page)
+            case ["profile", "memory"]:
+                note, self._note = self._note, ""
+                return Response(200, memory.memory_page(self._frame("/profile"), note))
             case ["profile", address] if account := self._account(address):
                 return Response(200, profile.account_page(self._frame("/profile"), account))
             case ["mail", key] if email := desk.find_mail(key):
@@ -236,6 +251,8 @@ class Home:
                     else "Not everything could be deleted. Try again in a minute."
                 )
                 return Response(303, location="/profile")
+            case ["profile", "memory", action]:
+                return self._memory(action, form)
             case ["profile", "startup"] if self._startup:
                 try:
                     self._startup.set("on" in form)
@@ -286,6 +303,36 @@ class Home:
         text = "This is no longer here. Go back to the start."
         return Response(404, self.message("Not found", text))
 
+    def _memory(self, action: str, form: Mapping[str, str]) -> Response:
+        desk = self._desk
+        if action == "switch":
+            desk.notes.switch("on" in form)
+            self._note = f"Memory is {'on' if desk.notes.on else 'off'}."
+        elif action == "forget":
+            self._note = (
+                "All notes are deleted."
+                if desk.forget_notes()
+                else "Not everything could be deleted. Try again in a minute."
+            )
+        else:
+            typed = memory.read_note(form)
+            if typed is None:
+                text = "This note does not fit, so nothing was saved. Go back and try again."
+                return Response(400, self.message("Not saved", text))
+            text, kind, person, days, note_id = typed
+            if action == "delete":
+                desk.notes.delete(note_id)
+                self._note = "The note is deleted."
+            else:
+                try:
+                    desk.notes.save(text, kind, person, days=days, note_id=note_id)
+                except NoteError as error:
+                    text = f"{error}. Go back and try again."
+                    return Response(400, self.message("Not saved", text))
+                self._note = "Saved. The AI uses it from now on."
+        desk.notes_changed()
+        return Response(303, location=memory.PATH)
+
     def _llm_now(self) -> LlmSettings | None:
         """With the model that the user chose."""
         if self._llm is None or self._ai is None:
@@ -302,11 +349,20 @@ class Home:
         wish = " ".join(form.get("wish", "").split())[:MAX_GOAL_CHARS]
         # Browsers send line breaks as CR LF.
         text = form.get("text", "").replace("\r\n", "\n")[:MAX_REPLY_CHARS]
-        if action in ("important", "mark", "rate"):  # they send along what is typed in the reply
-            self._desk.typed(email, wish, text)
+        note = form["note"].replace("\r\n", "\n")[: 2 * MAX_NOTE_CHARS] if "note" in form else None
+        if action in ("important", "mark", "rate", "note", "suggest"):
+            self._desk.typed(email, wish, text, note)  # they send along what is typed elsewhere
+        elif note is not None:
+            self._desk.typed(email, "", "", note)
+        if action == "note":
+            self._desk.save_note(email, note or "")
+            return
+        if action == "suggest":
+            self._desk.suggest_note(email)
+            return
         if action == "important":
             settings = self._desk.settings
-            address = pages.split_sender(email.sender)[1].casefold()
+            address = split_sender(email.sender)[1].casefold()
             people = settings.important_people
             if 0 < len(address) <= MAX_PERSON_CHARS and len(people) < MAX_PEOPLE:
                 people = tuple(dict.fromkeys((*people, address)))

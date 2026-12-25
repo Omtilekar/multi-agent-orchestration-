@@ -60,6 +60,7 @@ from harness.schemas.news import (
     NewsReport,
     NewsSummary,
 )
+from harness.schemas.notes import MAX_NOTE_CHARS, Note, NoteKind, NoteReport
 from harness.schemas.outside import OutsideSend, SendStatus
 from harness.schemas.plan import (
     Plan,
@@ -78,7 +79,15 @@ from harness.schemas.reply import (
     ReplyReport,
     ReplySentence,
 )
-from harness.schemas.settings import DAY_CHOICES, UPDATE_CHOICES, Card, HomeSettings, Theme, Tone
+from harness.schemas.settings import (
+    DAY_CHOICES,
+    MAX_PERSON_CHARS,
+    UPDATE_CHOICES,
+    Card,
+    HomeSettings,
+    Theme,
+    Tone,
+)
 from harness.schemas.slack import (
     ConversationKind,
     ConversationView,
@@ -101,6 +110,8 @@ __all__ = [
     "CONTEXT_CHOICES",
     "DAY_CHOICES",
     "MAX_GOAL_CHARS",
+    "MAX_NOTE_CHARS",
+    "MAX_PERSON_CHARS",
     "MAX_TITLE_CHARS",
     "UPDATE_CHOICES",
     "Agenda",
@@ -154,6 +165,9 @@ __all__ = [
     "NewsChoice",
     "NewsReport",
     "NewsSummary",
+    "Note",
+    "NoteKind",
+    "NoteReport",
     "OutlineReport",
     "OutsideSend",
     "Plan",

@@ -121,7 +121,8 @@ from harness.core.windows_start import (
 from harness.env import load_env
 from harness.llm import LlmSettings, LocalEmbedder, ModelCallError
 from harness.llm.setup import ModelSetup
-from harness.memory import ChatMemory
+from harness.memory import ChatMemory, NoteBook, NoteError, wants_to_remember
+from harness.memory.notes import for_chat
 from harness.notifications import NotificationError, can_notify, notify
 from harness.schemas import (
     MAX_GOAL_CHARS,
@@ -137,6 +138,7 @@ from harness.schemas import (
     HomeSettings,
     NewsAnswer,
     NewsSummary,
+    NoteKind,
     Plan,
     PlanStep,
     ReplyDraft,
@@ -196,7 +198,10 @@ _NAMES = {
     Specialist.NEWS: "AI news",
     Specialist.CHAT: "Chat",
 }
-CHAT_COMMANDS = "/reply drafts an answer to an email, /quit stops the chat, and /forget deletes all saved chats."
+CHAT_COMMANDS = (
+    "/reply drafts an answer to an email, /remember saves a note for later, /quit stops the chat, and /forget"
+    " deletes all saved chats."
+)
 MAX_REPLY_CHOICES = 15
 _NOT_READ = "{} more emails were not looked at. A name or topic finds older ones."
 MAX_SHOWN_CHARS = 1500
@@ -640,6 +645,7 @@ def _chat(*, fake: bool) -> int:
     token = None if fake else AccessToken(WindowsSignInStore())
     embedder = LocalEmbedder(settings, AuditRepository(database))
     memory = ChatMemory(ChatRepository(database), embedder, made_up=fake)
+    book = NoteBook(database)
     print(f"Ask about your email, Slack or this week's AI news. {CHAT_COMMANDS}")
     explained, cleaned = False, date.today()
     while True:
@@ -652,10 +658,14 @@ def _chat(*, fake: bool) -> int:
             return 0
         if text == "/forget":
             _forget(memory, database)
+        elif text.split()[:1] == ["/remember"]:
+            _remember(book, text.removeprefix("/remember"))
         elif text.startswith("/") and text.split()[0] != "/reply":
             print(CHAT_COMMANDS)
         elif len(text) > MAX_GOAL_CHARS:
             print(f"That is too long: {MAX_GOAL_CHARS} characters at most.")
+        elif said := wants_to_remember(text):
+            _remember(book, said)
         elif text:
             try:
                 if cleaned != date.today():  # a chat can stay open for days
@@ -665,7 +675,7 @@ def _chat(*, fake: bool) -> int:
                 if text.startswith("/reply"):
                     _reply(run, text.removeprefix("/reply").strip())
                 else:
-                    _print(_answer(run, text, token, memory))
+                    _print(_answer(run, text, token, memory, for_chat(book.in_use())))
             except KeyboardInterrupt:
                 _fail("Stopped.")
             except Exception as error:
@@ -673,6 +683,21 @@ def _chat(*, fake: bool) -> int:
             if memory.failure and not explained:
                 explained = True
                 print(f"\n{_no_memory(memory.failure, settings)}")
+
+
+def _remember(book: NoteBook, text: str) -> None:
+    """The user's own words, so nobody else can put something in here."""
+    if not book.on:
+        print("Not saved: memory is switched off. Switch it on in Profile on the home page.")
+        return
+    try:
+        book.save(text, NoteKind.ME)
+    except NoteError as error:
+        print(f"Not saved: {error}.")
+    except sqlite3.Error as error:
+        print(f"Not saved: {type(error).__name__}.")
+    else:
+        print("Saved. You can change or delete it in Profile, Memory on the home page.")
 
 
 def _no_memory(error: ModelCallError, settings: LlmSettings) -> str:
@@ -699,14 +724,20 @@ def _forget(memory: ChatMemory, database: Database) -> None:
     else:
         print(
             f"Deleted {count} saved answers. The questions, and the words that the agents searched for,"
-            " stay in the list of past runs until they are too old."
+            " stay in the list of past runs until they are too old. Your notes are kept: delete them in Profile, Memory on"
+            " the home page."
         )
 
 
 def _answer(
-    run: Run, question: str, token: AccessToken | None, memory: ChatMemory | None = None
+    run: Run,
+    question: str,
+    token: AccessToken | None,
+    memory: ChatMemory | None = None,
+    notes: str = "",
 ) -> str:
-    """`token` is None for the made-up inbox and news. With a `memory`, the question is part of a chat."""
+    """`token` is None for the made-up inbox and news. With a `memory`, the question is part of a chat. `notes` are for
+    the chat agent."""
     if _WANTS_REPLY.match(question):  # the agents could only say that they cannot write
         command = "/reply" if memory else "uv run harness --reply"
         return (
@@ -719,6 +750,7 @@ def _answer(
         except sqlite3.Error as error:
             print(f"Earlier chats could not be read: {type(error).__name__}.")
             context = ChatContext()
+        context = context.model_copy(update={"notes": notes})
     if question == DEFAULT_QUESTION:  # it is always about email, and Slack if that is connected
         agents = [Specialist.EMAIL, *([Specialist.SLACK] if run.workspace else [])]
         plan = Plan(steps=[PlanStep(agent=agent, question=question) for agent in agents])

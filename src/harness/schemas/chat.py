@@ -40,6 +40,8 @@ class ChatContext(_ChatModel):
     something, the last turns of the chat before."""
     recalled: list[ChatTurn] = []
     """Older turns that resemble the question, the best first."""
+    notes: str = Field(default="", repr=False)
+    """What the user wants the AI to remember, as a block for a prompt. For the chat agent only, which looks nothing up."""
 
 
 class ChatReport(_ChatModel):

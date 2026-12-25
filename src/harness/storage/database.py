@@ -132,6 +132,19 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         ) STRICT
         """,
     ),
+    (
+        """
+        CREATE TABLE notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            person TEXT NOT NULL,
+            from_mail INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            until TEXT
+        ) STRICT
+        """,
+    ),
 )
 
 
