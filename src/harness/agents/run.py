@@ -55,6 +55,7 @@ class Run:
     _open: dict[str, Task] = field(default_factory=dict, init=False)
     _steps: dict[str, Step] = field(default_factory=dict, init=False)
     _budget: Budget = field(default_factory=Budget, init=False)
+    _small_failed: bool = field(default=False, init=False)
 
     def begin(self, agent: str, goal: str) -> None:
         """Put a task on the board and start it, unless the agent already has one open."""
@@ -120,8 +121,10 @@ class Run:
         if isinstance(root, Workflow):  # its agents are the steps, not the graph around them
             return await self._ask(root, message)
         if settings_for(root.name, self.settings) is not self.settings:
-            if (text := await self._ask_small(root, message)) is not None:
-                return text
+            if not self._small_failed:
+                text = await self._ask_small(root, message)
+                if text is not None:
+                    return text
             root = root.clone(update={"model": self._model(self.settings)})
         with turn(self.audit, self.run_id, root.name):
             return await self._ask(root, message)
@@ -139,6 +142,7 @@ class Run:
         except ModelCallError as error:
             if error.error_type == RunLimitError.__name__:
                 raise
+            self._small_failed = True  # probably not installed: no more tries in this run
             return None
         return text
 
