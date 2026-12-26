@@ -1,0 +1,333 @@
+{
+ "threads": 4,
+ "sherpa_onnx": "2.0.4",
+ "hearing": {
+  "Parakeet TDT 0.6B v2 int8": {
+   "megabytes": 661,
+   "load_s": 1.84,
+   "questions": {
+    "wrong_words_percent": 0.7,
+    "all_words_right": "19 of 20",
+    "median_s": 0.23,
+    "longest_s": 0.33,
+    "times_real_time": 10.4,
+    "mistakes": [
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ]
+    ]
+   },
+   "questions, loud room": {
+    "wrong_words_percent": 3.9,
+    "all_words_right": "16 of 20",
+    "median_s": 0.22,
+    "longest_s": 0.31,
+    "times_real_time": 12.1,
+    "mistakes": [
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ],
+     [
+      "What did they decide in the design channel?",
+      "What did they decide in a design channel?"
+     ],
+     [
+      "Has the library sent a reminder about my books?",
+      "Hesby Library sent a reminder about my books."
+     ],
+     [
+      "Was there a message from the bank?",
+      "Was there a message on the bike?"
+     ]
+    ]
+   },
+   "people reading": {
+    "wrong_words_percent": 3.0,
+    "all_words_right": "50 of 73",
+    "median_s": 0.45,
+    "longest_s": 2.52,
+    "times_real_time": 12.1,
+    "mistakes": []
+   }
+  },
+  "Moonshine base v2 int8": {
+   "megabytes": 140,
+   "load_s": 0.66,
+   "questions": {
+    "wrong_words_percent": 0.7,
+    "all_words_right": "19 of 20",
+    "median_s": 0.08,
+    "longest_s": 0.1,
+    "times_real_time": 33.5,
+    "mistakes": [
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ]
+    ]
+   },
+   "questions, loud room": {
+    "wrong_words_percent": 6.6,
+    "all_words_right": "13 of 20",
+    "median_s": 0.07,
+    "longest_s": 0.15,
+    "times_real_time": 30.5,
+    "mistakes": [
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ],
+     [
+      "Is there any news about new models from Anthropic?",
+      "Is there any new about new models from Anthropic?"
+     ],
+     [
+      "What did they decide in the design channel?",
+      "What do they decide in your design channels?"
+     ],
+     [
+      "Which emails do I still have to answer?",
+      "Which email do i still have to answer?"
+     ],
+     [
+      "Has the library sent a reminder about my books?",
+      "Has to be library, sent a reminder about my books."
+     ],
+     [
+      "What did Marcus ask me to review?",
+      "What did Marcus ask him to review?"
+     ],
+     [
+      "Was there a message from the bank?",
+      "Was there a message from the bible?"
+     ]
+    ]
+   },
+   "people reading": {
+    "wrong_words_percent": 7.5,
+    "all_words_right": "36 of 73",
+    "median_s": 0.14,
+    "longest_s": 1.56,
+    "times_real_time": 31.9,
+    "mistakes": []
+   }
+  },
+  "Whisper base.en int8": {
+   "megabytes": 159,
+   "load_s": 0.74,
+   "questions": {
+    "wrong_words_percent": 0.7,
+    "all_words_right": "19 of 20",
+    "median_s": 0.26,
+    "longest_s": 0.35,
+    "times_real_time": 9.7,
+    "mistakes": [
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ]
+    ]
+   },
+   "questions, loud room": {
+    "wrong_words_percent": 5.9,
+    "all_words_right": "14 of 20",
+    "median_s": 0.26,
+    "longest_s": 0.35,
+    "times_real_time": 9.8,
+    "mistakes": [
+     [
+      "Give me my morning briefing.",
+      "Give me my morning free food."
+     ],
+     [
+      "Did Sofia write to me about the project report?",
+      "did Sophia write to me about the project report."
+     ],
+     [
+      "What did Daniel say in Slack about the release?",
+      "What did then you say in Slack about your release?"
+     ],
+     [
+      "Is there any news about new models from Anthropic?",
+      "Is there any news about new models from Antrappic?"
+     ],
+     [
+      "Which emails do I still have to answer?",
+      "which email do I still have to answer?"
+     ],
+     [
+      "Was there a message from the bank?",
+      "was there a message from the Bible."
+     ]
+    ]
+   },
+   "people reading": {
+    "wrong_words_percent": 9.9,
+    "all_words_right": "24 of 73",
+    "median_s": 0.45,
+    "longest_s": 2.69,
+    "times_real_time": 11.8,
+    "mistakes": []
+   }
+  },
+  "Whisper small.en int8": {
+   "megabytes": 374,
+   "load_s": 1.95,
+   "questions": {
+    "wrong_words_percent": 1.3,
+    "all_words_right": "18 of 20",
+    "median_s": 0.75,
+    "longest_s": 1.08,
+    "times_real_time": 3.3,
+    "mistakes": [
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ],
+     [
+      "Is there any news about new models from Anthropic?",
+      "Is there any news about new models from Anthropics?"
+     ]
+    ]
+   },
+   "questions, loud room": {
+    "wrong_words_percent": 3.3,
+    "all_words_right": "15 of 20",
+    "median_s": 0.82,
+    "longest_s": 1.26,
+    "times_real_time": 3.0,
+    "mistakes": [
+     [
+      "Give me my morning briefing.",
+      "Give me my morning brief."
+     ],
+     [
+      "Did Sofia write to me about the project report?",
+      "Did Sophia write to me about the project report?"
+     ],
+     [
+      "Is there any news about new models from Anthropic?",
+      "Is there any news about new models from Anthroton?"
+     ],
+     [
+      "Which emails do I still have to answer?",
+      "Which email do I still have to answer?"
+     ],
+     [
+      "Was there a message from the bank?",
+      "Was there a message from the buyer?"
+     ]
+    ]
+   },
+   "people reading": {
+    "wrong_words_percent": 6.0,
+    "all_words_right": "38 of 73",
+    "median_s": 1.25,
+    "longest_s": 8.37,
+    "times_real_time": 4.5,
+    "mistakes": []
+   }
+  }
+ },
+ "speaking": {
+  "Supertonic 3 int8": {
+   "megabytes": 145,
+   "load_s": 0.94,
+   "median_s": 0.69,
+   "times_real_time": 5.2,
+   "wrong_words_percent": 1.1,
+   "mistakes": [
+    [
+     "One email looks suspicious, so read it yourself.",
+     "One email looks suspicious, so rate it yourself."
+    ]
+   ]
+  },
+  "Kitten mini v0.8": {
+   "megabytes": 99,
+   "load_s": 1.54,
+   "median_s": 1.57,
+   "times_real_time": 1.8,
+   "wrong_words_percent": 3.2,
+   "mistakes": [
+    [
+     "Sofia asks whether you can send the project report before Friday.",
+     "Sophia asks whether you can send the project report before Friday."
+    ],
+    [
+     "Priya confirmed the meeting on Thursday afternoon.",
+     "Confirmed the meeting on Thursday afternoon."
+    ],
+    [
+     "Three newsletters were left out, because they are adverts.",
+     "Three newsletters were left out because they are"
+    ]
+   ]
+  },
+  "Piper lessac medium": {
+   "megabytes": 81,
+   "load_s": 1.53,
+   "median_s": 0.15,
+   "times_real_time": 17.8,
+   "wrong_words_percent": 3.2,
+   "mistakes": [
+    [
+     "Sofia asks whether you can send the project report before Friday.",
+     "Sophie asks whether you can send the project report before Friday."
+    ],
+    [
+     "Priya confirmed the meeting on Thursday afternoon.",
+     "confirmed the meeting on Thursday afternoon."
+    ],
+    [
+     "Three newsletters were left out, because they are adverts.",
+     "Three newsletters were left out because they are"
+    ]
+   ]
+  },
+  "Kokoro 82M int8": {
+   "megabytes": 189,
+   "load_s": 2.34,
+   "median_s": 2.86,
+   "times_real_time": 1.0,
+   "wrong_words_percent": 6.5,
+   "mistakes": [
+    [
+     "You have two emails that need a reply today.",
+     "You have two that need a reply today."
+    ],
+    [
+     "The library reminds you to bring back three books.",
+     "The library you to bring back three books."
+    ],
+    [
+     "Priya confirmed the meeting on Thursday afternoon.",
+     "confirmed the meeting on Thursday afternoon."
+    ],
+    [
+     "Three newsletters were left out, because they are adverts.",
+     "Three were left out because they are."
+    ],
+    [
+     "In the design channel, Marcus asked for your opinion about the new logo.",
+     "In the Design channel, asked for your opinion about the new logo."
+    ]
+   ]
+  },
+  "Windows voice": {
+   "megabytes": 0,
+   "load_s": 0.0,
+   "median_s": 0.36,
+   "times_real_time": 9.8,
+   "wrong_words_percent": 1.1,
+   "mistakes": [
+    [
+     "Sofia asks whether you can send the project report before Friday.",
+     "Sophia asks whether you can send the project report before Friday."
+    ]
+   ]
+  }
+ }
+}

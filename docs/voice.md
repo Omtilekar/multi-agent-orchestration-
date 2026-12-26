@@ -15,11 +15,11 @@ because the graphics card belongs to the language model (ADR 0028). **Everything
 | Moonshine base v2 | **140 MB** | **19 of 20** | 13 of 20 | 7.5 % | **0.08 s** |
 | Whisper base.en | 159 MB | **19 of 20** | 14 of 20 | 9.9 % | 0.26 s |
 
-- The one "mistake" that every model made is "Sophia" for "Sofia". Nobody can hear that, and the search for a mail may miss it. The page lets the user correct the question.
+- A mistake that every model made is "Sophia" for "Sofia". Nobody can hear that, and the search for a mail may miss it. The page lets the user correct the question.
 - Moonshine is the choice if 661 MB are too much: as good in a quiet room, and worse with noise and with real people.
 
 ## Speaking
-12 sentences like those of a briefing. "Lost words" are what Parakeet did not hear in the result, so a few can be its own mistakes.
+10 sentences like those of a briefing. "Lost words" are what Parakeet did not hear in the result, so a few can be its own mistakes.
 
 | Voice | Size | Wrong or lost words | Time until a sentence is ready |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ because the graphics card belongs to the language model (ADR 0028). **Everything
 | Kitten mini | 99 MB | 3.2 % | 1.57 s |
 | Kokoro 82M | 189 MB | 6.5 % | 2.86 s |
 
-**Piper, Kitten and Kokoro leave out words without a warning** if they are not in their dictionary, such as the name "Priya". In an app that reads out who wrote, that rules them out.
+**Piper, Kitten and Kokoro leave out words without a warning** if they are not in their dictionary, such as the name "Priya" or the word "adverts". In an app that reads out who wrote, that rules them out.
 Windows' own voice said everything too, but sounds like a machine, which is our opinion and was not measured.
 
 ## How it was measured

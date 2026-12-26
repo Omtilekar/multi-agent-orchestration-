@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.request import urlretrieve
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -78,6 +79,14 @@ ANSWERS = [
 ]
 VOICES = (2, 13, 21, 26, 31, 33)
 """Of Kokoro: women and men, American, British and Indian."""
+WORD_LIST = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt"
+"""How words are said, for Kitten and Piper. sherpa-onnx has no espeak since 2.0 and leaves out words without an entry."""
+ASKER_WORDS = """emails ˈ i m ˌ A l z
+invoices ˈ ɪ n v ˌ Y s ᵻ z
+marcus m ˈ ɑ ɹ k ə s
+priya p ɹ ˈ i ə
+"""
+"""Words of the questions that the list of Kokoro lacks. Only for asking: the comparison of voices goes without."""
 
 
 def words(text: str) -> list[str]:
@@ -151,10 +160,14 @@ def hear(ears: sherpa_onnx.OfflineRecognizer, samples: np.ndarray) -> str:
     return str(stream.result.text)
 
 
-def open_voice(name: str, folder: Path) -> sherpa_onnx.OfflineTts:
+def open_voice(name: str, folder: Path, more_words: Path | None = None) -> sherpa_onnx.OfflineTts:
     def path(file: str) -> str:
         return str(folder / file)
 
+    word_list = folder.parent / "lexicon-en-us" / "lexicon-en-us.txt"
+    if not word_list.exists():
+        word_list.parent.mkdir(exist_ok=True)
+        urlretrieve(WORD_LIST, word_list)
     model = sherpa_onnx.OfflineTtsModelConfig()
     model.num_threads = THREADS
     if name.startswith("Supertonic"):
@@ -168,16 +181,16 @@ def open_voice(name: str, folder: Path) -> sherpa_onnx.OfflineTts:
     elif name.startswith("Kitten"):
         own = model.kitten
         own.model, own.voices = path("model.onnx"), path("voices.bin")
-        own.tokens, own.data_dir = path("tokens.txt"), path("espeak-ng-data")
+        own.tokens, own.lexicon = path("tokens.txt"), str(word_list)
     elif name.startswith("Piper"):
         own = model.vits
         own.model = path("en_US-lessac-medium.onnx")
-        own.tokens, own.data_dir = path("tokens.txt"), path("espeak-ng-data")
+        own.tokens, own.lexicon = path("tokens.txt"), str(word_list)
     else:
         own = model.kokoro
         own.model, own.voices = path("model.int8.onnx"), path("voices.bin")
         own.tokens, own.data_dir = path("tokens.txt"), path("espeak-ng-data")
-        own.lexicon = path("lexicon-us-en.txt")
+        own.lexicon = ",".join([path("lexicon-us-en.txt"), *([str(more_words)] if more_words else [])])
     return sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
 
 
@@ -220,7 +233,9 @@ def main() -> None:
     results: dict[str, object] = {"threads": THREADS, "sherpa_onnx": sherpa_onnx.__version__}
 
     # ------------------------------------------------ what is to be heard
-    asker = open_voice("Kokoro", get(SPEAKS["Kokoro 82M int8"]))
+    more_words = args.models / "asker-words.txt"
+    more_words.write_text(ASKER_WORDS, encoding="utf-8")
+    asker = open_voice("Kokoro", get(SPEAKS["Kokoro 82M int8"]), more_words)
     sets: dict[str, list[tuple[str, np.ndarray]]] = {
         "questions": [],
         "questions, loud room": [],
