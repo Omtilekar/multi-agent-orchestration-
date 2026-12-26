@@ -42,10 +42,15 @@ from harness.storage import AuditRepository, Database, TaskRepository
 FOUND_TARGET, ANSWER_TARGET = 0.9, 0.8
 FILE = Path(__file__).parent / "search.json"
 NOW = datetime.now().astimezone()
-NEVER: dict[str, float] = {"MIN_SIMILARITY": 2, "MIN_WORDS": 2}
+NEVER: dict[str, float] = {"MIN_SIMILARITY": 2, "MIN_NOTE_SIMILARITY": 2, "MIN_WORDS": 2}
 WAYS: dict[str, dict[str, float]] = {
     "equal words": {**NEVER, "MIN_WORDS": 0.01, "WORD_SHARE": 100},
-    "meaning": {**NEVER, "MIN_SIMILARITY": memory.MIN_SIMILARITY, "WORD_SHARE": 0},
+    "meaning": {
+        **NEVER,
+        "MIN_SIMILARITY": memory.MIN_SIMILARITY,
+        "MIN_NOTE_SIMILARITY": memory.MIN_NOTE_SIMILARITY,
+        "WORD_SHARE": 0,
+    },
     "both": {},
 }
 
@@ -191,9 +196,9 @@ async def answering(lab: Lab, questions: list[dict[str, Any]]) -> tuple[int, int
 
 async def tune(lab: Lab, questions: list[dict[str, Any]]) -> None:
     print("similar  words  share   first  three  any  found for nothing")
-    for similar in (0.55, 0.58, 0.6, 0.62, 0.65):
-        for words in (0.5, 0.6, 0.75):
-            for share in (0.1, 0.2, 0.3):
+    for similar in (0.4, 0.45, 0.5, 0.55, 0.6):
+        for words in (0.6,):
+            for share in (0.1, 0.2, 0.3, 0.4):
                 changes = {"MIN_SIMILARITY": similar, "MIN_WORDS": words, "WORD_SHARE": share}
                 with limits(changes):
                     first, three, anywhere, noise = await finding(lab, questions)

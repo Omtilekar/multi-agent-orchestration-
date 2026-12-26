@@ -45,7 +45,10 @@ MAX_FOUND = 8
 MAX_PER_DOCUMENT = 2
 MAX_NOTES = 2
 """That help to find more."""
-MIN_SIMILARITY = 0.6
+MIN_SIMILARITY = 0.5
+"""Low, because the agent says itself if nothing fits. A limit of 0.6 lost right passages (evals/search.py)."""
+MIN_NOTE_SIMILARITY = 0.6
+"""Of a note that helps to find more. A wrong one would lead the search astray."""
 MIN_WORDS = 0.6
 """Of the weight of the words in the question. So much is enough without a similar meaning."""
 WORD_SHARE = 0.2
@@ -174,6 +177,8 @@ class Progress:
 class _Scored:
     key: PassageKey
     score: float
+    sure: bool
+    """So alike that a note may help to find more."""
 
 
 class SearchIndex:
@@ -339,7 +344,7 @@ class SearchIndex:
             return FoundPassages(passages=[])
         weights = _weights(rows)
         scored = await self._score(question, rows, weights)
-        notes = [item.key for item in scored if item.key.source is SearchSource.NOTE][:MAX_NOTES]
+        notes = [i.key for i in scored if i.key.source is SearchSource.NOTE and i.sure][:MAX_NOTES]
         if notes:  # "Maria is my landlord" says who wrote the mail about the rent
             known = by_source[SearchSource.NOTE].load([key.document_id for key in notes])
             for note in known:
@@ -374,7 +379,8 @@ class SearchIndex:
             same = sum(marks[mark] for mark in marks.keys() & set(there)) / weight if weight else 0
             alike = similarity(wanted, passage.vector)
             if alike >= MIN_SIMILARITY or same >= MIN_WORDS:
-                found.append(_Scored(key, alike + WORD_SHARE * same))
+                sure = alike >= MIN_NOTE_SIMILARITY or same >= MIN_WORDS
+                found.append(_Scored(key, alike + WORD_SHARE * same, sure))
         return sorted(found, key=lambda item: item.score, reverse=True)
 
     def _read_again(
