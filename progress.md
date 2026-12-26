@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 031 local inference report
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -51,6 +51,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   `evals/memory.py` with Bonsai: 22 of 24 mails that a note should change right (12 without notes), 30 of 33 others (28 without). Not yet tried with real mail.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
+- `docs/local-inference.md` compares 14 models and 4 inference engines on Om's PC (task 031). `bonsai-2:9b` on Ollama stays the default.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
@@ -65,7 +66,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - Notes do not reach the search of the chat ("did my landlord write?"), the briefing or `--reply`.
 - The setup file is not signed, so Windows warns about it, and there is no public place to download it.
 - An installed app does not update itself.
-- The home page suggests smaller models for weaker PCs, but only `bonsai-2:9b` was measured with our prompts.
+- The home page still suggests `bonsai-2:2b` for weak PCs, although it got a lot wrong (109 of 177 checks) and doubted 30 of 33 harmless mails. PCs without a graphics card were not measured.
 - A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
 - A reply draft learns only greeting, closing and length from Om's changes, not the rest of the style, and does not know earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.

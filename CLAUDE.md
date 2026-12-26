@@ -34,6 +34,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Attacks eval (made-up, needs Ollama): `uv run python evals/attacks.py`
 - Feedback eval (made-up, needs Ollama): `uv run python evals/feedback.py`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
+- Compare models with all evals (made-up, needs Ollama, about 12 minutes per model): `uv run python bench/compare.py --models <a> <b>`
 
 ## Workflow
 - Work comes as numbered tasks: `/start-task` opens `prompts/NNN-slug.md` and branch `task/NNN-slug`;

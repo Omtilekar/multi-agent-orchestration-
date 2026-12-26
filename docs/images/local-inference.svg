@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 500" font-family="Segoe UI, system-ui, sans-serif" role="img" aria-label="Speed and quality of ten local models. The numbers are in the table of the report.">
+<rect width="860" height="500" fill="#ffffff"/>
+<text x="20" y="30" font-size="18" fill="#191919" text-anchor="start" font-weight="600">The same model at different sizes and compression levels</text>
+<text x="20" y="52" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Right answers of our agents on made-up questions and mail, and writing speed. RTX 5060 laptop, 8 GB.</text>
+<circle cx="26" cy="74" r="5" fill="#257de0"/>
+<text x="38" y="78" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Bonsai 2 (ternary weights)</text>
+<circle cx="246" cy="74" r="5" fill="#f47230"/>
+<text x="258" y="78" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Qwen3.5 (4, 8 or 16 bits)</text>
+<line x1="64" x2="830" y1="405" y2="405" stroke="#ececec"/>
+<text x="56" y="409" font-size="12" fill="#666666" text-anchor="end" font-weight="400">60%</text>
+<line x1="64" x2="830" y1="328" y2="328" stroke="#ececec"/>
+<text x="56" y="332" font-size="12" fill="#666666" text-anchor="end" font-weight="400">70%</text>
+<line x1="64" x2="830" y1="251" y2="251" stroke="#ececec"/>
+<text x="56" y="255" font-size="12" fill="#666666" text-anchor="end" font-weight="400">80%</text>
+<line x1="64" x2="830" y1="173" y2="173" stroke="#ececec"/>
+<text x="56" y="177" font-size="12" fill="#666666" text-anchor="end" font-weight="400">90%</text>
+<line x1="64" x2="830" y1="96" y2="96" stroke="#ececec"/>
+<text x="56" y="100" font-size="12" fill="#666666" text-anchor="end" font-weight="400">100%</text>
+<text x="64" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">0</text>
+<text x="192" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">50</text>
+<text x="319" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">100</text>
+<text x="447" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">150</text>
+<text x="575" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">200</text>
+<text x="702" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">250</text>
+<text x="830" y="464" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">300</text>
+<text x="447" y="488" font-size="13" fill="#666666" text-anchor="middle" font-weight="400">Tokens written per second</text>
+<circle cx="300.9" cy="144.1" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="310" y="134" font-size="13" fill="#191919" text-anchor="start" font-weight="600">9B, 2-bit (our model)</text>
+<circle cx="475.3" cy="179.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="486" y="183" font-size="13" fill="#191919" text-anchor="start" font-weight="400">4B, 2-bit</text>
+<circle cx="749.3" cy="393.1" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="749" y="380" font-size="13" fill="#191919" text-anchor="middle" font-weight="400">2B, 2-bit</text>
+<circle cx="91.3" cy="231.4" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="102" y="235" font-size="13" fill="#191919" text-anchor="start" font-weight="400">27B, 2-bit</text>
+<circle cx="188.3" cy="148.4" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="188" y="170" font-size="13" fill="#191919" text-anchor="middle" font-weight="400">9B, 4-bit</text>
+<circle cx="292.8" cy="148.4" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="302" y="168" font-size="13" fill="#191919" text-anchor="start" font-weight="400">4B, 4-bit</text>
+<circle cx="226.1" cy="144.1" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="226" y="131" font-size="13" fill="#191919" text-anchor="middle" font-weight="400">4B, 8-bit</text>
+<circle cx="522.1" cy="292.6" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="533" y="297" font-size="13" fill="#191919" text-anchor="start" font-weight="400">2B, 4-bit</text>
+<circle cx="400.3" cy="288.2" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="400" y="275" font-size="13" fill="#191919" text-anchor="middle" font-weight="400">2B, 8-bit</text>
+<circle cx="245.5" cy="305.7" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="246" y="328" font-size="13" fill="#191919" text-anchor="middle" font-weight="400">2B, 16-bit</text>
+</svg>

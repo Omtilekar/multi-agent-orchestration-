@@ -24,7 +24,7 @@ SMALL = ModelChoice(
     "bonsai-2:2b",
     "Small",
     0.9,
-    "For a PC with little memory. Quick, but it gets more wrong: check what it says.",
+    "For a PC with little memory. Quick, but it gets a lot wrong and doubts harmless mail: check what it says.",
 )
 LIGHT = ModelChoice(
     "bonsai-2:4b",
@@ -42,7 +42,7 @@ LARGE = ModelChoice(
     "bonsai-2:27b",
     "Large",
     8.3,
-    "For a graphics card with 12 GB or more. Should answer better, but slower. Not tested with My day yet.",
+    "For a graphics card with 12 GB or more. Slower, and it sorted mail worse than Standard in our tests.",
 )
 CHOICES = (SMALL, LIGHT, STANDARD, LARGE)
 
@@ -53,7 +53,7 @@ _RAM_FOR_LIGHT_GB = 16
 
 
 def suggest(pc: Pc) -> ModelChoice:
-    """Never the large one: it is not tested, and slower. If nothing is known, the one that was tested."""
+    """Never the large one: it sorted mail worse (docs/local-inference.md), and is slower. If nothing is known, the one that was tested."""
     if pc.graphics_gb is None and pc.ram_gb is None:
         return STANDARD
     card, ram = pc.graphics_gb or 0, pc.ram_gb or 0

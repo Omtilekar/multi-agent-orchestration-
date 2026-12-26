@@ -26,7 +26,8 @@ The page looks at the memory of your graphics card and of your PC, and marks the
 | **Standard**, `bonsai-2:9b` | 3.2 GB | A graphics card with 6 GB or more. My day was built and tested with this one |
 | Large, `bonsai-2:27b` | 8.3 GB | A graphics card with 12 GB or more |
 
-A bigger model understands more and is slower. Small, Light and Large are not tested with My day yet, so check their summaries and drafts.
+In [our tests](local-inference.md) with made-up mail, Standard was the best. Light came close, but fell for more tricks in mails. Small got a lot wrong, so use it only if nothing else
+fits. Large is slower and sorted mail worse than Standard.
 To see what your PC has: press **Ctrl+Shift+Esc**, then **Performance**. **GPU** shows "Dedicated GPU memory", and **Memory** shows the memory of the PC.
 
 To change the model later, open **Profile, This app, Manage the AI**, then **Use another model**. The old one stays on the drive. To delete it, open the
