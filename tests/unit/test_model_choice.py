@@ -129,5 +129,6 @@ def test_what_writes_about_mail_or_has_a_tool_stays_with_the_main_model() -> Non
     settings: Any = LlmSettings(model=BIG, small_model=SMALL)
     writers = {"email", "slack", "critic", "summary", "reply", "search", "memory", "synthesizer"}
     assert not EASY & writers and set(RIGHTS) >= EASY
+    assert not EASY & {"alike", "relevance"}, "measured: worse than the main model"
     assert not any(RIGHTS[agent].tools for agent in EASY)
     assert all(settings_for(agent, settings).model == BIG for agent in writers)

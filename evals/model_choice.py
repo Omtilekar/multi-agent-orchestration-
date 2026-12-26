@@ -39,7 +39,7 @@ from harness.agents.unconcerned import find_unconcerned
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
-from harness.llm import LlmSettings, run_context
+from harness.llm import LlmSettings, model_choice, run_context
 from harness.memory.notes import for_sorting
 from harness.schemas import (
     Article,
@@ -255,6 +255,8 @@ TASKS: dict[str, Callable[[Lab, str | None], Awaitable[Checks]]] = {
     "headlines": headlines,
     "summaries": summaries,
 }
+CANDIDATES = model_choice.EASY | {"alike", "relevance"}
+"""Also the agents that the app does not give to a small model, to see if that is still right."""
 AGENTS = {"follow_ups": "planner", "headlines": "news", "summaries": "news"}
 
 
@@ -397,7 +399,11 @@ async def measure(lab: Lab, arguments: argparse.Namespace) -> dict[str, Any]:
     for small in [None, *arguments.small]:
         entry = results["models"][small or "main model"] = {}
         if not arguments.speed:
-            entry["quality"] = await quality(lab, small)
+            chosen, model_choice.EASY = model_choice.EASY, CANDIDATES
+            try:
+                entry["quality"] = await quality(lab, small)
+            finally:
+                model_choice.EASY = chosen
         if not arguments.quality:
             entry["speed"] = await speed(lab, small)
         if arguments.out:
