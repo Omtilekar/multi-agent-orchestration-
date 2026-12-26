@@ -54,6 +54,9 @@ earlier chats for 30 days. For the memory, run `ollama pull nomic-embed-text` on
 To ask your own mail, Slack and notes by meaning, switch on the Search page of `uv run harness --home`, or try `uv run harness --fake --search "Who needs my signature?"`.
 The index holds no text and stays on the PC.
 
+To ask aloud and hear the answer, switch on the Talk page of `uv run harness --home`. It listens only after a click, and no sound is saved or leaves the PC
+([how well it works](docs/voice.md)).
+
 To answer an email, run `uv run harness --reply`, or `--reply Sofia` to find one by name or topic. Pick the email, type roughly what you want
 to say, ask for changes, and copy the draft into Gmail. The harness cannot send it or save it there.
 

@@ -1,0 +1,37 @@
+# Voice: which speech models, and how well they work
+
+The Talk page of `uv run harness --home`, or `uv run harness --voice`, lets you ask with your voice and hear the answer. Both directions run on the PC, on its processor,
+because the graphics card belongs to the language model (ADR 0028). **Everything that was said in these tests is made up or from a public test set.**
+
+**Result:** NVIDIA Parakeet listens and Supertonic speaks. Together with a small model that notices pauses, they are a download of 810 MB.
+
+## Listening
+20 questions like those for this app, read by a synthetic voice, once clean and once with the noise of a loud room, and 73 public recordings of people who read aloud.
+
+| Model | Size | Questions fully right | In a loud room | People: wrong words | Time per question |
+| --- | --- | --- | --- | --- | --- |
+| **Parakeet TDT 0.6B v2** | 661 MB | **19 of 20** | **16 of 20** | **3.0 %** | 0.23 s |
+| Whisper small.en | 374 MB | 18 of 20 | 15 of 20 | 6.0 % | 0.75 s |
+| Moonshine base v2 | **140 MB** | **19 of 20** | 13 of 20 | 7.5 % | **0.08 s** |
+| Whisper base.en | 159 MB | **19 of 20** | 14 of 20 | 9.9 % | 0.26 s |
+
+- The one "mistake" that every model made is "Sophia" for "Sofia". Nobody can hear that, and the search for a mail may miss it. The page lets the user correct the question.
+- Moonshine is the choice if 661 MB are too much: as good in a quiet room, and worse with noise and with real people.
+
+## Speaking
+12 sentences like those of a briefing. "Lost words" are what Parakeet did not hear in the result, so a few can be its own mistakes.
+
+| Voice | Size | Wrong or lost words | Time until a sentence is ready |
+| --- | --- | --- | --- |
+| **Supertonic 3** | 145 MB | **1.1 %** | 0.69 s |
+| Windows' own voice | **0** | **1.1 %** | 0.36 s |
+| Piper, lessac | 81 MB | 3.2 % | **0.15 s** |
+| Kitten mini | 99 MB | 3.2 % | 1.57 s |
+| Kokoro 82M | 189 MB | 6.5 % | 2.86 s |
+
+**Piper, Kitten and Kokoro leave out words without a warning** if they are not in their dictionary, such as the name "Priya". In an app that reads out who wrote, that rules them out.
+Windows' own voice said everything too, but sounds like a machine, which is our opinion and was not measured.
+
+## How it was measured
+AMD Ryzen 9 8940HX, Windows, plugged in, four threads, sherpa-onnx 2.0.4, on 2026-12-26. Other programs used 11 to 33 % of the processor, so the times are not those of an idle PC.
+Raw numbers: [speech_results.json](../bench/speech_results.json). To repeat it: `uv run python bench/speech.py --help`.

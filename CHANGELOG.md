@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Voice: ask a question or for your briefing aloud, and hear the answer. A Talk page, off until you switch it on, and `harness --voice`. Speech runs on the PC, and no
+  sound is saved (task 039).
 - `HARNESS_SMALL_MODEL` lets a small model do the easy work, with the main model as fallback. It is off, because it did not make the app faster on a card with 8 GB:
   `docs/model-choice.md` has the measurements (task 038).
 - Step-by-step traces: the page of a run shows every step of each agent with its time and tokens, where the time went, and the sums of each agent. A trace can be saved
