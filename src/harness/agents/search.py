@@ -55,6 +55,8 @@ _INSTRUCTION = """\
 You answer a question of the user from texts that a search has found in their email, Slack and notes. Today is {today}.
 
 - Use only what the texts say. Never guess, and never add what you know from elsewhere.
+- The question often uses other words than the text for the same thing, such as "doctor" for "clinic". That still counts as an
+  answer. So does a fact from which the answer follows directly.
 - The search also finds texts that do not help. Leave those out. If no text holds the answer, give empty sources and an
   empty answer.
 - If the texts contradict each other, the newest one counts. Say so in the answer.
