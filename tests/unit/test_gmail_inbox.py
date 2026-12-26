@@ -374,3 +374,32 @@ def test_no_other_address_can_be_reached() -> None:
 def test_sign_in_model_refuses_empty_values() -> None:
     with pytest.raises(ValueError, match="refresh_token"):
         SignIn(client_id="a", client_secret="b", refresh_token="")  # noqa: S106
+
+
+# ------------------------------------------------------------------------------ the archive
+
+
+def test_the_archive_lists_all_pages_without_adverts_and_drafts() -> None:
+    asked: list[dict[str, list[str]]] = []
+
+    def gmail(request: Request) -> bytes:
+        assert request.get_method() == "GET"
+        query = parse_qs(urlsplit(request.full_url).query)
+        asked.append(query)
+        if "pageToken" in query:
+            return json.dumps({"messages": [{"id": "c"}]}).encode()
+        return json.dumps({"messages": [{"id": "a"}, {"id": "b"}], "nextPageToken": "p2"}).encode()
+
+    assert GmailInbox(Token(), gmail).ids(NOW) == ["a", "b", "c"]
+    assert [query.get("pageToken") for query in asked] == [None, ["p2"]]
+    assert "labelIds" not in asked[0], "archived and sent mail, too"
+    query = asked[0]["q"][0]
+    assert query.startswith("-category:promotions -in:drafts -in:chats after:")
+
+
+def test_the_archive_is_read_without_what_is_gone_or_broken_and_not_kept() -> None:
+    broken = {**message("broken"), "payload": 5}
+    gmail = FakeGmail(message("a"), message("b"), broken)
+    inbox = GmailInbox(Token(), gmail)
+    assert [email.id for email in inbox.load(["b", "gone", "broken", "a"])] == ["b", "a"]
+    assert not inbox._read

@@ -244,3 +244,12 @@ textarea:hover { border-color: var(--edge); }
 .profile dt { color: var(--quiet); }
 .profile code { font: 14px/1.5 Consolas, "Cascadia Mono", monospace; }
 .profile dd { margin: 0; overflow-wrap: anywhere; }
+
+/* search */
+.ask { margin-bottom: 18px; }
+.ask input { min-height: 48px; padding: 0 16px; font-size: 17px; }
+.ask button { min-height: 48px; }
+.found { margin-bottom: 18px; font-size: 17px; line-height: 1.55; }
+.group { margin: 22px 0 12px; }
+.excerpt { margin-top: 8px; overflow-wrap: anywhere; }
+.search-status { margin-top: 18px; }

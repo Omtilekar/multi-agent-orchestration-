@@ -57,6 +57,7 @@ MAX_SHOWN_MESSAGES = 5
 MAX_MESSAGE_CHARS = 600
 MAX_TAG_CHARS = 18
 AGENTS_PATH = "/agents"
+SEARCH_PATH = "/search"
 IMPORTANT_PERSON = "Important person"
 MARKED = "You marked it"
 ALIKE = "Like one you marked"
@@ -122,7 +123,9 @@ class Frame:
         links = []
         cards = {f"/{card}": CARD_NAMES[card] for card in self.desk.settings.cards}
         agents = {AGENTS_PATH: "Agents"} if self.desk.technical.on else {}
-        for url, name in {"/": "Home", **cards, **agents, "/profile": "Profile"}.items():
+        search = {SEARCH_PATH: "Search"} if self.desk.finder else {}
+        pages = {"/": "Home", **search, **cards, **agents, "/profile": "Profile"}
+        for url, name in pages.items():
             count = element("b", str(important), class_="count") if important else None
             links.append(
                 element(
@@ -134,7 +137,7 @@ class Frame:
                 )
             )
         updated = self.desk.updated_at
-        here = self.current if self.current in ("/", *cards, *agents) else "/"
+        here = self.current if self.current in ("/", *search, *cards, *agents) else "/"
         menu = element(
             "header",
             element("a", "My day", href="/", class_="brand"),
@@ -180,6 +183,8 @@ class OpenMail:
     can_copy: bool
     slide_in: bool
     """Only the first time, or it would move again whenever the page is reloaded."""
+    below: Sequence[Child] | None = None
+    """The page that it was opened from, if that is neither the start nor the list of mails."""
 
 
 # ---------------------------------------------------------------- pages
@@ -202,7 +207,7 @@ def mails_page(frame: Frame) -> str:
 def mail_page(frame: Frame, view: OpenMail) -> str:
     """The open email in a panel, over the page that it was opened from."""
     from_mails = frame.current == "/mails"
-    below = _mails(frame) if from_mails else _home(frame)
+    below = view.below or (_mails(frame) if from_mails else _home(frame))
     slots: list[AnySlot] = [view.reply.slot, view.summary] if view.summary else []
     slots.append(frame.desk.memo(view.email).slot)
     if view.meetings:
@@ -215,9 +220,14 @@ def mail_page(frame: Frame, view: OpenMail) -> str:
         *below,
         # Not otherwise: a reload would lose what the user is typing.
         reload_after=RELOAD_WHILE_BUSY_S if busy else None,
-        over=_panel(frame, view, "?from=mails" if from_mails else ""),
+        over=_panel(frame, view, from_page(frame.current)),
         close=frame.current or "/",
     )
+
+
+def from_page(current: str | None) -> str:
+    """The end of the address of an open mail, which says what lies below it."""
+    return f"?from={current[1:]}" if current in ("/mails", SEARCH_PATH) else ""
 
 
 def news_page(frame: Frame, opened: Headline | None = None) -> str:

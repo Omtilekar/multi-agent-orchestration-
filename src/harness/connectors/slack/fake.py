@@ -82,3 +82,17 @@ class FakeWorkspace:
                 found.append(conversation.model_copy(update={"messages": recent}))
         found.sort(key=lambda conversation: conversation.last_at, reverse=True)
         return FoundConversations(conversations=found)
+
+    def part(
+        self, conversation_id: str, start: datetime, end: datetime
+    ) -> SlackConversation | None:
+        for conversation in self._conversations:
+            if conversation.id == conversation_id:
+                messages = [
+                    message
+                    for number, message in enumerate(conversation.messages)
+                    if start <= message.sent_at < end
+                    or (conversation.kind is ConversationKind.THREAD and number == 0)
+                ]
+                return conversation.model_copy(update={"messages": messages}) if messages else None
+        return None

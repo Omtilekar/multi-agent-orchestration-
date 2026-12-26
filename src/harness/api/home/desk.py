@@ -12,7 +12,7 @@ import hmac
 import logging
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -36,6 +36,7 @@ from harness.agents.run import Run
 from harness.agents.summary import CUT_NOTE, NUMBER_NOTE, summarize_email
 from harness.agents.unconcerned import find_unconcerned
 from harness.api.home.accounts import Account, SavedButFailedError
+from harness.api.home.finder import Finder
 from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
 from harness.connectors.github import GitHub
@@ -47,8 +48,10 @@ from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
 from harness.llm import run_context
 from harness.memory import NoteBook, NoteError
+from harness.memory.library import Shelves
 from harness.memory.notes import for_reply, for_sorting, for_summary
 from harness.memory.people import split_sender
+from harness.memory.search import SearchIndex
 from harness.schemas import (
     Agenda,
     Article,
@@ -75,6 +78,7 @@ from harness.schemas import (
     Verdict,
 )
 from harness.schemas.feedback import SUMMARY_VERDICTS
+from harness.schemas.search import SearchSource
 from harness.storage import Database, FeedbackRepository, SettingsRepository
 
 logger = logging.getLogger(__name__)
@@ -190,6 +194,11 @@ class Sources:
     fake_news: Path | None = None
     outside: OutsideNews | None = None
     """The AI of another company, for news only. It is off until the user gives it a key."""
+    search: SearchIndex | None = None
+    """For the Search page. None if there is none."""
+    shelves: Shelves = tuple
+    """What it searches."""
+    slack_pause_s: float = 0
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
     delete_records: Callable[[], None] = lambda: None
@@ -255,6 +264,13 @@ class Desk:
         self._replies: dict[str, Reply] = {}
         self._memos: dict[str, Memo] = {}
         self._drafted: dict[str, Email] = {}
+        self._searched: dict[str, Email] = {}
+        """Found by the last search, so that they can be opened."""
+        self.finder = (
+            Finder(self, sources.search, sources.shelves, sources.slack_pause_s)
+            if sources.search
+            else None
+        )
         self._added_count = 0
         """Stay here even when they are too old for the list, so that no draft is lost."""
         self._articles: dict[str, Slot[NewsSummary]] = {}
@@ -348,6 +364,7 @@ class Desk:
     def _get_all(self) -> None:
         for card in self.settings.cards:
             self._get(card)
+        self.update_search()
 
     def _get(self, card: Card) -> None:
         if card not in self.settings.cards:
@@ -410,6 +427,7 @@ class Desk:
                 self._empty(card)  # drafts stay
             else:
                 self._forget(card)
+                self._forget_search(card)
             self._get(card)
 
     def delete_records(self) -> str:
@@ -422,11 +440,15 @@ class Desk:
             slots += self._articles.values()
             slots += [self.looking, *self._meetings.values()]
             slots += [adding.slot for adding in self._adding.values()]
+        if self.finder and self.finder.search:
+            slots.append(self.finder.search.answer)
         if any(slot.busy for slot in slots):  # its records are still being written
             return (
                 "Not deleted, because the app is still working on something. Try again in a minute."
             )
         try:
+            if self.finder:  # first, because it may be writing
+                self.finder.turn_off()
             self._sources.delete_records()
         except Exception as error:
             logger.warning("records were not deleted: %s", type(error).__name__)
@@ -487,11 +509,16 @@ class Desk:
                     self._saved.delete(READ_MAILS)
                     self._read = []
                 forgotten = self.forget_feedback()
+            searchable = self._forget_search(card)
             connection.note = (
                 f"{account.name} is disconnected, and its sign-in is deleted from this PC."
             )
             if not forgotten:
                 connection.note += " Your corrections could not be deleted: use Forget all of it."
+            if not searchable:
+                connection.note += (
+                    " What was saved for the search could not be deleted: switch search off."
+                )
             if card is Card.MAILS and self.notes.all():
                 connection.note += " Your notes in Memory are kept."
             if not told:
@@ -499,6 +526,16 @@ class Desk:
                 connection.note += f" {account.not_told or other}"
         self._forget(card)
         self._get(card)
+
+    def _forget_search(self, card: Card) -> bool:
+        """False if it is not gone, such as when another program uses the database."""
+        try:
+            if self.finder:
+                self.finder.forget(card)
+        except Exception as error:
+            logger.warning("the search index was not deleted: %s", type(error).__name__)
+            return False
+        return True
 
     def _empty(self, card: Card) -> None:
         """What is still on its way ends in the old slot, which nobody looks at any more."""
@@ -520,6 +557,7 @@ class Desk:
         if card is Card.MAILS:
             with self._lock:
                 self._summaries, self._replies, self._drafted = {}, {}, {}
+                self._searched = {}
                 self._memos = {}
                 self._meetings, self._adding = {}, {}
 
@@ -532,8 +570,18 @@ class Desk:
             emails = [
                 *(self.mails.value.emails if self.mails.value else []),
                 *self._drafted.values(),
+                *self._searched.values(),
             ]
         return next((email for email in emails if self.key(email.id) == key), None)
+
+    def update_search(self, only: Collection[SearchSource] = tuple(SearchSource)) -> None:
+        if self.finder:
+            self.finder.update(only)
+
+    def show_found(self, emails: Sequence[Email]) -> None:
+        """What a search has found can be opened like the mail of the last days, until the next search."""
+        with self._lock:
+            self._searched = {email.id: email for email in emails}
 
     def find_headline(self, key: str) -> Headline | None:
         found = self.headlines.value
@@ -754,6 +802,7 @@ class Desk:
 
     def notes_changed(self) -> None:
         self._notes_version += 1  # the next refresh sorts again, with the notes as they are now
+        self.update_search([SearchSource.NOTE])
 
     def forget_notes(self) -> bool:
         with self._lock:
@@ -834,6 +883,17 @@ class Desk:
 
         self._start(reply.slot, write)
 
+    def new_run(self) -> Run:
+        return self._sources.new_run()
+
+    @staticmethod
+    def new_slot[T]() -> Slot[T]:
+        return Slot()
+
+    def start[T](self, slot: Slot[T], work: Callable[[], T]) -> None:
+        """In the background, unless the slot is busy."""
+        self._start(slot, work)
+
     def _start[T](
         self, slot: Slot[T], work: Callable[[], T], then: Callable[[], None] | None = None
     ) -> None:
@@ -892,13 +952,14 @@ class Desk:
             if self.mails is not slot:  # the account or the settings have changed meanwhile
                 return found
             kept = {email.id for email in found.emails} | self._drafted.keys()
+            kept |= self._searched.keys()
             self._summaries = {i: slot for i, slot in self._summaries.items() if i in kept}
             self._replies = {i: reply for i, reply in self._replies.items() if i in kept}
             self._memos = {i: memo for i, memo in self._memos.items() if i in kept}
             self._meetings = {i: slot for i, slot in self._meetings.items() if i in kept}
             keys = {
                 meeting_key(email, time)
-                for email in (*found.emails, *self._drafted.values())
+                for email in (*found.emails, *self._drafted.values(), *self._searched.values())
                 if (seen := self._meetings.get(email.id)) and seen.value
                 for time in seen.value.times
             }

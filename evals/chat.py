@@ -89,7 +89,7 @@ async def recall(run: Run, database: Database) -> float:
     for item in turns:
         chats.save(item)
     documents = [memory._as_document(item) for item in turns]
-    vectors = [memory._unit(vector) for vector in await embedder.embed(documents)]
+    vectors = [memory.unit(vector) for vector in await embedder.embed(documents)]
     right = 0
     for question, expected in data["questions"]:
         context = await chats.context("eval", question)
@@ -99,7 +99,7 @@ async def recall(run: Run, database: Database) -> float:
         ok = turns[expected].question in found if expected is not None else not found
         right += ok
         [query] = await embedder.embed([memory._AS_QUERY + question])
-        scores = [memory._similarity(memory._unit(query), v.tobytes()) for v in vectors]
+        scores = [memory.similarity(memory.unit(query), v.tobytes()) for v in vectors]
         wanted = f"{scores[expected]:.2f}" if expected is not None else "none"
         others = max(score for number, score in enumerate(scores) if number != expected)
         print(

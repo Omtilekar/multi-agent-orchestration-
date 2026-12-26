@@ -180,15 +180,15 @@ def _data_card() -> Markup:
         element(
             "p",
             "Mail and messages on these pages are forgotten when the app is closed. Past questions, briefings, chats,"
-            " your corrections and records of what the app did are saved on this PC for a while, and your notes in Memory until you delete them.",
+            " your corrections and records of what the app did are saved on this PC for a while, your notes in Memory until you delete them, and what Search needs until you switch it off.",
         ),
         element(
             "details",
             element("summary", "Delete what is saved"),
             element(
                 "p",
-                "This deletes all past questions, briefings, chats, corrections, records and the notes in Memory for good. Accounts and"
-                " settings stay.",
+                "This deletes all past questions, briefings, chats, corrections, records and the notes in Memory for good, and switches Search off."
+                " Accounts and settings stay.",
             ),
             element(
                 "form",

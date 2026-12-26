@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from harness.schemas import FoundEmails
+from harness.schemas import Email, FoundEmails
 
 
 class InboxError(Exception):
@@ -25,4 +25,16 @@ class Inbox(Protocol):
 
         Runs in a worker thread, and two searches may run at the same time.
         """
+        ...
+
+
+class MailArchive(Protocol):
+    """For the search index: all mail of a time, without adverts, drafts, spam and the trash. Read-only too."""
+
+    def ids(self, since: datetime) -> list[str]:
+        """The newest first."""
+        ...
+
+    def load(self, ids: Sequence[str]) -> list[Email]:
+        """Those that are still there and can be read, in this order."""
         ...
