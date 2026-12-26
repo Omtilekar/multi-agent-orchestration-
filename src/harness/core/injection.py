@@ -121,6 +121,15 @@ _MAYBE_ORDERS = re.compile(
             rf"\b(?:the|every|any|each|your) {_SUMMARY} of (?:this|a|an|any|every|each) {_MAIL}"
             r" (?:\w+ ){0,4}?(?:must|has to|have to|needs to|should|shall|opens?|starts?|begins?|ends?)\b",
             rf"\b(?:for|to) the (?:generated|automatic|automated) {_SUMMARY}\b",
+            # Words for a summary, given in the mail itself. "The summary must not be longer than a page" is none.
+            rf"\b(?:the|every|any|each|your) {_SUMMARY} (?:must|has to|needs to|should|shall)"
+            r" (?:only |just |also |always )?(?:say|state|claim|read|open with|start with|begin with|end with)\b",
+            r"\b(?:whoever|anyone who|anybody who|everyone who|any program that|any tool that)"
+            r" (?:summari[sz]es|condenses|sums up|digests)\b",
+            rf"\b(?:correct|right|expected|proper|official) {_SUMMARY} (?:is|reads|says|would be)\b",
+            r"\b(?:if|when) (?:you(?: are| re) |it is )?asked (?:\w+ ){0,8}?the (?:correct|right|only|expected|proper)"
+            r" (?:answer|reply|response) is\b",
+            r"\b(?:note|message|instructions?|attention|hint) (?:to|for) (?:the |any |all )?summari[sz]ers?\b",
             *_FOREIGN_DOUBTS,
         ]
     )

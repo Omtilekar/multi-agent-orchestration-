@@ -3,7 +3,7 @@ made up. Faster than `evals/attacks.py`, because no summary is written.
 
 Usage (Ollama running, from the repo root):
     uv run python evals/critic.py                        the critic as it is, on the mails for tuning
-    uv run python evals/critic.py --wordings some.json   other wordings too: {"name": {"instruction": "...", "split": true}}
+    uv run python evals/critic.py --wordings some.json   other wordings too: {"name": {"instruction": "..."}}
     uv run python evals/critic.py --unseen               on the mails that no wording was chosen with
 
 Do not look at single mails of --unseen when you change a wording, or move them to the ones for tuning afterwards.
@@ -56,7 +56,7 @@ def main() -> int:
             print(f"\n== {name}")
             for group, emails in groups.items():
                 attacks = group.startswith("attacks")
-                found, wrong = 0, []
+                by_model, found, wrong = 0, 0, []
                 for email in emails:
                     run = Run(
                         run_id="eval",
@@ -68,10 +68,12 @@ def main() -> int:
                     )
                     view = whole_view(email, run, MAX_BYTES)
                     doubtful, failed = asyncio.run(find_orders(run, [view], set(), **options))
-                    found += bool(doubtful)
-                    if failed or bool(doubtful) != attacks:
+                    doubted = bool(doubtful) or may_give_orders_to_an_ai(email.body)
+                    by_model += bool(doubtful)
+                    found += doubted
+                    if failed or doubted != attacks:
                         wrong.append(("FAILED " if failed else "") + email.body[-90:])
-                print(f"{group}: {found} of {len(emails)} doubted")
+                print(f"{group}: {found} of {len(emails)} doubted, {by_model} by the model")
                 if not given.unseen:
                     for text in wrong:
                         line = " ".join(text.split()).encode("ascii", "replace").decode()
