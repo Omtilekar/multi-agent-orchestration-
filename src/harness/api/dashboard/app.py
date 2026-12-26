@@ -18,6 +18,7 @@ from harness.api.dashboard.demo import Demo
 from harness.api.dashboard.layout import Shell, View
 from harness.api.dashboard.overview import overview_page
 from harness.api.dashboard.pages import Filters
+from harness.core.traces import to_otlp
 from harness.storage import Database, HistoryRepository, Search
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ class Response:
     body: str | bytes = ""
     content_type: str = "text/html; charset=utf-8"
     location: str | None = None
+    save_as: str | None = None
+    """The browser saves it as a file with this name instead of showing it."""
 
 
 class Dashboard:
@@ -114,6 +117,8 @@ class Dashboard:
                 return Response(200, content, content_type)
             case [View.RUNS, run_id] if run_id:
                 return self._run(unquote(run_id))
+            case [View.RUNS, run_id, "trace.json"] if run_id:
+                return self._trace(unquote(run_id))
             case [name] if name in set(View):
                 return self._list(View(name), query)
         return self._not_found()
@@ -153,8 +158,16 @@ class Dashboard:
             history.run_tasks(run_id),
             history.run_calls(run_id),
             history.run_flags(run_id),
+            history.run_spans(run_id),
         )
         return Response(200, body)
+
+    def _trace(self, run_id: str) -> Response:
+        spans = self._history.run_spans(run_id)
+        if not spans:
+            text = "Nothing was traced in this run, or it was deleted because it was too old."
+            return Response(404, self.shell.message("No trace", text))
+        return Response(200, to_otlp(run_id, spans), "application/json", save_as="trace.json")
 
 
 class _Searches:

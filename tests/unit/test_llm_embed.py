@@ -13,7 +13,7 @@ import pytest
 
 from harness.llm import LlmSettings, LocalEmbedder, ModelCallError, run_context
 from harness.llm.gpu_lock import GPU_LOCK
-from harness.schemas import ModelCallRecord, ModelCallStatus
+from harness.schemas import ModelCallRecord, ModelCallStatus, SpanRecord
 
 
 class Server(HTTPServer):
@@ -54,6 +54,9 @@ class Recorder:
 
     def record(self, call: ModelCallRecord) -> None:
         self.calls.append(call)
+
+    def record_span(self, span: SpanRecord) -> None:
+        pass
 
 
 @pytest.fixture

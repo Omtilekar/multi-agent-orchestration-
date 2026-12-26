@@ -166,6 +166,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         if response.location:
             self.send_header("Location", response.location)
+        if response.save_as:
+            self.send_header("Content-Disposition", f'attachment; filename="{response.save_as}"')
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()

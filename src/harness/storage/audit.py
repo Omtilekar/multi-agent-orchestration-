@@ -1,10 +1,10 @@
-"""Audit log rows: one per model call, tool call and critic flag. Rows never change, and go once old."""
+"""Audit log rows: one per model call, tool call, critic flag and step of a trace. Rows never change, and go once old."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from harness.schemas import CriticFlag, ModelCallRecord, ToolCallRecord
+from harness.schemas import CriticFlag, ModelCallRecord, SpanRecord, ToolCallRecord
 from harness.storage.database import Database
 
 
@@ -47,13 +47,26 @@ class AuditRepository:
                 flag.model_dump(mode="json"),
             )
 
+    def record_span(self, span: SpanRecord) -> None:
+        with self._database.transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO spans (run_id, span_id, parent_id, kind, name, agent, status, error_type,
+                    waited_s, prompt_tokens, output_tokens, started_at, ended_at)
+                VALUES (:run_id, :span_id, :parent_id, :kind, :name, :agent, :status, :error_type,
+                    :waited_s, :prompt_tokens, :output_tokens, :started_at, :ended_at)
+                """,
+                span.model_dump(mode="json"),
+            )
+
     def delete_before(self, cutoff: datetime) -> int:
-        """Delete the calls and critic flags from before `cutoff`. Returns how many."""
+        """Delete the calls, critic flags and steps from before `cutoff`. Returns how many."""
         # datetime() turns both sides into UTC, whatever offset they were written with.
         statements = (
             "DELETE FROM model_calls WHERE datetime(finished_at) < datetime(?)",
             "DELETE FROM tool_calls WHERE datetime(finished_at) < datetime(?)",
             "DELETE FROM critic_flags WHERE datetime(created_at) < datetime(?)",
+            "DELETE FROM spans WHERE datetime(ended_at) < datetime(?)",
         )
         with self._database.transaction() as connection:
             return sum(

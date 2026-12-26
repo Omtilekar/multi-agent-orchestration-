@@ -89,6 +89,26 @@ p.facts { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; ma
 .steps { counter-reset: step; }
 .steps li { display: grid; grid-template-columns: 28px 140px 1fr 130px 70px; gap: 4px 16px; padding: 11px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .steps li::before { counter-increment: step; content: counter(step); color: var(--quiet); }
+.trace td { vertical-align: middle; }
+.trace td:nth-child(1) { width: 27%; }
+.trace td:nth-child(2) { width: 40%; }
+.trace svg, .shares svg { display: block; width: 100%; height: 14px; border-radius: 3px; background: var(--soft); stroke: none; }
+.shares svg { height: 22px; border-radius: 6px; }
+.shares { margin: 4px 0 12px; }
+.trace .agent { fill: var(--edge); }
+.trace .turn { fill: var(--edge); opacity: 0.5; }
+.trace .model, .shares .model { fill: var(--pink); }
+.trace .wait, .shares .wait { fill: var(--warning); }
+.trace .tool, .shares .tool { fill: var(--deep); }
+.trace .error { fill: var(--critical); }
+.shares .rest { fill: var(--edge); }
+.depth-1 { padding-left: 18px; }
+.depth-2 { padding-left: 36px; }
+.depth-3 { padding-left: 54px; }
+.depth-4 { padding-left: 72px; }
+.depth-5 { padding-left: 90px; }
+.key.wait::before { background: var(--warning); }
+.key.rest::before { background: var(--edge); }
 .agents details { margin-top: 24px; }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -21,6 +21,9 @@ from harness.schemas import (
     EmailSource,
     ModelCallRecord,
     ModelCallStatus,
+    SpanRecord,
+    StepKind,
+    StepStatus,
     Task,
     TaskStatus,
     ToolCallRecord,
@@ -63,6 +66,8 @@ class Model:
     seconds: float
     tokens_in: int
     tokens_out: int
+    agent: str | None = None
+    """None: the one that began last and is still at work."""
 
 
 @dataclass(frozen=True)
@@ -133,7 +138,7 @@ SHOWCASE = Script(
         Begin("critic", "Check the email agent's answer"),
         _WITHHELD,
         Flag(CriticFlagKind.MISTAKE, "Draft 1: email 2 is advertising, so it cannot be urgent"),
-        Model(2.2, 2934, 158),
+        Model(2.2, 2934, 158, agent="email"),
         Model(1.3, 2140, 9),
         End("critic"),
         End("email"),
@@ -217,6 +222,104 @@ class _Live:
         time.sleep(seconds)
 
 
+class _Trace:
+    """Records the steps of a made-up run as `harness.core.tracing` does for a real one."""
+
+    def __init__(self, audit: AuditRepository, run_id: str) -> None:
+        self._audit, self._run_id = audit, run_id
+        self._agents: dict[str, tuple[str, datetime, str | None]] = {}
+        self._turns: dict[str, int] = {}
+        self._turn: tuple[str, str, datetime] | None = None
+
+    def begin(self, agent: str, now: datetime) -> None:
+        self._end_turn(now)
+        above = list(self._agents.values())
+        self._agents[agent] = _span_id(), now, above[-1][0] if above else None
+        self._turns[agent] = 0
+
+    def end(self, step: End, now: datetime) -> None:
+        self._end_turn(now)
+        span_id, start, above = self._agents.pop(step.agent)
+        status = {TaskStatus.DONE: StepStatus.OK, TaskStatus.PARTIAL: StepStatus.PARTIAL}
+        self._save(
+            StepKind.AGENT,
+            step.agent,
+            step.agent,
+            start,
+            now,
+            above,
+            span_id=span_id,
+            status=status.get(step.status, StepStatus.ERROR),
+            error_type=step.error_type,
+        )
+
+    def call(self, step: Model | Tool, start: datetime, now: datetime) -> None:
+        agent = step.agent or list(self._agents)[-1]
+        if self._turn and self._turn[0] != agent:
+            self._end_turn(start)
+        # Code calls the tools of the news agent before it asks the model.
+        if not self._turn and isinstance(step, Model):
+            self._turn = agent, _span_id(), start
+            self._turns[agent] += 1
+        above = self._turn[1] if self._turn else self._agents[agent][0]
+        if isinstance(step, Tool):
+            status = StepStatus.ERROR if step.error_type else StepStatus.OK
+            error = step.error_type
+            self._save(
+                StepKind.TOOL, step.name, agent, start, now, above, status=status, error_type=error
+            )
+            return
+        self._save(
+            StepKind.MODEL,
+            MODEL.removeprefix("ollama_chat/"),
+            agent,
+            start,
+            now,
+            above,
+            prompt_tokens=step.tokens_in,
+            output_tokens=step.tokens_out,
+        )
+
+    def _end_turn(self, now: datetime) -> None:
+        if self._turn:
+            agent, span_id, start = self._turn
+            self._turn = None
+            number, above = str(self._turns[agent]), self._agents[agent][0]
+            self._save(StepKind.TURN, number, agent, start, now, above, span_id=span_id)
+
+    def _save(
+        self,
+        kind: StepKind,
+        name: str,
+        agent: str,
+        start: datetime,
+        end: datetime,
+        above: str | None,
+        *,
+        span_id: str | None = None,
+        status: StepStatus = StepStatus.OK,
+        error_type: str | None = None,
+        prompt_tokens: int | None = None,
+        output_tokens: int | None = None,
+    ) -> None:
+        self._audit.record_span(
+            SpanRecord(
+                run_id=self._run_id,
+                span_id=span_id or _span_id(),
+                parent_id=above,
+                kind=kind,
+                name=name,
+                agent=agent,
+                status=status,
+                error_type=error_type,
+                prompt_tokens=prompt_tokens,
+                output_tokens=output_tokens,
+                started_at=start,
+                ended_at=end,
+            )
+        )
+
+
 class Demo:
     def __init__(self, database: Database) -> None:
         if database.path.name != DEMO_FILE:  # `fill` deletes everything in it
@@ -256,9 +359,11 @@ class Demo:
 
     def _play(self, script: Script, run_id: str, clock: _Past | _Live) -> None:
         tasks: dict[str, Task] = {}
+        trace = _Trace(self._audit, run_id)
         for step in script.steps:
             match step:
                 case Begin():
+                    trace.begin(step.agent, clock.now())
                     task = Task(
                         run_id=run_id,
                         agent=step.agent,
@@ -270,6 +375,7 @@ class Demo:
                     self._tasks.add(task)
                     tasks[step.agent] = task
                 case End():
+                    trace.end(step, clock.now())
                     change = {
                         "status": step.status,
                         "error_type": step.error_type,
@@ -278,7 +384,9 @@ class Demo:
                     ended = tasks[step.agent].model_copy(update=change)
                     self._tasks.update(ended, expected=TaskStatus.RUNNING)
                 case Model():
+                    start = clock.now()
                     clock.wait(step.seconds)
+                    trace.call(step, start, clock.now())
                     self._audit.record(
                         ModelCallRecord(
                             run_id=run_id,
@@ -292,7 +400,9 @@ class Demo:
                         )
                     )
                 case Tool():
+                    start = clock.now()
                     clock.wait(step.seconds)
+                    trace.call(step, start, clock.now())
                     failed = step.error_type is not None
                     self._audit.record_tool_call(
                         ToolCallRecord(
@@ -340,6 +450,10 @@ class Demo:
                 email=result,
             )
         )
+
+
+def _span_id() -> str:
+    return uuid4().hex[:16]
 
 
 def _email_id(run_id: str) -> str:

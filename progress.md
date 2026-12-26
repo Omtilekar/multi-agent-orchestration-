@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 036 search by meaning
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 036 search by meaning, 037 step-by-step tracing
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -61,6 +61,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   (`harness.agents.reply`). Not yet tried with real mail.
 - `harness --login` signs in to one Gmail account, read-only (`docs/gmail-setup.md`, ADR 0006).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
+- Step-by-step traces (task 037, ADR 0026): `harness.core.tracing` records each step of a run as an OpenTelemetry span, and the page of a run (dashboard and Agents tab) shows time and
+  tokens of each, with a file to save. No text in it, nothing is sent. Tried with stub models and made-up runs only: not yet with Bonsai or in a viewer such as Jaeger.
 
 ## Known gaps
 - The search repeats a false payment claim of a mail as a fact. Code adds a note, but the critic misses some.

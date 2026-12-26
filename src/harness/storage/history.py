@@ -24,6 +24,7 @@ from harness.schemas import (
     HistoryPage,
     HistoryTotals,
     RunSummary,
+    SpanRecord,
     Task,
 )
 from harness.storage.database import Database
@@ -236,6 +237,19 @@ class HistoryRepository:
                 "SELECT * FROM tasks WHERE run_id = ? ORDER BY position", (run_id,)
             ).fetchall()
         return [to_task(row) for row in rows]
+
+    def run_spans(self, run_id: str) -> list[SpanRecord]:
+        """The finished steps of a run, in the order in which they started."""
+        with self._read() as connection:
+            rows = connection.execute(
+                """
+                SELECT run_id, span_id, parent_id, kind, name, agent, status, error_type,
+                    waited_s, prompt_tokens, output_tokens, started_at, ended_at
+                FROM spans WHERE run_id = ? ORDER BY julianday(started_at), id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [SpanRecord.model_validate(dict(row)) for row in rows]
 
     def flags(self, search: Search, page: int = 1) -> HistoryPage[FlagEntry]:
         """Newest first. `search.status` is the kind of flag."""

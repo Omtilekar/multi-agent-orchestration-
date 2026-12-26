@@ -13,8 +13,9 @@ from harness.connectors.github.api import GitHubBusyError, GitHubUnreachableErro
 from harness.core.audit import audited_call
 from harness.core.errors import ToolError
 from harness.core.task_board import TaskBoard
+from harness.core.tracing import step
 from harness.llm import run_context
-from harness.schemas import GitHubUpdate, TaskStatus
+from harness.schemas import GitHubUpdate, StepKind, StepStatus, TaskStatus
 from harness.storage import AuditRepository, Database, TaskRepository
 
 AGENT = "github"
@@ -53,17 +54,15 @@ def collect_updates(
             problem = error
             raise
 
+    audit = AuditRepository(database)
     waits = list(waits_s) if daily else []
     try:
-        with run_context(run_id):
+        with run_context(run_id), step(audit, run_id, StepKind.AGENT, AGENT) as trace:
             while True:
                 problem = None
                 try:
-                    update = asyncio.run(
-                        audited_call(
-                            AuditRepository(database), AGENT, read_github, {"since": since}
-                        )
-                    )
+                    update = asyncio.run(audited_call(audit, AGENT, read_github, {"since": since}))
+                    trace.end(StepStatus.PARTIAL if update.problems else StepStatus.OK)
                     break
                 except ToolError:
                     if not (waits and isinstance(problem, GitHubUnreachableError)):

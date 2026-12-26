@@ -288,6 +288,9 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
   `AuditPlugin(audit)`, which must be the first plugin of every ADK runner. Without it, tool calls are not
   recorded. Arguments are kept only for our own tools (`FunctionTool`), so an agent's final answer is
   recorded without its text. If a record cannot be written, the harness logs an error and the run goes on.
+- **Traces** (ADR 0026): `core/tracing.py` records each step of a run as an OpenTelemetry span in the table `spans`. `Run.begin` starts the step of an agent, `Run.ask` a turn,
+  and `LocalLlm`, `LocalEmbedder`, `AuditPlugin` and `audited_call` those below it. `core/traces.py` builds the tree and the sums that the page of a run shows, and the file to save.
+  A step may hold only names from our code, times and counts.
 - **Critic flags:** `Run.flag` records what the critic found. A failed write does not stop the run.
 - **Task board:** `TaskBoard` tracks each agent's work in a run: queued, running, then done, partial,
   failed or cancelled. `start()` succeeds for only one caller.
@@ -322,4 +325,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0021 An outside AI for public news only](decisions/0021-outside-ai-for-public-news-only.md)
 - [0022 The AI learns from corrections](decisions/0022-learning-from-corrections.md)
 - [0023 The agents remember notes that only the user saves](decisions/0023-notes-that-only-the-user-saves.md)
+- [0026 Traces with OpenTelemetry, only on this PC](decisions/0026-traces-with-opentelemetry-on-this-pc.md)
 - [0025 Search by meaning, with an index that holds no text](decisions/0025-search-index-without-text.md)
