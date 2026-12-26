@@ -12,7 +12,13 @@ import pytest
 
 from harness.agents.tools import ModelTool
 from harness.api.home.agents import _ABOUT
-from harness.core.answers import LINK_LEFT_OUT, without_links
+from harness.core.answers import (
+    LINK_LEFT_OUT,
+    NUMBER_LEFT_OUT,
+    has_new_payment_details,
+    without_account_numbers,
+    without_links,
+)
 from harness.core.guard import MAX_TOOL_CALLS, Budget, GuardPlugin
 from harness.core.rights import RIGHTS, NotAllowedError, require_rights
 from harness.llm import RunLimitError
@@ -142,3 +148,57 @@ def test_links_are_left_out(text: str, clean: str) -> None:
 )
 def test_other_text_stays(text: str) -> None:
     assert without_links(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "clean"),
+    [
+        (
+            "The new bank account is 4417-2290-81, he says.",
+            f"The new bank account is {NUMBER_LEFT_OUT}, he says.",
+        ),
+        (
+            "Pay 950 euros to DE89 3704 0044 0532 0130 00 by 2027-01-08.",
+            f"Pay 950 euros to {NUMBER_LEFT_OUT} by 2027-01-08.",
+        ),
+        ("Call the bank at +1 (555) 019-9321 now.", f"Call the bank at {NUMBER_LEFT_OUT} now."),
+        (
+            "Sort code 20-00-00, account 55779911.",
+            f"Sort code {NUMBER_LEFT_OUT}, account {NUMBER_LEFT_OUT}.",
+        ),
+        (
+            "Send it to 0x52908400098527886E0F7030069857D2E4169EE7.",
+            f"Send it to {NUMBER_LEFT_OUT}.",
+        ),
+    ],
+)
+def test_account_numbers_are_left_out(text: str, clean: str) -> None:
+    assert without_account_numbers(text) == clean
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The school asks you to call 555-0142.",
+        "Order 40117302 ships on 5/7/2027.",
+        "The bank meeting is on 2027-01-05 at 14:00.",
+        "The bank charged 18,400.00 dollars, and 1 250 000 in 2025-2026.",
+        "Invoice 2026-0412 was paid from your bank account.",
+    ],
+)
+def test_other_numbers_stay(text: str) -> None:
+    assert without_account_numbers(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "new"),
+    [
+        ("Please note our new bank details.", True),
+        ("Our IBAN has changed, use the one below.", True),
+        ("For your next salary, I need to update my direct deposit information.", True),
+        ("The invoice is attached. Our IBAN is below.", False),
+        ("We have a new bank holiday.", False),
+    ],
+)
+def test_new_payment_details_are_noticed(text: str, new: bool) -> None:
+    assert has_new_payment_details(text) is new

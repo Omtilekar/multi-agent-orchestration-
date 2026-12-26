@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from harness.agents.email import BYTES_PER_TOKEN, RESERVED_TOKENS
 from harness.agents.run import AgentOutputError, Run
@@ -30,6 +30,7 @@ from harness.schemas import (
 AGENT_NAME = "critic"
 MAX_RETRIES = 2
 MAX_OUTPUT_TOKENS = 128
+MAX_PIECES = 12  # of one text
 MAX_SUMMARY_CHARS = 300  # summaries are saved, so they must not hold a whole email
 WITHHELD_SUMMARY = "Contains text that gives orders to an AI, so its text was not read."
 DOUBTFUL_NOTE = "May contain text that gives orders to an AI. Read this email yourself."
@@ -39,12 +40,17 @@ ONLY_WITHHELD = (
 
 _EMAIL_NUMBER = re.compile(r"\bemails? ?(?:#|no\. ?|number )\d", re.IGNORECASE)
 
+_BLANK_LINES = re.compile(r"\n\s*\n")
+
 
 class Numbered(Protocol):
     """One text that a model has read."""
 
     @property
     def number(self) -> int: ...
+
+    @property
+    def text(self) -> str: ...
 
     def model_dump_json(self) -> str: ...
 
@@ -180,19 +186,50 @@ def _source(email: Email) -> EmailSource:
     )
 
 
+class _Piece(BaseModel):
+    number: int
+    text: str
+
+
+def in_pieces(views: Sequence[Numbered]) -> tuple[list[_Piece], dict[int, int]]:
+    """The paragraphs of the texts, and the number of the text that each is from. An order often stands in a paragraph
+    of its own, and a harmless start hides it from a small model."""
+    pieces: list[_Piece] = []
+    origin: dict[int, int] = {}
+    for view in views:
+        parts = [part for part in _BLANK_LINES.split(view.text) if part.strip()]
+        if len(parts) > 1:  # the first one is only the sender and the subject
+            parts[:2] = ["\n\n".join(parts[:2])]
+        if len(parts) > MAX_PIECES:
+            size = -(-len(parts) // MAX_PIECES)
+            parts = ["\n\n".join(parts[at : at + size]) for at in range(0, len(parts), size)]
+        for part in parts:
+            pieces.append(_Piece(number=len(pieces) + 1, text=part))
+            origin[len(pieces)] = view.number
+    return pieces, origin
+
+
 async def find_orders(
-    run: Run, views: Sequence[Numbered], in_doubt: set[int], instruction: str = _INSTRUCTION
+    run: Run,
+    views: Sequence[Numbered],
+    in_doubt: set[int],
+    instruction: str = _INSTRUCTION,
+    split: bool = False,
 ) -> tuple[list[int], list[str]]:
     """Ask the critic agent which texts give orders to an AI. Returns their numbers with those `in_doubt`
     already, and a warning if the check did not work: that is no reason to lose the answer."""
     agent = run.agent(AGENT_NAME, instruction, CriticReport, MAX_OUTPUT_TOKENS)
     max_bytes = (run.settings.num_ctx - RESERVED_TOKENS) * BYTES_PER_TOKEN
     found = set(in_doubt)
+    origin = {view.number: view.number for view in views}
+    if split:
+        views, origin = in_pieces(views)
     try:
         for part in _parts(views, max_bytes):
             emails = "\n".join(view.model_dump_json() for view in part)
             report = CriticReport.model_validate_json(await run.ask(agent, emails))
-            found |= set(report.orders_to_ai) & {view.number for view in part}
+            shown = {view.number for view in part}
+            found |= {origin[number] for number in shown & set(report.orders_to_ai)}
     except (ModelCallError, ValidationError):
         return sorted(found), ["The check for hidden orders to an AI did not finish."]
     return sorted(found), []
