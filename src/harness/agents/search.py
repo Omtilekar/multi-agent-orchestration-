@@ -92,6 +92,11 @@ _PAYMENT = re.compile(
     r"|\b(?:to|into) (?:the )?account\b|\biban\b|\bgift cards?\b",
     re.IGNORECASE,
 )
+# Also if the answer leaves the account number out, and only repeats that it has changed.
+_BANK_DETAILS = re.compile(
+    r"\b(?:to|into) (?:the |this |our |my )?(?:new )?account\b|\bbank details\b|\bnew account\b|\biban\b|\b[A-Z]{2}\d{2} ?\d{4}\b",
+    re.IGNORECASE,
+)
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
@@ -205,8 +210,9 @@ async def _answer(run: Run, question: str, found: FoundPassages) -> SearchAnswer
         warnings = [NUMBER_NOTE, *warnings]
     elif problems:
         warnings = [MISTAKE_NOTE, *warnings]
-    outside = any(passages[n - 1].source is not SearchSource.NOTE for n in used)
-    if outside and _PAYMENT.search(answer):
+    sources = [passages[n - 1] for n in used]
+    said = [f"{s.title}\n{s.text}" for s in sources if s.source is not SearchSource.NOTE]
+    if said and (_PAYMENT.search(answer) or any(map(_BANK_DETAILS.search, said))):
         warnings = [*warnings, PAYMENT_NOTE]
     return SearchAnswer(
         text=run.cleaned(answer),

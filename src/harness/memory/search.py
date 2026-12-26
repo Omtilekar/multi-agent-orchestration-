@@ -41,17 +41,18 @@ _KEY = "search_key"
 _VERSION = 1
 """Raise it when passages are cut or marked in another way: then everything is indexed again."""
 
-MAX_FOUND = 8
+MAX_FOUND = 5
+"""The right one is nearly always among the first three, and more texts make a small model mix things up."""
 MAX_PER_DOCUMENT = 2
 MAX_NOTES = 2
 """That help to find more."""
-MIN_SIMILARITY = 0.5
+MIN_SIMILARITY = 0.55
 """Low, because the agent says itself if nothing fits. A limit of 0.6 lost right passages (evals/search.py)."""
 MIN_NOTE_SIMILARITY = 0.6
 """Of a note that helps to find more. A wrong one would lead the search astray."""
 MIN_WORDS = 0.6
 """Of the weight of the words in the question. So much is enough without a similar meaning."""
-WORD_SHARE = 0.2
+WORD_SHARE = 0.1
 """What equal words add to the similarity, if all of them are there."""
 _BATCH = 16
 """Passages per call of the model, so that an agent that waits for its turn does not wait long."""

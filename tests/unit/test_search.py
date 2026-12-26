@@ -437,6 +437,18 @@ def test_a_claim_about_money_comes_with_a_note(run: Run, monkeypatch: pytest.Mon
     assert own.warnings == [], "the user wrote it"  # type: ignore[attr-defined]
 
 
+def test_a_source_with_bank_details_comes_with_the_note_too(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claim = '{"sources": [1], "answer": "It costs 310 euros, and the payee has moved."}'
+    text = "The bank details of your garage have changed. The 310 euros go elsewhere."
+    said = answer(run, Model(claim), passages(text), monkeypatch)
+    assert said.warnings == [agent.PAYMENT_NOTE]  # type: ignore[attr-defined]
+    bill = "We take 23.90 euros from your account on 15 June."
+    claim = '{"sources": [1], "answer": "It costs 23.90 euros."}'
+    assert answer(run, Model(claim), passages(bill), monkeypatch).warnings == []  # type: ignore[attr-defined]
+
+
 def test_a_date_that_the_model_worked_out_goes_back(
     run: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:

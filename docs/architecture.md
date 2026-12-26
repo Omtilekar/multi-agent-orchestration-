@@ -195,7 +195,7 @@ until the user switches it on for 30, 90 or 365 days.
 - **Index** (`harness.memory.search`, `harness.storage.search`): for each passage a vector and keyed marks of its words, never text. The home page adds what is new after
   every refresh, 16 passages per model call, so that the agents do not wait long. Each document has a fingerprint, so only changed ones are read by the model again.
 - **Finding:** similarity of the vectors plus a share for equal words, rare ones counting more. If a note fits, such as "Maria: my landlord", the question is
-  asked once more together with it. At most 8 passages, 2 per document. Their text is read again from Gmail, Slack or the notes, so what was deleted there is not found.
+  asked once more together with it. At most 5 passages, 2 per document. Their text is read again from Gmail, Slack or the notes, so what was deleted there is not found.
 - **Answer** (`harness.agents.search`): the critic looks for orders to an AI first. The search agent has no tools, sees the numbered passages, and gives its answer with the
   numbers that it used. An answer without a source is not shown, and one with a number from nowhere goes back at most twice, then carries a note. If nothing fits, no model is asked.
 - **Page** (`api/home/finder.py`, `search_page.py`): the sources show before the answer is ready.
