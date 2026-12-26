@@ -11,6 +11,7 @@ from harness.llm.client import (
     run_context,
 )
 from harness.llm.embed import LocalEmbedder
+from harness.llm.model_choice import settings_for
 from harness.llm.settings import LlmSettings
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "RunLimitError",
     "current_run_id",
     "run_context",
+    "settings_for",
 ]

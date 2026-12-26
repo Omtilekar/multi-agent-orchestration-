@@ -20,6 +20,7 @@ _ENV_VARS = {
     "num_ctx": "HARNESS_NUM_CTX",
     "think": "HARNESS_THINK",
     "embed_model": "HARNESS_EMBED_MODEL",
+    "small_model": "HARNESS_SMALL_MODEL",
 }
 
 
@@ -65,6 +66,8 @@ class LlmSettings(BaseModel):
     num_ctx: int = Field(default=8192, gt=0)
     think: bool = False  # much slower when on (ADR 0005)
     embed_model: Annotated[str, AfterValidator(require_local_embed_model)] = "nomic-embed-text"
+    # For easy work (harness.llm.model_choice). None: the main model does everything.
+    small_model: Annotated[str, AfterValidator(require_local_model)] | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Self:

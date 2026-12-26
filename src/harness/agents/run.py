@@ -14,7 +14,7 @@ from google.adk.apps import App
 from google.adk.runners import InMemoryRunner
 from google.adk.workflow import Workflow
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from harness.connectors.gmail import Inbox
 from harness.connectors.slack import Workspace
@@ -24,7 +24,7 @@ from harness.core.guard import MAX_MODEL_CALLS, Budget, GuardPlugin
 from harness.core.rights import require_rights
 from harness.core.task_board import TaskBoard
 from harness.core.tracing import Step, begin, turn
-from harness.llm import LlmSettings, LocalLlm, ModelCallError, RunLimitError
+from harness.llm import LlmSettings, LocalLlm, ModelCallError, RunLimitError, settings_for
 from harness.schemas import CriticFlag, CriticFlagKind, StepKind, StepStatus, Task, TaskStatus
 from harness.storage import AuditRepository
 
@@ -90,6 +90,9 @@ class Run:
     def _blocked(self, detail: str) -> None:
         self.flag(CriticFlagKind.BLOCKED, detail)
 
+    def _model(self, settings: LlmSettings) -> LocalLlm:
+        return LocalLlm(settings, self.audit, budget=self._budget)
+
     def agent(
         self,
         name: str,
@@ -102,7 +105,7 @@ class Run:
         require_rights(name, (tool.name for tool in tools or []))
         return LlmAgent(
             name=name,
-            model=LocalLlm(self.settings, self.audit, budget=self._budget),
+            model=self._model(settings_for(name, self.settings)),
             instruction=lambda _: instruction,  # as it is: ADK would fill in {braces} in a string
             tools=tools or [],
             output_schema=output,
@@ -116,8 +119,28 @@ class Run:
         without the code fence that models like to put around JSON."""
         if isinstance(root, Workflow):  # its agents are the steps, not the graph around them
             return await self._ask(root, message)
+        if settings_for(root.name, self.settings) is not self.settings:
+            if (text := await self._ask_small(root, message)) is not None:
+                return text
+            root = root.clone(update={"model": self._model(self.settings)})
         with turn(self.audit, self.run_id, root.name):
             return await self._ask(root, message)
+
+    async def _ask_small(self, agent: LlmAgent, message: str) -> str | None:
+        """None if the main model has to do it: the small one is missing, failed, or gave no usable answer."""
+        output = agent.output_schema
+        try:
+            with turn(self.audit, self.run_id, agent.name):
+                text = await self._ask(agent, message)
+            if isinstance(output, type) and issubclass(output, BaseModel):
+                output.model_validate_json(text)
+        except ValidationError:
+            return None
+        except ModelCallError as error:
+            if error.error_type == RunLimitError.__name__:
+                raise
+            return None
+        return text
 
     async def _ask(self, root: LlmAgent | Workflow, message: str) -> str:
         output = root.output_schema if isinstance(root, LlmAgent) else None
