@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from harness.agents.tools import ModelTool
-from harness.api.home.agents import _ABOUT
+from harness.api.home.agents import ABOUT
 from harness.core.answers import LINK_LEFT_OUT, without_links
 from harness.core.guard import MAX_TOOL_CALLS, Budget, GuardPlugin
 from harness.core.rights import RIGHTS, NotAllowedError, require_rights
@@ -50,7 +50,7 @@ def test_only_email_and_slack_have_a_tool_and_it_only_reads() -> None:
 
 
 def test_the_page_can_say_what_each_agent_reads() -> None:
-    assert RIGHTS.keys() == _ABOUT.keys() - {"github"}  # code only, no model
+    assert RIGHTS.keys() == ABOUT.keys() - {"github"}  # code only, no model
 
 
 def test_an_agent_cannot_be_built_with_a_tool_that_it_may_not_have() -> None:

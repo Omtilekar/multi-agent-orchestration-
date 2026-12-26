@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 031 local inference report
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 031 local inference report, 034 project tab
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -52,6 +52,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - `docs/local-inference.md` compares 14 models and 4 inference engines on Om's PC (task 031). `bonsai-2:9b` on Ollama stays the default.
+- The home page has a Project tab in both modes (task 034, `harness.api.home.project`): architecture, models, engines, test results, how it was built.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
