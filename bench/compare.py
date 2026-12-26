@@ -35,6 +35,12 @@ MODELS = [
     ("qwen3.5:2b-q8_0", 2, "8-bit", 2.7),
     ("qwen3.5:2b-bf16", 2, "16-bit", 4.6),
     ("bonsai-2:27b", 27, "ternary", 8.3),
+    # Made for email by others, from Hugging Face: Turbo AI (Qwen2, Apache 2.0), Dolphin Email (Llama 3.1, its license),
+    # Wade (Gemma 4, Apache 2.0). The download of Wade includes 1 GB for pictures, which both share.
+    ("hf.co/mradermacher/turbo-ai-7b-GGUF:Q4_K_M", 7, "4-bit", 4.7),
+    ("hf.co/mradermacher/dolphin-email-8b-GGUF:Q4_K_M", 8, "4-bit", 4.9),
+    ("hf.co/automation-bodensee/Wade-E4B-GGUF:Q4_K_M", 4, "4-bit", 6.3),
+    ("hf.co/automation-bodensee/Wade-E4B-GGUF:Q5_K_M", 4, "5-bit", 5.7),
 ]
 
 # What to read from the output of each eval: name -> pattern with (right, of).
@@ -258,7 +264,9 @@ def main():
         details = next(m for m in get("/api/tags")["models"] if m["name"] == model)
         _, params, level, _ = known.get(model, (model, None, None, None))
         entry.update({"params_b": params, "compression": level, "file_gb": round(details["size"] / 1e9, 2),
-                      "digest": details["digest"][:12], "ollama_says": details.get("details", {}).get("quantization_level")})
+                      "digest": details["digest"][:12], "ollama_says": details.get("details", {}).get("quantization_level"),
+                      # Without "tools" the email agent cannot search, so read its scores with that in mind.
+                      "can": bench.post("/api/show", {"model": model}).get("capabilities")})
         for step in ["speed", *args.evals]:
             if entry.get(step, {}).get("state") == "done" and not args.redo:
                 continue
