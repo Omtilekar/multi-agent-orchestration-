@@ -9,7 +9,7 @@ EASY = frozenset({"planner", "meetings", "news"})
 "alike" and "relevance" do so too, but every small model that we tried got more of the notes wrong (docs/model-choice.md).
 
 Never add one that writes about a mail or a message, or that has a tool. A small model follows hidden orders in a mail
-more often (docs/local-inference.md)."""
+more often (docs/model-choice.md)."""
 
 
 def settings_for(agent: str, settings: LlmSettings) -> LlmSettings:

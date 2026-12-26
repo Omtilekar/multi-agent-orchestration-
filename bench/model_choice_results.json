@@ -1,0 +1,498 @@
+{
+ "main": "ollama_chat/bonsai-2:9b",
+ "models": {
+  "main model": {
+   "quality": {
+    "planner": {
+     "right": 37,
+     "of": 40,
+     "calls": {
+      "bonsai-2:9b": 40
+     },
+     "median_s": 0.84,
+     "total_s": 35.3
+    },
+    "follow_ups": {
+     "right": 20,
+     "of": 20,
+     "calls": {
+      "bonsai-2:9b": 20
+     },
+     "median_s": 0.78,
+     "total_s": 15.8
+    },
+    "meetings": {
+     "right": 17,
+     "of": 20,
+     "calls": {
+      "bonsai-2:9b": 19
+     },
+     "median_s": 0.4,
+     "total_s": 7.6
+    },
+    "alike": {
+     "right": 45,
+     "of": 48,
+     "calls": {
+      "bonsai-2:9b": 12
+     },
+     "median_s": 1.11,
+     "total_s": 12.8
+    },
+    "relevance": {
+     "right": 52,
+     "of": 57,
+     "calls": {
+      "bonsai-2:9b": 37
+     },
+     "median_s": 1.01,
+     "total_s": 37.4
+    },
+    "headlines": {
+     "right": 10,
+     "of": 16,
+     "calls": {
+      "bonsai-2:9b": 16
+     },
+     "median_s": 1.26,
+     "total_s": 21.8
+    },
+    "summaries": {
+     "right": 30,
+     "of": 30,
+     "calls": {
+      "bonsai-2:9b": 6
+     },
+     "median_s": 3.7,
+     "total_s": 21.4
+    }
+   },
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 4573,
+    "question_cold_s": [
+     9.11,
+     9.4,
+     7.92
+    ],
+    "question_warm_s": [
+     5.31,
+     5.31,
+     4.11,
+     6.04,
+     5.36,
+     4.11,
+     6.02,
+     5.36,
+     4.2
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 4575,
+    "refresh_cold_s": [
+     12.72,
+     10.97,
+     12.74
+    ],
+    "refresh_warm_s": [
+     9.09,
+     7.51,
+     8.9,
+     8.66,
+     7.08,
+     8.68,
+     8.6,
+     7.07,
+     8.9
+    ]
+   }
+  },
+  "ollama_chat/bonsai-2:4b": {
+   "quality": {
+    "planner": {
+     "right": 35,
+     "of": 40,
+     "calls": {
+      "bonsai-2:4b": 40
+     },
+     "median_s": 0.69,
+     "total_s": 28.8
+    },
+    "follow_ups": {
+     "right": 20,
+     "of": 20,
+     "calls": {
+      "bonsai-2:4b": 20
+     },
+     "median_s": 0.68,
+     "total_s": 13.7
+    },
+    "meetings": {
+     "right": 15,
+     "of": 20,
+     "calls": {
+      "bonsai-2:4b": 19
+     },
+     "median_s": 0.49,
+     "total_s": 9.1
+    },
+    "alike": {
+     "right": 46,
+     "of": 48,
+     "calls": {
+      "bonsai-2:4b": 12
+     },
+     "median_s": 1.22,
+     "total_s": 14.5
+    },
+    "relevance": {
+     "right": 45,
+     "of": 57,
+     "calls": {
+      "bonsai-2:4b": 39
+     },
+     "median_s": 0.9,
+     "total_s": 36.8
+    },
+    "headlines": {
+     "right": 12,
+     "of": 16,
+     "calls": {
+      "bonsai-2:4b": 16
+     },
+     "median_s": 1.07,
+     "total_s": 17.4
+    },
+    "summaries": {
+     "right": 30,
+     "of": 30,
+     "calls": {
+      "bonsai-2:4b": 6
+     },
+     "median_s": 2.47,
+     "total_s": 15.2
+    }
+   },
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.0,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:4b",
+      "gb": 1.9,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 6780,
+    "question_cold_s": [
+     13.48,
+     14.89,
+     10.83
+    ],
+    "question_warm_s": [
+     5.04,
+     5.04,
+     3.72,
+     4.44,
+     5.01,
+     3.62,
+     4.48,
+     4.87,
+     3.75
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "bonsai-2:4b",
+      "gb": 1.9,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 6885,
+    "refresh_cold_s": [
+     14.88,
+     13.08,
+     14.91
+    ],
+    "refresh_warm_s": [
+     9.44,
+     7.33,
+     8.36,
+     9.02,
+     6.8,
+     8.25,
+     8.79,
+     6.74,
+     8.34
+    ]
+   }
+  },
+  "ollama_chat/qwen3.5:4b-q4_K_M": {
+   "quality": {
+    "planner": {
+     "right": 39,
+     "of": 40,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 40
+     },
+     "median_s": 0.86,
+     "total_s": 33.6
+    },
+    "follow_ups": {
+     "right": 20,
+     "of": 20,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 20
+     },
+     "median_s": 0.69,
+     "total_s": 14.2
+    },
+    "meetings": {
+     "right": 19,
+     "of": 20,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 19
+     },
+     "median_s": 0.41,
+     "total_s": 8.1
+    },
+    "alike": {
+     "right": 44,
+     "of": 48,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 12
+     },
+     "median_s": 1.35,
+     "total_s": 16.1
+    },
+    "relevance": {
+     "right": 45,
+     "of": 57,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 38
+     },
+     "median_s": 0.83,
+     "total_s": 35.1
+    },
+    "headlines": {
+     "right": 15,
+     "of": 16,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 16
+     },
+     "median_s": 0.79,
+     "total_s": 12.8
+    },
+    "summaries": {
+     "right": 30,
+     "of": 30,
+     "calls": {
+      "qwen3.5:4b-q4_K_M": 6
+     },
+     "median_s": 3.6,
+     "total_s": 22.0
+    }
+   },
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 4546,
+    "question_cold_s": [
+     15.52,
+     14.15,
+     12.47
+    ],
+    "question_warm_s": [
+     9.68,
+     5.85,
+     4.69,
+     6.67,
+     5.84,
+     4.59,
+     6.56,
+     5.84,
+     4.44
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "qwen3.5:4b-q4_K_M",
+      "gb": 3.3,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 7582,
+    "refresh_cold_s": [
+     17.55,
+     15.56,
+     15.32
+    ],
+    "refresh_warm_s": [
+     10.22,
+     7.85,
+     8.78,
+     9.63,
+     7.17,
+     8.83,
+     9.47,
+     7.19,
+     8.94
+    ]
+   }
+  },
+  "ollama_chat/lfm3:1.7b": {
+   "quality": {
+    "planner": {
+     "right": 38,
+     "of": 40,
+     "calls": {
+      "lfm3:1.7b": 40
+     },
+     "median_s": 0.48,
+     "total_s": 19.0
+    },
+    "follow_ups": {
+     "right": 18,
+     "of": 20,
+     "calls": {
+      "lfm3:1.7b": 20
+     },
+     "median_s": 0.42,
+     "total_s": 8.4
+    },
+    "meetings": {
+     "right": 17,
+     "of": 20,
+     "calls": {
+      "lfm3:1.7b": 19
+     },
+     "median_s": 0.21,
+     "total_s": 4.1
+    },
+    "alike": {
+     "right": 42,
+     "of": 48,
+     "calls": {
+      "lfm3:1.7b": 12
+     },
+     "median_s": 0.64,
+     "total_s": 7.5
+    },
+    "relevance": {
+     "right": 43,
+     "of": 57,
+     "calls": {
+      "lfm3:1.7b": 45
+     },
+     "median_s": 0.62,
+     "total_s": 27.4
+    },
+    "headlines": {
+     "right": 5,
+     "of": 16,
+     "calls": {
+      "lfm3:1.7b": 16
+     },
+     "median_s": 0.7,
+     "total_s": 12.2
+    },
+    "summaries": {
+     "right": 30,
+     "of": 30,
+     "calls": {
+      "lfm3:1.7b": 6
+     },
+     "median_s": 1.45,
+     "total_s": 8.9
+    }
+   },
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     },
+     {
+      "model": "lfm3:1.7b",
+      "gb": 1.2,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 5669,
+    "question_cold_s": [
+     12.58,
+     10.62,
+     9.21
+    ],
+    "question_warm_s": [
+     5.21,
+     5.16,
+     3.78,
+     5.8,
+     5.32,
+     4.08,
+     5.98,
+     5.2,
+     4.03
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "lfm3:1.7b",
+      "gb": 1.2,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 5673,
+    "refresh_cold_s": [
+     12.84,
+     11.06,
+     13.2
+    ],
+    "refresh_warm_s": [
+     9.25,
+     6.57,
+     7.81,
+     7.58,
+     5.52,
+     7.82,
+     7.44,
+     5.51,
+     7.7
+    ]
+   }
+  }
+ }
+}

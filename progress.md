@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 036 search by meaning, 037 step-by-step tracing
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 036 search by meaning, 037 step-by-step tracing, 038 smart model choice
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -63,8 +63,11 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 - Step-by-step traces (task 037, ADR 0026): `harness.core.tracing` records each step of a run as an OpenTelemetry span, and the page of a run (dashboard and Agents tab) shows time and
   tokens of each, with a file to save. No text in it, nothing is sent. Tried with stub models and made-up runs only: not yet with Bonsai or in a viewer such as Jaeger.
+- A small model for easy work (task 038, ADR 0027, `docs/model-choice.md`): built, but off, because on Om's PC it saved less than a second per question and cost seconds after a
+  pause. `HARNESS_SMALL_MODEL` switches it on.
 
 ## Known gaps
+- Bonsai picks the wrong headlines for 6 of 16 made-up questions, and all of them if none fits. Qwen3.5 4B got 15 right.
 - The search repeats a false payment claim of a mail as a fact. Code adds a note, but the critic misses some.
 - The search does not know the calendar, GitHub or attachments, and the chat does not use it yet. How long a year of real mail takes to index is not measured.
 - A note on something that the user has given up can take a mail on a similar topic off the important ones. It stays in the list.
