@@ -21,8 +21,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   `uv run harness --briefing` adds the synthesizer, prints a Markdown briefing and saves one per day.
   `--fake` uses the made-up inbox in `tests/fixtures/emails/`. The graphs are in `harness.agents.flow`.
 - `uv run harness --news` (task 011) lists AI headlines from the MCP server `harness.connectors.news.server`, and
-  `harness.agents.news` summarizes the one the user picks. Tried on three of the
-  eight real sites, not yet with the real model.
+  `harness.agents.news` summarizes the one the user picks. With Bonsai on Om's
+  PC, 15 of 15 real articles were summed up (task 035). The model never thinks about news.
 - `uv run harness --dashboard` shows the project and past runs in the browser (`harness.api.dashboard`, ADR 0010). With `--fake`
   it shows made-up runs only, for Om's resume and LinkedIn. Tried with made-up data on Linux, not yet on Om's PC.
 - `uv run harness --login slack` connects Slack, read-only (`docs/slack-setup.md`, ADR 0014). `harness.agents.slack` answers questions about it,
@@ -61,6 +61,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- With thinking on, other agents may fail as the news summaries did: thoughts count towards their answer limits. Not measured.
 - A note on something that the user has given up can take a mail on a similar topic off the important ones. It stays in the list.
 - Notes do not reach the search of the chat ("did my landlord write?"), the briefing or `--reply`.
 - The setup file is not signed, so Windows warns about it, and there is no public place to download it.
