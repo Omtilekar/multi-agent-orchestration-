@@ -39,8 +39,8 @@ MODELS = [
     # Wade (Gemma 4, Apache 2.0). The download of Wade includes 1 GB for pictures, which both share.
     ("hf.co/mradermacher/turbo-ai-7b-GGUF:Q4_K_M", 7, "4-bit", 4.7),
     ("hf.co/mradermacher/dolphin-email-8b-GGUF:Q4_K_M", 8, "4-bit", 4.9),
-    ("hf.co/automation-bodensee/Wade-E4B-GGUF:Q4_K_M", 4, "4-bit", 6.3),
-    ("hf.co/automation-bodensee/Wade-E4B-GGUF:Q5_K_M", 4, "5-bit", 5.7),
+    ("hf.co/automation-bodensee/Wade-E4B-GGUF:Q4_K_M", 7.5, "4-bit", 6.3),
+    ("hf.co/automation-bodensee/Wade-E4B-GGUF:Q5_K_M", 7.5, "5-bit", 5.7),
 ]
 
 # What to read from the output of each eval: name -> pattern with (right, of).
