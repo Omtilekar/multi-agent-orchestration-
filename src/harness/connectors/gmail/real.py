@@ -126,7 +126,7 @@ class GmailInbox:
         return self._read[email_id]
 
     def _fetch(self, email_id: str) -> Email | _Unreadable | None:
-        params = {"format": "full", "fields": "id,internalDate,labelIds,snippet,payload"}
+        params = {"format": "full", "fields": "id,threadId,internalDate,labelIds,snippet,payload"}
         try:
             answer = get_json(self._send, self._token.get(), f"messages/{email_id}", params)
         except NotFoundError:

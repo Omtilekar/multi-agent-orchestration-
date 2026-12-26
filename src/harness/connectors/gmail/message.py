@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from email.errors import MessageError
 from email.header import decode_header, make_header
 from email.message import Message
-from email.utils import parseaddr
+from email.utils import getaddresses, parseaddr
 from html import unescape
 from html.parser import HTMLParser
 
@@ -16,9 +16,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from harness.core.injection import gives_orders_to_an_ai
 from harness.schemas import Email, SenderKind
+from harness.schemas.outbox import ADDRESS
 
 ADVERTS_LABEL = "CATEGORY_PROMOTIONS"
 _NO_REPLY = re.compile(r"[^@]*(?:no|do-?not|dont)[-_.]?reply", re.IGNORECASE)
+_MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,250}>")
+MAX_REFERENCES = 20
+
+
+def only_address(header: str) -> str:
+    """Empty if the header names nobody or several, or an address that takes no mail."""
+    found = getaddresses([header])
+    if len(found) != 1 or not re.fullmatch(ADDRESS, found[0][1]) or _NO_REPLY.match(found[0][1]):
+        return ""
+    return found[0][1]
 
 
 class _GmailModel(BaseModel):
@@ -47,6 +58,7 @@ class _Part(_GmailModel):
 
 class GmailMessage(_GmailModel):
     id: str
+    threadId: str = ""  # noqa: N815
     internalDate: int  # noqa: N815  (milliseconds since 1970)
     labelIds: list[str] = []  # noqa: N815
     snippet: str = Field(default="", repr=False)
@@ -62,7 +74,19 @@ class GmailMessage(_GmailModel):
             kind=self._kind(),
             body=_storable(self._body()),
             hidden_orders=self._hides_orders(),
+            # Not decoded first: a name could then pass as another address.
+            answer_to=only_address(self.payload.header("reply-to") or self.payload.header("from")),
+            thread_id=self.threadId,
+            message_ids=self._message_ids(),
         )
+
+    def _message_ids(self) -> tuple[str, ...]:
+        """Without its own ID, the others would not say which email is answered."""
+        own = _MESSAGE_ID.findall(self.payload.header("message-id"))
+        if len(own) != 1:
+            return ()
+        earlier = _MESSAGE_ID.findall(self.payload.header("references"))
+        return (*earlier[-MAX_REFERENCES:], *own)
 
     def _kind(self) -> SenderKind:
         if ADVERTS_LABEL in self.labelIds:

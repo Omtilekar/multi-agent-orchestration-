@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from harness.agents.lessons import describe
 from harness.api.dashboard.html import Child, Markup, element, multiline
-from harness.api.home.accounts import Account
+from harness.api.home.accounts import Account, Extra
 from harness.api.home.memory import memory_card
 from harness.api.home.outside import outside_card
 from harness.api.home.pages import (
@@ -93,8 +93,9 @@ def profile_page(
         *(_account_row(frame, account) for account in frame.desk.accounts.values()),
         element(
             "p",
-            "This app only reads, and adds a meeting to your calendar when you click Add. Your mail and messages"
-            " stay on this PC, and so do your sign-ins.",
+            "This app reads. It adds a meeting to your calendar only when you click Add, and sends a reply only when you"
+            " have checked it and say yes. No AI can do either. Your mail and messages stay on this PC, and so do"
+            " your sign-ins.",
             class_="quiet",
         ),
         class_="card",
@@ -154,7 +155,7 @@ def _learned_card(frame: Frame) -> Markup:
     else:
         text = (
             "Nothing yet. Say in an open mail whether it is important and how good its summary is, and correct reply"
-            " drafts before you copy them. What you say counts for later mail too."
+            " drafts before you copy or send them. What you say counts for later mail too."
         )
     forget = element(
         "form",
@@ -447,7 +448,9 @@ def account_page(frame: Frame, account: Account) -> str:
                 element("summary", "Disconnect"),
                 element(
                     "p",
-                    "This deletes the sign-in from this PC and takes its content off this page, with any reply"
+                    "This deletes the sign-in from this PC. Replies that you have sent stay sent."
+                    if account.card is Extra.SENDING
+                    else "This deletes the sign-in from this PC and takes its content off this page, with any reply"
                     " drafts. To connect again, you may need the steps from the start.",
                 ),
                 element(

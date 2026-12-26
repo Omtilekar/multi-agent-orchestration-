@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt, TypeAdapter
 
+from harness.connectors.gmail.message import only_address
 from harness.schemas import Email, FoundEmails, SenderKind
 
 
@@ -20,6 +21,7 @@ class _FakeEmail(BaseModel):
     days_ago: NonNegativeInt
     at: time
     sender: str
+    reply_to: str = ""
     subject: str
     unread: bool = True
     kind: SenderKind = SenderKind.PERSON
@@ -50,6 +52,8 @@ class FakeInbox:
                     kind=fake.kind,
                     body=fake.body,
                     hidden_orders=fake.hidden_orders,
+                    answer_to=only_address(fake.reply_to or fake.sender),
+                    thread_id=f"thread-{fake.id}",
                 )
                 for fake in _FILE.validate_json(path.read_bytes())
             ]

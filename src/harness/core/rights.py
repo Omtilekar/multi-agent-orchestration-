@@ -1,6 +1,7 @@
 """What each agent may do. The only place that says so: an agent that is not listed gets no tool at all.
 
-Every tool here only reads. A tool that sends, changes or deletes something must never be added (V1 is read-only)."""
+Every tool here only reads. A tool that sends, changes or deletes something must never be added:
+only the user does that, through `core/approval.py` or a form (ADR 0019 and 0029)."""
 
 from __future__ import annotations
 

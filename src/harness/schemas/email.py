@@ -45,6 +45,11 @@ class Email(_EmailModel):
     hidden_orders: bool = False
     """A part that the user does not see gives orders to an AI: text made invisible, or the other version of an email
     that comes as plain text and as HTML."""
+    answer_to: str = Field(default="", repr=False)
+    """The one address that an answer goes to. Empty if there is none, or more than one."""
+    thread_id: str = ""
+    message_ids: tuple[str, ...] = Field(default=(), repr=False)
+    """Of the earlier emails in the conversation and of this one, from its headers. No model sees them."""
 
 
 class FoundEmails(_EmailModel):

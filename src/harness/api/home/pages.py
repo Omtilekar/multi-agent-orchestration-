@@ -13,6 +13,7 @@ from harness.agents.reply import WITHHELD_NOTE, draft_notes, is_withheld
 from harness.agents.sorting import due_day
 from harness.api.dashboard.html import Child, Markup, element, multiline
 from harness.api.github_page import describe, sections
+from harness.api.home.approve_page import may_send, review_part, sent_part
 from harness.api.home.calendar_page import (
     events_by_day,
     hours,
@@ -65,7 +66,7 @@ ALIKE = "Like one you marked"
 REPLY_FORM = "reply"
 """The other buttons of an open mail send this form, so that a reload does not lose what is typed in it."""
 LEARNS_NOTE = (
-    "When you copy it, the draft and your changes are saved on this PC, so that later drafts sound more like you."
+    "When you copy or send it, the draft and your changes are saved on this PC, so that later drafts sound more like you."
     " You can switch that off in Profile."
 )
 _RATINGS = {
@@ -210,7 +211,8 @@ def mail_page(frame: Frame, view: OpenMail) -> str:
     """The open email in a panel, over the page that it was opened from."""
     from_mails = frame.current == "/mails"
     below = view.below or (_mails(frame) if from_mails else _home(frame))
-    slots: list[AnySlot] = [view.reply.slot, view.summary] if view.summary else []
+    slots: list[AnySlot] = [view.summary] if view.summary else []
+    slots += [view.reply.slot, view.reply.sending] if view.summary else []
     slots.append(frame.desk.memo(view.email).slot)
     if view.meetings:
         times = view.meetings.value.times if view.meetings.value else []
@@ -729,7 +731,10 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     full = len(desk.settings.important_people) >= MAX_PEOPLE
     looking = view.meetings is not None and view.meetings.busy
     noting = desk.memo(email).slot.busy
-    has_form = view.summary and not (view.summary.busy or view.reply.slot.busy or looking or noting)
+    settled = desk.is_settled(email)  # then there is no form that could change the reply
+    has_form = view.summary and not (
+        view.summary.busy or view.reply.slot.busy or looking or noting or settled
+    )
     form = REPLY_FORM if has_form else None
     choices = []
     if desk.settings.learn and _can_mark(desk, email) and (desk.sorting.value or marked):
@@ -809,18 +814,23 @@ def _panel(frame: Frame, view: OpenMail, query: str) -> Markup:
     elif view.meetings and view.meetings.problem and not waits:
         text = f"The mail could not be searched for a meeting. {view.meetings.problem}"
         content.append(element("p", text, class_="problem"))
-    if reply.slot.busy:
+    if settled:
+        waiting = desk.waiting_reply(email)
+        content += (
+            review_part(desk, email, reply, waiting, address, query)
+            if waiting
+            else sent_part(reply, made_up=frame.made_up)
+        )
+    elif reply.slot.busy:
         content += [
             element("h2", "Your reply"),
             element("p", "Writing...", class_="working"),
         ]
     elif not view.summary.busy and not looking and not noting:
         content.append(
-            _reply_form(
-                view, f"{address}/reply{query}", f"{address}/copy{query}", desk.settings.learn
-            )
+            _reply_form(view, address, query, may_send(desk, email), desk.settings.learn)
         )
-    if desk.takes_notes(email):
+    if desk.takes_notes(email) and not settled:
         content.append(_notes_part(desk, email, address, query, form))
     return _aside(content, view)
 
@@ -916,9 +926,11 @@ def _aside(content: Sequence[Child], view: OpenMail) -> Markup:
     )
 
 
-def _reply_form(view: OpenMail, write: str, copy: str, learn: bool) -> Markup:
+def _reply_form(
+    view: OpenMail, address: str, query: str, sending: bool | None, learn: bool
+) -> Markup:
     """One form, so that a change to the draft is sent along with either button. The first button is the one
-    that Enter presses."""
+    that Enter presses. `sending` is None if nobody could get the reply from here, and False if it is not connected."""
     reply = view.reply
     draft = reply.slot.value
     hint = "shorter, or: more formal" if draft else "yes, but only after Friday"
@@ -963,17 +975,35 @@ def _reply_form(view: OpenMail, write: str, copy: str, learn: bool) -> Markup:
             spellcheck="false",
         )
         button = element(
-            "button", _icon("copy"), "Copy reply", type="submit", formaction=copy, class_="primary"
+            "button",
+            _icon("copy"),
+            "Copy reply",
+            type="submit",
+            formaction=f"{address}/copy{query}",
+            class_="" if sending else "primary",
         )
+        check = element(
+            "button",
+            "Check and send",
+            type="submit",
+            formaction=f"{address}/check{query}",
+            class_="primary",
+        )
+        connect = element("a", "Send replies from here", href="/profile/sending")
         by_hand = "To copy, select the text and press Ctrl+C."
         fields += [
             element("h2", element("label", "Your reply", for_="text")),
             element("p", f"You said: {reply.idea}", class_="quiet") if reply.idea else None,
             text,
+            element("p", reply.sending.problem, class_="problem")
+            if reply.sending.problem
+            else None,
             element(
                 "div",
+                check if sending else None,
                 button if view.can_copy else element("span", by_hand, class_="quiet"),
                 element("span", reply.note, class_="note", role="status") if reply.note else None,
+                connect if sending is False else None,
                 class_="end",
             ),
             element(
@@ -983,7 +1013,8 @@ def _reply_form(view: OpenMail, write: str, copy: str, learn: bool) -> Markup:
                 class_="notes",
             ),
         ]
-    return element("form", *fields, method="post", action=write, id=REPLY_FORM)
+    action = f"{address}/reply{query}"
+    return element("form", *fields, method="post", action=action, id=REPLY_FORM)
 
 
 # ---------------------------------------------------------------- news and Slack

@@ -9,7 +9,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Empty, Queue
@@ -143,8 +143,12 @@ def log_in(
             refresh_token=tokens.refresh_token,
         )
     )
-    # Also shows right away whether the Gmail API is switched on.
-    answer = get_json(send, tokens.access_token, "profile", {"fields": "emailAddress"})
+    return account_address(tokens.access_token, send)  # shows whether the Gmail API is switched on
+
+
+def account_address(token: str, send: Send = send) -> str:
+    """Of the mailbox that `token` can read."""
+    answer = get_json(send, token, "profile", {"fields": "emailAddress"})
     try:
         return _Profile.model_validate_json(answer).emailAddress
     except ValidationError:
@@ -157,12 +161,14 @@ def ask_user(
     open_browser: Callable[[str], object],
     send: Send,
     cancelled: threading.Event | None = None,
+    account: str = "",
 ) -> Tokens:
-    """Google's page for one permission. The caller must check which one was granted."""
+    """Google's page for one permission. The caller must check which one was granted. `account` is the address that
+    the page suggests."""
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(32)
     with Loopback(state) as loopback:
-        open_browser(_consent_url(client, scope, loopback.url, verifier, state))
+        open_browser(_consent_url(client, scope, loopback.url, verifier, state, account))
         code = loopback.wait(cancelled)
     return _request_tokens(
         send,
@@ -178,13 +184,56 @@ def ask_user(
 
 
 def log_out(store: SignInStore, send: Send = send, *, shared: bool = False) -> bool:
-    """Forget the sign-in here and at Google. Returns False if Google was not told. If the calendar is connected
-    too (`shared`), it is not: Google ends all permissions of an app together."""
+    """Forget the sign-in here and at Google. Returns False if Google was not told. If the calendar or
+    sending is connected too (`shared`), it is not: Google ends all permissions of an app together."""
     sign_in = store.load()
     store.delete()
     if sign_in is None:
         return True
     return not shared and revoke(send, sign_in.refresh_token)
+
+
+def log_in_apart(
+    folder: Path,
+    store: SignInStore,
+    others: Sequence[SignInStore],
+    scope: str,
+    not_granted: str,
+    open_browser: Callable[[str], object],
+    send: Send,
+    *,
+    client: DesktopClient | None = None,
+    cancelled: threading.Event | None = None,
+    account: str = "",
+) -> None:
+    """Sign in for one permission, next to `others` at Google that must keep theirs. Without a `client`, that of the last
+    sign-in or of another one is used, as its file may be deleted by now, or else the file in `folder`."""
+    saved = [sign_in for other in others if (sign_in := other.load())]
+    access = client or store.load() or next(iter(saved), None) or read_client_file(folder)
+    tokens = ask_user(access, scope, open_browser, send, cancelled, account)
+    if tokens.scope.split() != [scope]:
+        if not saved:  # see `log_out_apart`
+            revoke(send, tokens.access_token)
+        raise SignInError(not_granted)
+    if not tokens.refresh_token:
+        raise GmailAnswerUnreadableError
+    store.save(
+        SignIn(
+            client_id=access.client_id,
+            client_secret=access.client_secret,
+            refresh_token=tokens.refresh_token,
+        )
+    )
+
+
+def log_out_apart(store: SignInStore, others: Sequence[SignInStore], send: Send) -> bool:
+    """Forget the sign-in here, and at Google too if none of `others` is connected: Google ends all permissions of an app
+    together. Returns False if Google was not told."""
+    sign_in = store.load()
+    store.delete()
+    if sign_in is None:
+        return True
+    return not any(other.load() for other in others) and revoke(send, sign_in.refresh_token)
 
 
 def revoke(send: Send, token: str) -> bool:
@@ -226,7 +275,12 @@ def read_client(content: str | bytes) -> DesktopClient:
 
 
 def _consent_url(
-    client: DesktopClient | SignIn, scope: str, redirect: str, verifier: str, state: str
+    client: DesktopClient | SignIn,
+    scope: str,
+    redirect: str,
+    verifier: str,
+    state: str,
+    account: str,
 ) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     query = {
@@ -239,6 +293,7 @@ def _consent_url(
         "code_challenge_method": "S256",
         "access_type": "offline",
         "prompt": "consent",  # else Google may leave out the refresh token the second time
+        **({"login_hint": account} if account else {}),
     }
     return f"{_CONSENT_URL}?{urlencode(query)}"
 

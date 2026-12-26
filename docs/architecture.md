@@ -28,7 +28,7 @@ flowchart LR
     SL -. OAuth over HTTPS .- S((Slack))
 ```
 
-Only five kinds of calls leave the machine by themselves (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
+A reply leaves the machine only after a yes of the user to exactly that reply (ADR 0029). Only five kinds of calls leave the machine by themselves (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, the Google Calendar API calls (what the user adds goes there: title, day and times), and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it, with one exception that is off at first: if the user connects the AI of another
 company, the news articles that they open on the home page go there (ADR 0021). Switching the voice on downloads the speech models from huggingface.co. Installing the AI from the home page downloads Ollama through winget, and the model through
@@ -170,7 +170,7 @@ answered question by question, it left out parts of the idea.
   agent looks for orders to an AI in the email first. An email with a known one gets no draft.
 - **Changes:** the agent gets its last draft and the wish, and writes the whole reply again. Code cannot check
   these sentence by sentence.
-- **Nothing is kept,** except a draft that is copied on the home page (ADR 0022): the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
+- **Nothing is kept,** except a draft that is copied or sent on the home page (ADR 0022): the idea and the draft are neither stored nor remembered by the chat. The records hold only that a draft was made
   and the words that the email was searched with.
 - **Copying** (`harness.clipboard`, Windows only) marks the text so that Windows keeps it out of the clipboard history and its cloud copy.
 
@@ -243,6 +243,8 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
   as the user chose, every hour at first, also while no page is open. A part that failed is tried again after 5 minutes, three times at most.
 - **Mail:** the last three days, or what the user chose. The email agent and the critic sort it as for a briefing (`flow.sort_mail`), and `urgent` and `reply` count as
   important. The same emails are sorted once a day. `harness.agents.summary` sums up an email when it is opened, and `ReplyWriter` drafts the reply.
+- **Sending a reply** (`approve_page.py`, `core/approval.py`, ADR 0029): "Check and send" makes a `NewReply` that cannot change, and the page shows it with "Yes, send it". `Approvals` hands
+  it out once, for the ID that was shown. `Desk.send_reply` is the only caller of the outbox. `accounts.Extra` is for what can be connected and has no card.
 - **News:** headlines first. An article is summed up when its headline is opened.
 - **Outside AI** (`outside.py`, ADR 0021): the user can connect the AI of another company, which then sums up the opened articles. `harness.agents.outside` is the
   gate: it takes only an `Article`, records the send in the table `outside_sends`, and asks through `connectors/outside_ai`. If that fails, the local AI does it.
@@ -344,4 +346,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0026 Traces with OpenTelemetry, only on this PC](decisions/0026-traces-with-opentelemetry-on-this-pc.md)
 - [0027 A small model for easy work, off unless the user sets one](decisions/0027-a-small-model-only-if-the-user-sets-one.md)
 - [0028 Speech on the processor, with models that the user downloads](decisions/0028-speech-on-the-processor.md)
+- [0029 A reply is sent after a yes to exactly that reply](decisions/0029-send-a-reply-after-a-yes.md)
 - [0025 Search by meaning, with an index that holds no text](decisions/0025-search-index-without-text.md)

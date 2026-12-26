@@ -6,8 +6,8 @@ chat with it about your own data.
 
 **Privacy model:** the models run on your machine through [Ollama](https://ollama.com). Email and
 other personal content never go to a cloud model. If you connect the AI of another company yourself, it
-gets only public news articles ([guide](docs/outside-ai.md)). V1 is read-only: it cannot send, delete or post
-anything. One exception: a meeting that you add to your own Google calendar with a click.
+gets only public news articles ([guide](docs/outside-ai.md)). The agents only read: none of them can send, delete or post
+anything. Only you can send a reply, after you have seen exactly what goes to whom ([guide](docs/sending-setup.md)), or add a meeting to your own Google calendar.
 
 > Status: pre-alpha, milestone M1. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
 
@@ -58,7 +58,7 @@ To ask aloud and hear the answer, switch on the Talk page of `uv run harness --h
 ([how well it works](docs/voice.md)).
 
 To answer an email, run `uv run harness --reply`, or `--reply Sofia` to find one by name or topic. Pick the email, type roughly what you want
-to say, ask for changes, and copy the draft into Gmail. The harness cannot send it or save it there.
+to say, ask for changes, and copy the draft into Gmail. This command cannot send it: the home page can, after your yes.
 
 For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
 
@@ -66,7 +66,7 @@ For a GitHub update every morning, follow [docs/github-setup.md](docs/github-set
 `uv run harness --fake --github-page`.
 
 For your day on one page, run `uv run harness --home`: cards for mail, AI news, GitHub, Slack and your calendar. Click a mail for a summary and a
-reply draft to copy. It works on this PC only and closes with Ctrl+C. With `--fake`, everything in it is made up.
+reply draft to copy, or to send once you have checked it. It works on this PC only and closes with Ctrl+C. With `--fake`, everything in it is made up.
 It starts in a simple mode. The technical mode, on its Profile page, also shows what each agent does and has options for the AI.
 
 To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this

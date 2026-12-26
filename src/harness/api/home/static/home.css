@@ -207,6 +207,13 @@ textarea:hover { border-color: var(--edge); }
 .when { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
 .when input { padding: 0 10px; }
 .note { font-weight: 600; }
+.letter { padding: 13px 16px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.outgoing { padding: 14px 16px; border: 1.5px solid var(--deep); border-radius: 12px; }
+.outgoing dl { display: grid; margin-top: 0; grid-template-columns: auto 1fr; gap: 4px 14px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.note + .letter { margin-top: 10px; }
+.letter + .quiet, .end + .quiet { margin-top: 10px; }
+.outgoing dt { color: var(--quiet); }
+.outgoing dd { margin: 0; font-weight: 600; }
 .memo { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--line); }
 .memo .known { margin-bottom: 10px; padding-left: 20px; overflow-wrap: anywhere; }
 .memo .always a { font-size: 14px; }

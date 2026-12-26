@@ -1,7 +1,7 @@
 """The reply agent: drafts an answer to one email, for the user to copy into Gmail.
 
 It has no tools and sees one email, so an order to an AI in that email can at worst spoil a draft that
-the user reads anyway. Nothing here can send or save a draft.
+the user reads anyway. Nothing here can send or save a draft: only the user can, on the home page (ADR 0029).
 """
 
 from __future__ import annotations
@@ -309,7 +309,7 @@ class ReplyWriter:
                     *([NUMBER_NOTE] if wrong_number else []),
                     *([WHO_NOTE] if mixed_up else []),
                     *([PRIVATE_NOTE] if gives_away else []),
-                    *([LINK_NOTE] if _LINK.search(text) else []),
+                    *([LINK_NOTE] if has_link(text) else []),
                 ],
             )
             if draft is None or _faults(new) <= _faults(draft):
@@ -405,6 +405,17 @@ def draft_notes(draft: ReplyDraft) -> list[str]:
         notes.append("The email asks this. The draft answers only what you said:")
         notes += [f"  - {' '.join(question.split())}" for question in draft.questions]
     return [*notes, *draft.warnings]
+
+
+def has_link(text: str) -> bool:
+    return bool(_LINK.search(text))
+
+
+def has_open_gaps(draft: ReplyDraft | None, text: str) -> bool:
+    """Whether a gap of the draft is still in `text`, the draft as the user left it."""
+    return bool(draft and draft.has_gaps) and any(
+        gap in text for gap in _GAP.findall(draft.text if draft else "")
+    )
 
 
 def _faults(draft: ReplyDraft) -> int:
