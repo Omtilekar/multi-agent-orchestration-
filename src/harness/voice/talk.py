@@ -78,10 +78,14 @@ def hear_question(
     kit: VoiceKit, done: Event, understand: Callable[[Samples], str] | None = None
 ) -> str:
     """The model is loaded while the user speaks. `understand` can be given to do more around `Speech.hear`."""
-    Thread(target=_prepare, args=(kit.speech,), daemon=True).start()
-    ear = kit.speech.new_ear()
-    kit.play(tone(), RATE, done)
-    samples = record(ear, kit.microphone, done)
+    loader = Thread(target=_prepare, args=(kit.speech,), daemon=True)
+    loader.start()
+    try:
+        ear = kit.speech.new_ear()
+        kit.play(tone(), RATE, done)
+        samples = record(ear, kit.microphone, done)
+    finally:
+        loader.join()  # else it could load the model after the caller has given the memory back
     text = " ".join((understand or kit.speech.hear)(samples).split())
     if not _NO_LETTER.sub("", text):
         raise NothingHeardError("I did not understand that. Please say it again")
