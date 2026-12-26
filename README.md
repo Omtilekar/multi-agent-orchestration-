@@ -72,7 +72,7 @@ With the real 9B model on an RTX 5060 laptop graphics card (8 GB), and only on m
 
 - **37 of 40** questions went to the right agents.
 - **22 of 24** mails that a saved note should change were sorted right, and 12 of 24 without the notes.
-- **About 88 tokens per second** with 3.5 GB of graphics memory. It was the fastest of the four models that got every easy test task right.
+- **93 tokens per second** with 3.8 GB of graphics memory. The usual 4-bit version of the same model gives about as many right answers, but writes 49 per second and needs 6.2 GB.
 
 The sets are small and made by the same people as the prompts, so read them as regression tests and not as a benchmark. All results, with what went wrong:
 [agent tests](docs/results.md) and [local model comparison](docs/local-inference.md).
