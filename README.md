@@ -51,6 +51,9 @@ The last two commands need Ollama and the model in `.env`. They use a made-up in
 To ask several questions, run `uv run harness --chat` (`--fake` for the made-up inbox). It understands follow-ups and remembers
 earlier chats for 30 days. For the memory, run `ollama pull nomic-embed-text` once.
 
+To ask your own mail, Slack and notes by meaning, switch on the Search page of `uv run harness --home`, or try `uv run harness --fake --search "Who needs my signature?"`.
+The index holds no text and stays on the PC.
+
 To answer an email, run `uv run harness --reply`, or `--reply Sofia` to find one by name or topic. Pick the email, type roughly what you want
 to say, ask for changes, and copy the draft into Gmail. The harness cannot send it or save it there.
 

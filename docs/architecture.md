@@ -41,7 +41,7 @@ Ollama. That happens only after a click, and holds nothing personal.
 | `harness.connectors` | Auth + read-only tools per data source |
 | `harness.llm` | LiteLlm wrapper, GPU lock, audit hook |
 | `harness.core` | Task board, job queue, audit log, scheduler |
-| `harness.memory` | Finds earlier chat turns for a new question, and holds the notes of the user |
+| `harness.memory` | Finds earlier chat turns for a new question, holds the notes of the user, and the index of the search by meaning |
 | `harness.storage` | Repositories over SQLite |
 | `harness.schemas` | Pydantic messages and results |
 | `harness.api` | The home page and the dashboard; later the backend of the chat and desktop app |
@@ -186,6 +186,22 @@ may refer to, the planner and the agents run as for a single question, and the a
 
 `uv run python evals/chat.py` measures the routing of follow-ups and the memory with the real models.
 
+## Search by meaning
+The Search page, or `harness --search "<question>"`, answers a question from the user's own mail, Slack and notes, also if they use other words (ADR 0025). It is off
+until the user switches it on for 30, 90 or 365 days.
+
+- **Shelves** (`harness.memory.library`): mail, days of Slack conversations, and notes, each cut into passages of at most 900 characters in the same way every time. Adverts,
+  quoted earlier mails, and what holds a known order to an AI get no passage.
+- **Index** (`harness.memory.search`, `harness.storage.search`): for each passage a vector and keyed marks of its words, never text. The home page adds what is new after
+  every refresh, 16 passages per model call, so that the agents do not wait long. Each document has a fingerprint, so only changed ones are read by the model again.
+- **Finding:** similarity of the vectors plus a share for equal words, rare ones counting more. If a note fits, such as "Maria: my landlord", the question is
+  asked once more together with it. At most 8 passages, 2 per document. Their text is read again from Gmail, Slack or the notes, so what was deleted there is not found.
+- **Answer** (`harness.agents.search`): the critic looks for orders to an AI first. The search agent has no tools, sees the numbered passages, and gives its answer with the
+  numbers that it used. An answer without a source is not shown, and one with a number from nowhere goes back at most twice, then carries a note. If nothing fits, no model is asked.
+- **Page** (`api/home/finder.py`, `search_page.py`): the sources show before the answer is ready.
+
+`uv run python evals/search.py` compares it with a search by equal words, and checks the answers.
+
 ## News agent
 For a question, the agent first picks the headlines that fit, by number. If the user asks what a story is about, at most two articles are
 then summarized as below. The model that reads an article does not get the question.
@@ -278,7 +294,7 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 
 - **Retention:** each entry point calls `harness.core.retention.delete_old_records` once at startup, before the
   run. It deletes model calls, tool calls, critic flags, tasks, briefings and chats older than `HARNESS_RETENTION_DAYS` (default 30, at
-  least 1), including tasks a crash left `running`, corrections older than 180 days, and notes whose time is over. It then rebuilds the file with `VACUUM`,
+  least 1), including tasks a crash left `running`, corrections older than 180 days, parts of the search index older than 365 days, and notes whose time is over. It then rebuilds the file with `VACUUM`,
   because SQLite leaves the text of deleted rows in it, and its `secure_delete` option misses some copies.
   A new table that holds personal data must be added there. The table `settings` is kept until the user changes it.
 
@@ -306,3 +322,4 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0021 An outside AI for public news only](decisions/0021-outside-ai-for-public-news-only.md)
 - [0022 The AI learns from corrections](decisions/0022-learning-from-corrections.md)
 - [0023 The agents remember notes that only the user saves](decisions/0023-notes-that-only-the-user-saves.md)
+- [0025 Search by meaning, with an index that holds no text](decisions/0025-search-index-without-text.md)

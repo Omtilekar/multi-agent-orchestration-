@@ -222,6 +222,10 @@ textarea:hover { border-color: var(--edge); }
   .slide { animation: slide 0.25s ease-out; }
   @keyframes slide { from { transform: translateX(60px); opacity: 0; } }
 }
+@media (max-width: 1320px) {
+  nav { gap: 2px; }
+  nav a { padding-inline: 9px; }
+}
 @media (max-width: 1000px) {
   .home { grid-template-columns: 1fr 1fr; }
   .mail, .news { grid-column: span 2; grid-row: auto; }
@@ -251,5 +255,5 @@ textarea:hover { border-color: var(--edge); }
 .ask button { min-height: 48px; }
 .found { margin-bottom: 18px; font-size: 17px; line-height: 1.55; }
 .group { margin: 22px 0 12px; }
-.excerpt { margin-top: 8px; overflow-wrap: anywhere; }
+.excerpt { margin-block: 8px 12px; overflow-wrap: anywhere; }
 .search-status { margin-top: 18px; }

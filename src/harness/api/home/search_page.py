@@ -114,7 +114,9 @@ def _result(frame: Frame, search: Search) -> list[Child]:
 
 def _passage(frame: Frame, passage: FoundPassage, doubtful: bool) -> Markup:
     name, address = split_sender(passage.author)
-    details = [_NAMES[passage.source], name or address, moment(passage.happened_at, frame.now)]
+    is_note = passage.source is SearchSource.NOTE  # its title says so
+    details = ["" if is_note else _NAMES[passage.source], name or address]
+    details.append(moment(passage.happened_at, frame.now))
     email = passage.email
     return element(
         "section",

@@ -20,6 +20,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   shows Om's real data: never run or open that yourself
 - Home page (mail, news, GitHub, Slack and calendar as cards, needs Ollama): `uv run harness --home --fake`. Never without `--fake`: it shows Om's
   real mail, messages and calendar. Never add an event to a real calendar yourself
+- Search mail, Slack and notes by meaning: `uv run harness --fake --search "Who needs my signature?"`. Never without `--fake`
 - What the desktop icon starts: `uv run python -m harness.start --fake`. Never without `--fake`. Never run `packaging/windows/try-setup.ps1` or the
   setup file on Om's PC
 - One test: `uv run pytest tests/unit/test_x.py::test_name -q`
@@ -33,6 +34,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Memory eval (made-up, needs Ollama): `uv run python evals/memory.py`
 - Attacks eval (made-up, needs Ollama): `uv run python evals/attacks.py`
 - Feedback eval (made-up, needs Ollama): `uv run python evals/feedback.py`
+- Search eval (made-up, needs Ollama and `nomic-embed-text`): `uv run python evals/search.py`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
 
 ## Workflow

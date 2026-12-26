@@ -16,4 +16,5 @@
   embed them. Never read those paths; ask Om if something there is needed.
 - **Raw bodies** are deleted after each run; only summaries are kept (30 days). What the user corrects on the
   home page is kept for 180 days, with the draft or summary but never the email (ADR 0022), and must not reach a log or another email.
+- **Search index** (ADR 0025): never text, only vectors and keyed marks. Its question and passages go only to the local models.
 - **Notes** (ADR 0023): only the user saves them, never an agent. They go only to agents without tools, never to one that searches or reads news.
