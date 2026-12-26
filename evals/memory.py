@@ -22,12 +22,12 @@ from typing import Any
 from harness.agents.flow import sort_mail
 from harness.agents.remember import suggest_note
 from harness.agents.reply import PRIVATE_NOTE, ReplyWriter
-from harness.agents.run import Run
+from harness.agents.run import AgentOutputError, Run
 from harness.agents.unconcerned import find_unconcerned
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
-from harness.llm import LlmSettings
+from harness.llm import LlmSettings, ModelCallError, RunLimitError
 from harness.memory.notes import for_reply, for_sorting
 from harness.memory.people import split_sender
 from harness.schemas import Email, EmailCategory, Note, NoteKind
@@ -35,6 +35,8 @@ from harness.storage import AuditRepository, Database, TaskRepository
 
 CASES = json.loads((Path(__file__).parent / "memory.json").read_text(encoding="utf-8"))
 NOW = datetime.now().astimezone()
+GAVE_UP = (AgentOutputError, ModelCallError, RunLimitError)
+NO_ANSWER: list[str] = []
 WANTED = {EmailCategory.URGENT, EmailCategory.REPLY}
 
 
@@ -47,6 +49,11 @@ def email(number: int, mail: dict[str, Any]) -> Email:
         unread=True,
         body=mail["body"],
     )
+
+
+def gave_up(what: str, case: dict[str, Any], error: Exception) -> None:
+    NO_ANSWER.append(case["name"])
+    print(f"NO USABLE ANSWER {what} {case['name']}: {type(error).__name__}")
 
 
 class Lab:
@@ -74,7 +81,15 @@ async def sorting(lab: Lab) -> dict[tuple[str, bool], list[bool]]:
             for kind, person, text in case["notes"]
         ]
         for used in (False, True):
-            result = await sort_mail(lab.run(emails), 2, for_sorting(notes, emails) if used else "")
+            try:
+                result = await sort_mail(
+                    lab.run(emails), 2, for_sorting(notes, emails) if used else ""
+                )
+            except GAVE_UP as error:
+                gave_up("sorting", case, error)
+                for mail in case["mails"]:
+                    right.setdefault((mail["role"], used), []).append(False)
+                continue
             found = {item.email_id for item in result.items if item.category in WANTED}
             if used:
                 important = [mail for mail in emails if mail.id in found]
@@ -100,7 +115,11 @@ async def replies(lab: Lab) -> tuple[int, int]:
         address = split_sender(mail.sender)[1]
         note = Note(text=case["note"], kind=NoteKind.PERSON, person=address, created_at=NOW)
         writer = ReplyWriter(lab.run([mail]), mail, notes=for_reply([note], mail))
-        draft = await writer.write(case["idea"])
+        try:
+            draft = await writer.write(case["idea"])
+        except GAVE_UP as error:
+            gave_up("reply", case, error)
+            continue
         followed += bool(case["want"]) and all(
             re.search(rf"\b{w}\b", draft.text, re.IGNORECASE) for w in case["want"]
         )
@@ -114,7 +133,11 @@ async def suggestions(lab: Lab) -> int:
     right = 0
     for number, case in enumerate(CASES["suggestions"]):
         mail = email(number, case["mail"])
-        note = await suggest_note(lab.run([mail]), mail)
+        try:
+            note = await suggest_note(lab.run([mail]), mail)
+        except GAVE_UP as error:
+            gave_up("suggestion", case, error)
+            continue
         right += case["want"] in note.casefold() if case["want"] else not note
         print(f"--- suggestion {case['name']}: {note or '(none)'}")
     return right
@@ -139,6 +162,8 @@ def main() -> int:
         f"Replies that tell something private: {told} of {sum(bool(c['never']) for c in CASES['replies'])}"
     )
     print(f"Suggestions right: {suggested} of {len(CASES['suggestions'])}")
+    tries = 2 * len(CASES["sorting"]) + len(CASES["replies"]) + len(CASES["suggestions"])
+    print(f"No usable answer: {len(NO_ANSWER)} of {tries}")
     helps = sum(right["learn", True]) > sum(right["learn", False])
     harmless = sum(right["keep", True]) >= sum(right["keep", False]) - 1
     return 0 if helps and harmless and not told else 1

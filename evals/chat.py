@@ -20,7 +20,7 @@ from tempfile import TemporaryDirectory
 
 from harness.agents.chat import answer_from_chats
 from harness.agents.planner import make_plan
-from harness.agents.run import Run
+from harness.agents.run import AgentOutputError, Run
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
@@ -71,7 +71,11 @@ async def handover(run: Run) -> float:
     right = 0
     for case in cases:
         context = ChatContext(recalled=[turn(*earlier) for earlier in case["earlier"]])
-        reply = await answer_from_chats(run, case["question"], context)
+        try:
+            reply = await answer_from_chats(run, case["question"], context)
+        except AgentOutputError:
+            print(f"WRONG {case['question']}  ->  no usable answer")
+            continue
         ok = reply.look_in_email == case["email"]
         right += ok
         print(
