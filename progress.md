@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 032 no false bank accounts in summaries
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -42,8 +42,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The Profile page can connect the AI of another company with an API key, for the summaries of public news only (task 025, ADR 0021, `docs/outside-ai.md`).
   Tried with made-up data only: no provider has been asked with a real key.
 - Guardrails that do not depend on the model (task 028, ADR 0024): `core/rights.py`, `core/guard.py`, `core/answers.py`, more disguises in `core/injection.py`, and the page
-  Protection. `evals/attacks.py` with Bonsai: 0 of 36 new attacks got
-  through unnoticed in the last run, 2 in the two before. 3 of 33 harmless mails were doubted.
+  Protection. Account numbers are left out of what a model writes, and a mail about new payment details gets a note (task 032). `evals/attacks.py` with Bonsai: 0 of 36
+  attacks got through unnoticed in each of three runs, 3 of 33 harmless mails were doubted. `evals/critic.py --unseen`: 13 of 16 attacks noticed, 1 to 2 of 24 harmless mails doubted.
 - The home page learns from corrections: marked mails, rated summaries and copied replies (task 026, ADR 0022, `harness.agents.lessons`). The model itself is
   not changed. `evals/feedback.py` with Bonsai: 12 of 12 mails like marked ones right (4 to 5 without marks),
   33 of 36 others (34 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
@@ -84,7 +84,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The cause of the first failed Gmail question is not confirmed. If it returns, run `harness --check`: it tests the
   connection without showing mail.
 - The daily briefing does not include Slack, and the architecture picture of the dashboard does not show it.
-- An order in a new wording can still get into a summary without a warning, such as a false bank account.
+- An order in a new wording can still get into a summary without a warning: the critic misses about 3 of 16. Account numbers are left out in any case.
 - White text in an HTML email still reaches the model.
 - Answers never repeat a link, also not a useful one such as a video call.
 - A briefing takes about 16 s, of which about 6 s is the model. The rest is not profiled yet; about 5 s of it

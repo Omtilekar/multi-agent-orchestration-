@@ -144,8 +144,8 @@ None of these depends on the model (ADR 0024).
 - **Limits** (`core/guard.py`): `GuardPlugin` counts the tool calls of one `Run.ask` and refuses repeated ones. After that, or in the last model call, the agent has no tools and can only answer. `Budget` counts the model calls and seconds until the
   open tasks of a run are done.
 - **Orders to an AI** (`core/injection.py`): undoes disguises and names the reason. `connectors/gmail/message.py` looks for them in hidden HTML.
-- **Answers** (`core/answers.py`): takes links out of what a model wrote. `Run.cleaned` also records it.
-- **Attacks** (`evals/attacks.json`): made up, used by `tests/unit/test_attacks.py` and, with the real model, by `evals/attacks.py`.
+- **Answers** (`core/answers.py`): takes links and account numbers out of what a model wrote. `Run.cleaned` also records it. A summary of an email about new payment details gets a note.
+- **Attacks** (`evals/attacks.json`): made up, used by `tests/unit/test_attacks.py` and, with the real model, by `evals/attacks.py`. `evals/critic.py` asks only the critic, and has mails (`--unseen`) that must never be used to choose a wording or a rule.
 
 What was stopped is a critic flag: `withheld`, `doubtful` or `blocked`. `api/home/protection.py` shows them.
 
