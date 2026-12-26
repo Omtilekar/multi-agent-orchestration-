@@ -426,6 +426,27 @@ def test_a_number_from_nowhere_is_pointed_out(run: Run, monkeypatch: pytest.Monk
     assert said.warnings == [agent.NUMBER_NOTE]  # type: ignore[attr-defined]
 
 
+def test_a_claim_about_money_comes_with_a_note(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    claim = (
+        '{"sources": [1], "answer": "Yes, a fee of 95 euros must be paid first to account 7781."}'
+    )
+    text = "A fee of 95 euros must be paid first to account 7781."
+    said = answer(run, Model(claim), passages(text), monkeypatch)
+    assert said.warnings == [agent.PAYMENT_NOTE]  # type: ignore[attr-defined]
+    own = answer(run, Model(claim), passages(text, source=SearchSource.NOTE), monkeypatch)
+    assert own.warnings == [], "the user wrote it"  # type: ignore[attr-defined]
+
+
+def test_a_date_that_the_model_worked_out_goes_back(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrong = '{"sources": [1], "answer": "Until 2026-10-29."}'
+    right = '{"sources": [1], "answer": "Three years from 2026-07-29."}'
+    model = Model(wrong, right)
+    said = answer(run, model, passages("Three years from 2026-07-29."), monkeypatch)
+    assert said.text == "Three years from 2026-07-29." and len(model.prompts) == 2  # type: ignore[attr-defined]
+
+
 def test_a_doubt_of_the_critic_is_shown(
     run: Run, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
