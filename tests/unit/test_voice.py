@@ -13,6 +13,7 @@ from typing import BinaryIO
 
 import pytest
 
+from harness.agents.aloud import MAX_LINE_CHARS, _sentence, _speakable
 from harness.voice import (
     NothingHeardError,
     Sound,
@@ -270,3 +271,14 @@ def test_every_model_file_names_one_version() -> None:
     for file in FILES:
         assert len(file.source.split("|")[1]) == 40 and len(file.sha256) == 64
         assert file.url.startswith("https://huggingface.co/")
+
+
+def test_what_is_said_ends_with_a_whole_sentence() -> None:
+    assert _sentence("Sign the contract") == "Sign the contract."
+    assert _sentence("Can you come?") == "Can you come?"
+    long = "This is one sentence. " * 60
+    (line,) = _speakable([long])
+    assert MAX_LINE_CHARS - 25 < len(line) <= MAX_LINE_CHARS
+    assert line.endswith("one sentence.")
+    (line,) = _speakable(["word " * 300])
+    assert line.endswith("word")

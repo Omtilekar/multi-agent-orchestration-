@@ -33,7 +33,7 @@ from harness.schemas.voice import Spoken
 
 MAX_ITEMS = 5
 MAX_HEADLINES = 4
-MAX_LINE_CHARS = 600
+MAX_LINE_CHARS = 1000
 _ATTENTION = re.compile(
     r"^(?:so |and |hey |ok(?:ay)? |please |tell me )*(?:what needs my attention|what do i (?:have|need) to do)(?: today| now)?$"
 )
@@ -129,8 +129,8 @@ def _say_email(result: EmailResult) -> list[str]:
 def _say_items(items: Sequence[EmailItem], result: EmailResult) -> list[str]:
     senders = {source.email_id: source.sender for source in result.sources}
     lines = [
-        f"{_name(senders[item.email_id])}: {item.summary}"
-        + (f" Deadline: {item.deadline}." if item.deadline else "")
+        f"{_name(senders[item.email_id])}: {_sentence(item.summary)}"
+        + (f" Deadline: {_sentence(item.deadline)}" if item.deadline else "")
         for item in items[:MAX_ITEMS]
     ]
     if more := len(items) - MAX_ITEMS if len(items) > MAX_ITEMS else 0:
@@ -172,11 +172,14 @@ def _say_slack(result: SlackResult) -> list[str]:
 def _say_news(result: NewsAnswer) -> list[str]:
     lines: list[str] = []
     for summary in result.summaries:
-        lines += [f"{summary.headline.source}: {summary.headline.title}.", summary.summary]
+        lines += [
+            f"{summary.headline.source}: {_sentence(summary.headline.title)}",
+            summary.summary,
+        ]
         lines += summary.notes
     if result.headlines:
         lines.append("Other headlines:" if lines else "These headlines fit:")
-        lines += [f"{item.title}." for item in result.headlines[:MAX_HEADLINES]]
+        lines += [_sentence(item.title) for item in result.headlines[:MAX_HEADLINES]]
         if (more := len(result.headlines) - MAX_HEADLINES) > 0:
             lines.append(f"And {_count(more, 'more headline')}.")
     if not lines:
@@ -235,6 +238,23 @@ def say_briefing(briefing: Briefing) -> Spoken:
     )
 
 
+def _sentence(text: str) -> str:
+    """With a stop at its end, or the voice runs on into the next one."""
+    return text if text.rstrip().endswith((".", "!", "?")) else f"{text.rstrip()}."
+
+
+def _shortened(text: str) -> str:
+    """Not in the middle of a sentence, if there is a whole one."""
+    if len(text) <= MAX_LINE_CHARS:
+        return text
+    ends = [end.start() for end in re.finditer(r"(?<=[.!?])\s", text[:MAX_LINE_CHARS])]
+    return (
+        text[: ends[-1]]
+        if ends
+        else text[:MAX_LINE_CHARS].rpartition(" ")[0] or text[:MAX_LINE_CHARS]
+    )
+
+
 def _name(sender: str) -> str:
     name, address = split_sender(sender)
     return name or address.partition("@")[0]
@@ -259,6 +279,6 @@ def _speakable(lines: Sequence[str]) -> list[str]:
     for line in lines:
         text = re.sub(r"[*_`#<>\[\]|~\\]+", " ", without_links(line))
         text = "".join(char for char in text if unicodedata.category(char) not in ("So", "Cs"))
-        if text := _one_line(text)[:MAX_LINE_CHARS]:
+        if text := _shortened(_one_line(text)):
             spoken.append(text)
     return spoken or [NO_AGENT]
