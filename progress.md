@@ -30,7 +30,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `uv run harness --github` shows GitHub news without a model, and `--github-daily 07:00` opens it as a page every morning (task 017,
   ADR 0013, `docs/github-setup.md`). Not yet tried with Om's own token.
 - `uv run harness --home` shows mail, AI news, GitHub and Slack as cards in the browser (task 019, `harness.api.home`, ADR 0015), with
-  summaries and reply drafts to copy. Tried with made-up data and a stub model on Linux: not yet with Bonsai or on Om's PC.
+  summaries and reply drafts to copy. Sorting, a summary, a reply and a note were tried with Bonsai on Om's PC with made-up mail (task 029), but nobody has used the page there yet.
 - The home page updates itself every hour, and its Profile page has settings and connects Gmail, Slack and GitHub (task 020, ADR 0016). Tried with
   made-up accounts only: no real sign-in through the page yet.
 - The Profile page also has important people, pop-ups with quiet hours, dark colors, tone of replies, order of the cards, and deleting records
@@ -77,7 +77,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The planner and the chat cannot answer questions about GitHub yet.
 - In a chat, the news agent does not know what was said about email, so "what did they release?" after a question about email fails.
 - The chat runs in the terminal. A chat page in the browser needs FastAPI, which Om has not approved yet.
-- The routing only just meets its target. Questions about work that do not mention email can go to nobody (ADR 0009).
+- The routing only just meets its target. Questions that do not mention email can go to nobody (ADR 0009), such as "What does the school want?".
 - Starting the command takes about 6 s of imports on Om's PC, before any model call.
 - A crash leaves its tasks `running` until they are old enough to be deleted. The dashboard shows them as `unfinished`.
 - The new sorting and the briefing have only been tried on made-up mail, not on the real inbox.

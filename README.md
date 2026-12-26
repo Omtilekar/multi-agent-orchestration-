@@ -7,11 +7,11 @@ agent may do. It runs on Windows with [Google ADK](https://adk.dev), [Ollama](ht
 
 ![The home page: mail sorted by importance, AI news, GitHub, Slack and calendar](docs/images/home.png)
 
-<sub>Everything in the pictures and in the demo video is made up.</sub>
+<sub>All mail, messages and news in the pictures are made up. The model that sorted them is the real one.</sub>
 
 ## What it does
 - **Sorts mail by importance** and says why. A mail opens with a summary, and a rough idea such as "yes, thursday" becomes a full reply to copy.
-- **Answers questions** that need several agents, such as "What does the school want, and is there news about Quillmind?", and names its sources.
+- **Answers questions** that need several agents, such as "Which emails need an answer from me, and is there AI news about a new model?", and names its sources.
 - **Remembers** what you tell it ("I left the pilot project") and learns from your corrections, without training the model.
 - **Keeps out orders to an AI** that somebody hides in a mail, a Slack message or a news article.
 - **Shows its work:** every run, model call, tool call and critic flag can be looked up in the browser.
@@ -54,7 +54,7 @@ flowchart LR
 ```
 
 All agents share the one model and the one database. The home page adds agents for single jobs, such as summaries, replies, meetings and notes. They have no tools at all.
-More in [docs/architecture.md](docs/architecture.md), and the reasons in [23 decision records](docs/decisions/).
+More in [docs/architecture.md](docs/architecture.md), and the reasons in [decision records](docs/decisions/).
 
 ## What is worth a look
 | Topic | How it is done here | Code |
@@ -87,12 +87,14 @@ uv sync
 uv run harness --dashboard --fake
 ```
 
+![The overview page of the dashboard, with a picture of how the agents work together](docs/images/dashboard.png)
+
 With [Ollama](https://ollama.com) and `ollama pull bonsai-2:9b`, the agents work on a made-up inbox:
 
 ```powershell
 copy .env.example .env
 uv run harness --home --fake
-uv run harness --fake "What does the school want, and is there news about Quillmind?"
+uv run harness --fake "Which emails need an answer from me, and is there AI news about a new model?"
 ```
 
 | Command | What it does |
