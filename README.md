@@ -1,71 +1,122 @@
 # local-harness
 
-A local multi-agent assistant for Windows. Each morning it reads your inbox (and Slack on request,
-Calendar and GitHub), and a team of local AI agents writes you a one-page briefing. You can also
-chat with it about your own data.
+**A team of AI agents that sorts my mail, drafts replies and sums up my day, on one 8 GB graphics card. No cloud model ever sees a private message.**
 
-**Privacy model:** the models run on your machine through [Ollama](https://ollama.com). Email and
-other personal content never go to a cloud model. If you connect the AI of another company yourself, it
-gets only public news articles ([guide](docs/outside-ai.md)). V1 is read-only: it cannot send, delete or post
-anything. One exception: a meeting that you add to your own Google calendar with a click.
+A planner splits each question between specialist agents, a critic checks what they say about mail and Slack, and code, not a model, decides what an
+agent may do. It runs on Windows with [Google ADK](https://adk.dev), [Ollama](https://ollama.com), MCP and SQLite.
 
-> Status: pre-alpha, milestone M1. See [ROADMAP.md](ROADMAP.md) and [progress.md](progress.md).
+![The home page: mail sorted by importance, AI news, GitHub, Slack and calendar](docs/images/home.png)
 
-![The overview page of the dashboard, with the architecture](docs/images/dashboard.png)
+<sub>Everything in the pictures and in the demo video is made up.</sub>
 
-## How it works
+## What it does
+- **Sorts mail by importance** and says why. A mail opens with a summary, and a rough idea such as "yes, thursday" becomes a full reply to copy.
+- **Answers questions** that need several agents, such as "What does the school want, and is there news about Quillmind?", and names its sources.
+- **Remembers** what you tell it ("I left the pilot project") and learns from your corrections, without training the model.
+- **Keeps out orders to an AI** that somebody hides in a mail, a Slack message or a news article.
+- **Shows its work:** every run, model call, tool call and critic flag can be looked up in the browser.
 
-A **planner** agent splits a request across read-only **specialist** agents, a **critic** checks
-their results (including for prompt injection hidden in emails), and a **synthesizer** writes the
-answer. Agents are built with [Google ADK](https://adk.dev); all model calls queue through one GPU
-lock so an 8 GB GPU is enough. Details: [docs/architecture.md](docs/architecture.md).
+## Architecture
 
-## Requirements
+```mermaid
+flowchart LR
+    you([You]) --> planner
 
-- Windows 10/11, an NVIDIA GPU with 8 GB VRAM (or CPU, slowly)
-- [uv](https://docs.astral.sh/uv/) and Python 3.12 (`uv python install 3.12`)
-- [Ollama](https://ollama.com) running locally
+    subgraph pc["This PC"]
+        planner["<b>Planner</b><br/>splits the question"]
+        subgraph team["Specialists, kept apart from each other"]
+            email["<b>Email agent</b>"]
+            slack["<b>Slack agent</b>"]
+            news["<b>News agent</b>"]
+            chat["<b>Chat agent</b><br/>earlier chats"]
+        end
+        guard{{"<b>Injection filter</b><br/>code, no model"}}
+        critic["<b>Critic</b><br/>checks each draft"]
+        answer["<b>Answer</b> or<br/>daily briefing"]
+        planner --> email & slack & news & chat
+        guard --> email & slack & news
+        email & slack --> critic
+        critic -. "sends back,<br/>at most twice" .-> email
+        critic --> answer
+        news & chat --> answer
+        llm[("<b>One local model</b><br/>Ollama, Bonsai 9B<br/>one call at a time")]
+        db[("<b>SQLite</b><br/>tasks, audit log,<br/>chats, notes")]
+        team ~~~ llm
+        critic ~~~ db
+    end
 
-## Install (no terminal)
-
-Open `My-day-setup.exe` and follow [docs/install.md](docs/install.md). It puts the home page on your desktop as an icon, and the page installs the AI and connects
-your accounts.
-
-## Quick start (development)
-
-```powershell
-git clone <repo-url> local-harness
-cd local-harness
-uv sync
-uv run pre-commit install
-copy .env.example .env
-uv run pytest
-uv run harness --fake "What needs my attention?"
-uv run harness --fake --briefing
-uv run harness --fake "What does the school want, and is there news about Quillmind?"  # two agents
+    subgraph net["Internet, read-only"]
+        gmail["Gmail"]
+        slackapi["Slack"]
+        sites["8 AI news sites<br/>through a local MCP server"]
+    end
+    gmail & slackapi & sites --> guard
 ```
 
-The last two commands need Ollama and the model in `.env`. They use a made-up inbox, so no real email is read.
-`--briefing` writes the daily briefing as Markdown. To use your own Gmail, read-only, follow [docs/gmail-setup.md](docs/gmail-setup.md).
+All agents share the one model and the one database. The home page adds agents for single jobs, such as summaries, replies, meetings and notes. They have no tools at all.
+More in [docs/architecture.md](docs/architecture.md), and the reasons in [23 decision records](docs/decisions/).
 
-To ask several questions, run `uv run harness --chat` (`--fake` for the made-up inbox). It understands follow-ups and remembers
-earlier chats for 30 days. For the memory, run `ollama pull nomic-embed-text` once.
+## What is worth a look
+| Topic | How it is done here | Code |
+| --- | --- | --- |
+| **Multi-agent orchestration** | The planner returns a typed plan and code runs it, so mail never reaches the agent that talks to news sites | [planner](src/harness/agents/planner.py), [dispatch](src/harness/agents/dispatch.py), [ADR 0009](docs/decisions/0009-planner-returns-a-plan.md) |
+| **Local inference** | One model for all agents, a lock that lets one call through at a time, and a text budget, because Ollama silently cuts prompts that are too long | [llm](src/harness/llm/), [ADR 0005](docs/decisions/0005-bonsai-default-local-model.md) |
+| **Critic loop** | Code checks facts and numbers, a second agent looks for manipulation, and a bad draft goes back with the reasons | [critic](src/harness/agents/critic.py), [ADR 0008](docs/decisions/0008-critic-and-orders-to-an-ai.md) |
+| **Guardrails** | A fixed list of read-only tools for each agent, limits on calls and time, and a filter for disguised orders | [rights](src/harness/core/rights.py), [injection](src/harness/core/injection.py), [ADR 0024](docs/decisions/0024-guardrails-in-code.md) |
+| **Memory** | Earlier chats are found by meaning. Lasting notes are saved only by the user, and reach only agents without tools | [memory](src/harness/memory/), [ADR 0023](docs/decisions/0023-notes-that-only-the-user-saves.md) |
+| **MCP** | The news sites sit behind a separate server process that gets no settings and no personal data | [news](src/harness/connectors/news/), [ADR 0007](docs/decisions/0007-ai-news-through-local-mcp-server.md) |
+| **Structured output** | Every model answer is checked against a Pydantic schema. Dates, senders and sources are filled in by code | [schemas](src/harness/schemas/) |
 
-To answer an email, run `uv run harness --reply`, or `--reply Sofia` to find one by name or topic. Pick the email, type roughly what you want
-to say, ask for changes, and copy the draft into Gmail. The harness cannot send it or save it there.
+## Measured, not guessed
+With the real 9B model on an RTX 5060 laptop graphics card (8 GB), and only on made-up data:
 
-For AI news, run `uv run harness --news` and type the number of a headline to get a summary (`--fake` for made-up news).
+- **37 of 40** questions went to the right agents.
+- **22 of 24** mails that a saved note should change were sorted right, and 12 of 24 without the notes.
+- **About 88 tokens per second** with 3.5 GB of graphics memory. It was the fastest of the four models that got every easy test task right.
 
-For a GitHub update every morning, follow [docs/github-setup.md](docs/github-setup.md). To see what it looks like, run
-`uv run harness --fake --github-page`.
+The sets are small and made by the same people as the prompts, so read them as regression tests and not as a benchmark. All results, with what went wrong:
+[agent tests](docs/results.md) and [local model comparison](docs/local-inference.md).
 
-For your day on one page, run `uv run harness --home`: cards for mail, AI news, GitHub, Slack and your calendar. Click a mail for a summary and a
-reply draft to copy. It works on this PC only and closes with Ctrl+C. With `--fake`, everything in it is made up.
-It starts in a simple mode. The technical mode, on its Profile page, also shows what each agent does and has options for the AI.
+## Try it
+You need [uv](https://docs.astral.sh/uv/). This one needs no model and no account, and shows made-up runs in the browser:
 
-To see past runs, the audit log and what the critic flagged, run `uv run harness --dashboard`. It opens in your browser, works on this
-PC only, and closes with Ctrl+C. To show the project to others, use `uv run harness --dashboard --fake`: all runs in it are made up,
-and it needs no model.
+```powershell
+git clone https://github.com/Omtilekar/multi-agent-orchestration-.git local-harness
+cd local-harness
+uv sync
+uv run harness --dashboard --fake
+```
 
-Developer guide: [docs/development.md](docs/development.md). Security model:
-[docs/security.md](docs/security.md).
+With [Ollama](https://ollama.com) and `ollama pull bonsai-2:9b`, the agents work on a made-up inbox:
+
+```powershell
+copy .env.example .env
+uv run harness --home --fake
+uv run harness --fake "What does the school want, and is there news about Quillmind?"
+```
+
+| Command | What it does |
+| --- | --- |
+| `harness --home` | The day on one page. Its technical mode shows what each agent does |
+| `harness "<question>"`, `harness --chat` | One question, or a chat that remembers earlier ones (`ollama pull nomic-embed-text` first) |
+| `harness --briefing` | The daily briefing as Markdown |
+| `harness --reply sofia` | Drafts a reply from a rough idea, to copy |
+| `harness --news`, `harness --github` | AI headlines with summaries, and what is new on GitHub |
+| `harness --dashboard` | Past runs, the audit log and what the critic flagged |
+
+Put `uv run` in front, and add `--fake` for made-up data. To use your own accounts: [Gmail](docs/gmail-setup.md), [Slack](docs/slack-setup.md),
+[Google Calendar](docs/calendar-setup.md), [GitHub](docs/github-setup.md). There is also a [setup file for Windows](docs/install.md) that needs no terminal.
+
+## Privacy
+- Mail, messages, calendar and memory are read only by the model on this PC. There is no fallback to a cloud model.
+- The app cannot send, delete or post anything. The one thing it can write is a meeting that you add to your own calendar with a click.
+- If you connect the AI of another company yourself, it gets [public news articles only](docs/outside-ai.md).
+
+What can still go wrong, and what is done about it, is in the [security model](docs/security.md).
+
+## Where it stands
+Pre-alpha, and built for one user. The agents were tested with the real model on made-up mail, and only a little on a real inbox. The summary of an email can still miss
+a detail or pass on a false claim. What works and what does not is in [progress.md](progress.md), and what comes next in [ROADMAP.md](ROADMAP.md).
+
+It is checked with strict typing (mypy), ruff and more than 1,300 tests on Windows and Linux. It was built with Claude Code: each task has a
+[written brief and report](prompts/). How to work on it: [docs/development.md](docs/development.md).

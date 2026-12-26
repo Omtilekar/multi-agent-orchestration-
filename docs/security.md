@@ -1,7 +1,5 @@
 # Security model
 
-> Stub from task 001. Expanded in M1 (tokens) and M3 (prompt injection).
-
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
 model. Gmail itself receives the search words of each search. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
