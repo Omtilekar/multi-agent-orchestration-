@@ -5,6 +5,7 @@ Everything the models read here is made up. Usage (Ollama running, from the repo
     uv run python bench/compare.py --list          # what would be downloaded, and what is there
     uv run python bench/compare.py --pull          # download what is missing, then measure all
     uv run python bench/compare.py --models bonsai-2:9b --redo
+    uv run python bench/compare.py --models bonsai-2:9b --runs 3   # shows how much the results vary
     uv run python bench/compare.py --selftest      # checks the reading of results, no model needed
 
 Results go to bench/compare_results.json after each step, so a stopped run goes on where it was. What the evals
@@ -180,12 +181,12 @@ def measure_speed(model):
 
 
 # ---------------------------------------------------------------- quality
-def run_eval(model, name, limit_s):
+def run_eval(model, name, limit_s, number=1):
     env = {**os.environ, "HARNESS_MODEL": f"ollama_chat/{model}", "HARNESS_THINK": "false",
            "HARNESS_NUM_CTX": str(CTX), "HARNESS_EMBED_MODEL": "nomic-embed-text",
            "OLLAMA_API_BASE": bench.HOST, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     LOGS.mkdir(exist_ok=True)
-    log = LOGS / f"{re.sub(r'[^A-Za-z0-9.]+', '-', model)}_{name}.txt"
+    log = LOGS / f"{re.sub(r'[^A-Za-z0-9.]+', '-', model)}_{name}{'' if number == 1 else f'_run{number}'}.txt"
     started = time.perf_counter()
     with log.open("w", encoding="utf-8") as out:
         try:
@@ -221,6 +222,7 @@ def main():
     ap.add_argument("--limit", type=int, default=45, help="minutes for one eval of one model")
     ap.add_argument("--pull", action="store_true", help="download missing models")
     ap.add_argument("--redo", action="store_true", help="measure again what is already in the results")
+    ap.add_argument("--runs", type=int, default=1, help="runs of each eval, the later ones kept as more_runs")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
@@ -272,6 +274,13 @@ def main():
                 entry[step] = {"state": "crashed", "error": f"{type(e).__name__}: {e}"[:200]}
             print(f"      {json.dumps(entry[step])[:300]}", flush=True)
             save()
+        for step in [s for s in args.evals if s in EVALS and entry.get(s, {}).get("state") == "done"]:
+            more = entry[step].setdefault("more_runs", []) if args.runs > 1 else []
+            while len(more) < args.runs - 1:
+                print(f"{time.strftime('%H:%M')} {model} {step}, run {len(more) + 2} ...", flush=True)
+                more.append(run_eval(model, step, args.limit * 60, len(more) + 2))
+                print(f"      {json.dumps(more[-1])[:300]}", flush=True)
+                save()
         unload_all()
     save()
     print(f"\nWrote {RESULTS}")
