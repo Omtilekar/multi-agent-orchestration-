@@ -37,6 +37,7 @@ from harness.agents.summary import CUT_NOTE, NUMBER_NOTE, summarize_email
 from harness.agents.unconcerned import find_unconcerned
 from harness.api.home.accounts import Account, SavedButFailedError
 from harness.api.home.finder import Finder
+from harness.api.home.talker import Talker
 from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
 from harness.connectors.github import GitHub
@@ -55,6 +56,7 @@ from harness.memory.search import SearchIndex
 from harness.schemas import (
     Agenda,
     Article,
+    Briefing,
     Card,
     Email,
     EmailCategory,
@@ -80,6 +82,7 @@ from harness.schemas import (
 from harness.schemas.feedback import SUMMARY_VERDICTS
 from harness.schemas.search import SearchSource
 from harness.storage import Database, FeedbackRepository, SettingsRepository
+from harness.voice import VoiceKit
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +202,9 @@ class Sources:
     shelves: Shelves = tuple
     """What it searches."""
     slack_pause_s: float = 0
+    voice: VoiceKit | None = None
+    """For the Talk page. None if this PC has no sound that the harness can use."""
+    write_briefing: Callable[[Run], Briefing] | None = None
     clean: Callable[[], None] = lambda: None
     """Deletes old records. Runs once a day, because the page can stay open for days."""
     delete_records: Callable[[], None] = lambda: None
@@ -269,6 +275,11 @@ class Desk:
         self.finder = (
             Finder(self, sources.search, sources.shelves, sources.slack_pause_s)
             if sources.search
+            else None
+        )
+        self.talker = (
+            Talker(self, sources.voice, sources.write_briefing, sources.fake_news)
+            if sources.voice and sources.write_briefing
             else None
         )
         self._added_count = 0
@@ -442,6 +453,8 @@ class Desk:
             slots += [adding.slot for adding in self._adding.values()]
         if self.finder and self.finder.search:
             slots.append(self.finder.search.answer)
+        if self.talker and self.talker.talk:
+            slots.append(self.talker.talk.answer)
         if any(slot.busy for slot in slots):  # its records are still being written
             return (
                 "Not deleted, because the app is still working on something. Try again in a minute."
@@ -450,6 +463,8 @@ class Desk:
             if self.finder:  # first, because it may be writing
                 self.finder.turn_off()
             self._sources.delete_records()
+            if self.talker:
+                self.talker.forget()
         except Exception as error:
             logger.warning("records were not deleted: %s", type(error).__name__)
             return "Not everything could be deleted. Try again in a minute."
@@ -554,6 +569,8 @@ class Desk:
     def _forget(self, card: Card) -> None:
         """Also what was made from it: it belongs to the account from before."""
         self._empty(card)
+        if self.talker and card in (Card.MAILS, Card.SLACK):
+            self.talker.forget()
         if card is Card.MAILS:
             with self._lock:
                 self._summaries, self._replies, self._drafted = {}, {}, {}

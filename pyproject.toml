@@ -16,6 +16,8 @@ dependencies = [
     "opentelemetry-api>=1.40,<2",
     "opentelemetry-sdk>=1.40,<2",
     "pydantic>=2.10",
+    # Speech to text and back, on the processor. Pinned exactly, with the model files that were tried with it (ADR 0028).
+    "sherpa-onnx==2.0.4",
 ]
 
 [project.scripts]
@@ -61,7 +63,7 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["google.adk.*", "litellm.*"]
+module = ["google.adk.*", "litellm.*", "sherpa_onnx.*"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest

@@ -154,6 +154,12 @@ Example, for an email that asks "Can you bring the projector on Monday?":
 """
     + _DATA_RULE
 )
+# Only at the start: "Did anyone reply to me?" is a question about email.
+WANTS_REPLY = re.compile(
+    r"^(?:(?:please|can you|could you|help me(?: to)?|i (?:want|need|would like) (?:you )?to)\s+)*"
+    r"(?:(?:reply|respond) to\b|(?:draft|write|make)\b.{0,40}\b(?:reply|response|answer) (?:to|for)\b)",
+    re.IGNORECASE,
+)
 
 
 class ReplyOutputError(AgentOutputError):

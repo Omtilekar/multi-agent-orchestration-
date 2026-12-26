@@ -7,7 +7,6 @@ import argparse
 import asyncio
 import getpass
 import logging
-import re
 import sqlite3
 import sys
 import textwrap
@@ -19,12 +18,13 @@ from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from threading import Timer
+from threading import Event, Timer
 from urllib.parse import urljoin
 from uuid import uuid4
 
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
+from harness.agents.aloud import answer_aloud, say_briefing, wants_briefing
 from harness.agents.chat import ChatOutputError, chat_part, email_part, news_part, slack_part
 from harness.agents.dispatch import Answer, carry_out
 from harness.agents.flow import write_briefing
@@ -34,6 +34,7 @@ from harness.agents.outside import OutsideNews, pretend_to_ask, pretend_to_conne
 from harness.agents.planner import make_plan
 from harness.agents.reply import (
     RECENT_DAYS,
+    WANTS_REPLY,
     WITHHELD_NOTE,
     ReplyOutputError,
     ReplyWriter,
@@ -130,6 +131,7 @@ from harness.memory.search import DAY_CHOICES, SearchIndex
 from harness.notifications import NotificationError, can_notify, notify
 from harness.schemas import (
     MAX_GOAL_CHARS,
+    Briefing,
     Card,
     ChatAnswer,
     ChatContext,
@@ -163,6 +165,16 @@ from harness.storage import (
     database_path,
 )
 from harness.storage.database import PROJECT_ROOT
+from harness.voice import (
+    LocalSpeech,
+    VoiceError,
+    VoiceKit,
+    VoiceModels,
+    hear_question,
+    read_aloud,
+    voice_folder,
+)
+from harness.voice.sound import has_sound, microphone, play
 
 # A tool failure passes on only the name of the error.
 _GMAIL_HELP = {
@@ -214,12 +226,6 @@ _SOURCES = {SearchSource.MAIL: "mail", SearchSource.SLACK: "Slack", SearchSource
 _NOT_READ = "{} more emails were not looked at. A name or topic finds older ones."
 MAX_SHOWN_CHARS = 1500
 """Of the email that is answered. The user can read the rest in Gmail."""
-# Only at the start: "Did anyone reply to me?" is a question about email.
-_WANTS_REPLY = re.compile(
-    r"^(?:(?:please|can you|could you|help me(?: to)?|i (?:want|need|would like) (?:you )?to)\s+)*"
-    r"(?:(?:reply|respond) to\b|(?:draft|write|make)\b.{0,40}\b(?:reply|response|answer) (?:to|for)\b)",
-    re.IGNORECASE,
-)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -249,6 +255,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--search",
         action="store_true",
         help="find an answer in your mail, Slack and notes by meaning; switch it on in Search on the home page first",
+    )
+    mode.add_argument(
+        "--voice",
+        action="store_true",
+        help="ask with your voice and hear the answer, on this PC only",
     )
     mode.add_argument("--news", action="store_true", help="show AI news headlines and summaries")
     mode.add_argument(
@@ -332,6 +343,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--chat takes no question")
         with _quiet_adk():
             return _chat(fake=args.fake)
+    if args.voice:
+        if args.question is not None:
+            parser.error("--voice takes no question")
+        with _quiet_adk():
+            return _voice(fake=args.fake)
     if args.reply:
         with _quiet_adk():
             return _reply_once((args.question or "").strip(), fake=args.fake)
@@ -835,7 +851,7 @@ def _answer(
 ) -> str:
     """`token` is None for the made-up inbox and news. With a `memory`, the question is part of a chat. `notes` are for
     the chat agent."""
-    if _WANTS_REPLY.match(question):  # the agents could only say that they cannot write
+    if WANTS_REPLY.match(question):  # the agents could only say that they cannot write
         command = "/reply" if memory else "uv run harness --reply"
         return (
             f"To get a draft that you can copy, type {command} and a name, such as: {command} Sofia"
@@ -912,7 +928,7 @@ def _explain(error: Exception) -> str:
         return f"The Slack agent gave up: {error}"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-    if isinstance(error, (InboxError, SlackError, GitHubError, CalendarError)):
+    if isinstance(error, (InboxError, SlackError, GitHubError, CalendarError, VoiceError)):
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
@@ -929,6 +945,59 @@ def _explain(error: Exception) -> str:
     if isinstance(error, NewsError):
         return f"The news agent gave up: {error}"
     return f"The run failed: {type(error).__name__}"
+
+
+def _voice(*, fake: bool) -> int:
+    """Questions by voice until the user stops. A question can be typed too."""
+    if (ready := _prepare(fake=fake)) is None:
+        return 1
+    settings, database = ready
+    kit = _voice_kit()
+    if kit is None:
+        return _fail("The voice works on Windows only.")
+    if not kit.models.state().ready:
+        return _fail("Voice is off. Switch it on in Talk on the home page: uv run harness --home")
+    token = None if fake else AccessToken(WindowsSignInStore())
+    while True:
+        try:
+            typed = input("\nPress Enter and speak, or type a question (/quit stops): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if typed == "/quit":
+            return 0
+        if len(typed) > MAX_GOAL_CHARS:
+            print(f"That is too long: {MAX_GOAL_CHARS} characters at most.")
+            continue
+        stop = Event()
+        try:
+            if not typed:
+                print("Listening...", flush=True)
+                typed = hear_question(kit, stop)[:MAX_GOAL_CHARS]
+                _print(f"You said: {typed}")
+            print("Asking the agents...\n", flush=True)
+            run = _new_run(settings, database, token)
+            if wants_briefing(typed):
+                briefing, _ = _make_briefing(run, BriefingRepository(database), save=not fake)
+                said = say_briefing(briefing)
+            else:
+                news = FAKE_NEWS if fake else None
+                said = asyncio.run(answer_aloud(run, typed, _explain, news))
+            _print("\n".join(said.lines))
+            read_aloud(kit, said.lines, stop)
+        except KeyboardInterrupt:
+            stop.set()
+            _fail("Stopped.")
+        except Exception as error:
+            _fail(_explain(error))
+
+
+def _voice_kit() -> VoiceKit | None:
+    """None if this PC has no sound that the harness can use."""
+    if not has_sound():
+        return None
+    folder = voice_folder()
+    return VoiceKit(VoiceModels(folder), LocalSpeech(folder), microphone, play)
 
 
 def _reply_once(words: str, *, fake: bool) -> int:
@@ -1047,17 +1116,24 @@ def render_draft(draft: ReplyDraft) -> str:
 
 
 def _briefing(run: Run, briefings: BriefingRepository, *, save: bool) -> str:
-    """Made-up briefings are not saved, because they would replace a real one."""
+    briefing, problem = _make_briefing(run, briefings, save=save)
+    text = to_markdown(briefing)
+    return f"{text}\n- This briefing could not be saved: {problem}." if problem else text
+
+
+def _make_briefing(
+    run: Run, briefings: BriefingRepository, *, save: bool
+) -> tuple[Briefing, str | None]:
+    """Also returns why it could not be saved. Made-up briefings are not saved, because they would replace a real one."""
     today = run.now.date()
     last = briefings.last_day_before(today) if save else None
     briefing = asyncio.run(write_briefing(run, briefing_days(today, last)))
-    text = to_markdown(briefing)
     if save:
         try:
             briefings.save(briefing)
         except sqlite3.Error as error:
-            text += f"\n- This briefing could not be saved: {type(error).__name__}."
-    return text
+            return briefing, type(error).__name__
+    return briefing, None
 
 
 def briefing_days(today: date, last: date | None) -> int:
@@ -1317,6 +1393,10 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                     search=SearchIndex(database, embedder),
                     shelves=lambda: _shelves(new_run(), database, token),
                     slack_pause_s=0 if fake else 60,
+                    voice=_voice_kit(),
+                    write_briefing=lambda run: _make_briefing(
+                        run, BriefingRepository(database), save=not fake
+                    )[0],
                     clean=lambda: _clean(database),
                     delete_records=partial(_delete_records, database, fake=fake),
                     accounts=fake_accounts(accounts) if fake else accounts,

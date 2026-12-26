@@ -356,6 +356,7 @@ def test_no_new_code_can_use_the_internet_unseen() -> None:
         "llm/embed.py",
         "llm/setup.py",
         "start.py",
+        "voice/models.py",
     }
     found = _users(lambda name: any(name == n or name.startswith(f"{n}.") for n in network))
     assert found <= known, found - known

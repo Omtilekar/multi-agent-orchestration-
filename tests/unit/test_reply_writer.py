@@ -13,6 +13,7 @@ import pytest
 
 from harness import cli, clipboard
 from harness.agents.reply import (
+    WANTS_REPLY,
     ReplyWriter,
     _left_out,
     _mixes_up,
@@ -170,7 +171,7 @@ def test_an_email_cannot_pose_as_our_own_text() -> None:
     ],
 )
 def test_other_questions_go_to_the_agents(question: str) -> None:
-    assert not cli._WANTS_REPLY.match(question)
+    assert not WANTS_REPLY.match(question)
 
 
 @pytest.mark.skipif(
