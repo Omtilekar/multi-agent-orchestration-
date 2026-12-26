@@ -13,7 +13,7 @@ agent may do. It runs on Windows with [Google ADK](https://adk.dev), [Ollama](ht
 - **Sorts mail by importance** and says why. A mail opens with a summary, and a rough idea such as "yes, thursday" becomes a full reply to copy.
 - **Answers questions** that need several agents, such as "Which emails need an answer from me, and is there AI news about a new model?", and names its sources.
 - **Remembers** what you tell it ("I left the pilot project") and learns from your corrections, without training the model.
-- **Keeps out orders to an AI** that somebody hides in a mail, a Slack message or a news article.
+- **Filters out orders to an AI** that somebody hides in a mail, a Slack message or a news article. Most made-up attacks are caught, [but not all](docs/results.md).
 - **Shows its work:** every run, model call, tool call and critic flag can be looked up in the browser.
 
 ## Architecture
