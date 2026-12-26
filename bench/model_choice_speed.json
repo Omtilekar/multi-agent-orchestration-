@@ -1,0 +1,176 @@
+{
+ "main": "ollama_chat/bonsai-2:9b",
+ "models": {
+  "main model": {
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 4272,
+    "question_cold_s": [
+     9.52,
+     9.34,
+     8.29
+    ],
+    "question_warm_s": [
+     5.41,
+     5.38,
+     4.1,
+     5.44,
+     5.43,
+     4.17,
+     5.39,
+     5.32,
+     4.02
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 4274,
+    "refresh_cold_s": [
+     12.98,
+     11.33,
+     12.82
+    ],
+    "refresh_warm_s": [
+     9.46,
+     7.52,
+     8.58,
+     8.97,
+     7.08,
+     8.65,
+     9.13,
+     7.02,
+     8.59
+    ]
+   }
+  },
+  "ollama_chat/bonsai-2:4b": {
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.0,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:4b",
+      "gb": 1.9,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 6501,
+    "question_cold_s": [
+     13.2,
+     11.97,
+     10.69
+    ],
+    "question_warm_s": [
+     5.12,
+     4.91,
+     3.71,
+     5.13,
+     4.92,
+     3.76,
+     5.18,
+     5.08,
+     3.66
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "bonsai-2:4b",
+      "gb": 1.9,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 6621,
+    "refresh_cold_s": [
+     16.23,
+     14.1,
+     15.31
+    ],
+    "refresh_warm_s": [
+     9.26,
+     7.96,
+     8.77,
+     9.09,
+     7.26,
+     8.73,
+     8.98,
+     7.05,
+     8.75
+    ]
+   }
+  },
+  "ollama_chat/qwen3.5:4b-q4_K_M": {
+   "speed": {
+    "question_loaded_after": [
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "question_graphics_mb": 4272,
+    "question_cold_s": [
+     15.9,
+     14.3,
+     12.82
+    ],
+    "question_warm_s": [
+     9.4,
+     5.81,
+     4.62,
+     5.69,
+     5.79,
+     4.54,
+     5.99,
+     5.76,
+     4.53
+    ],
+    "refresh_loaded_after": [
+     {
+      "model": "qwen3.5:4b-q4_K_M",
+      "gb": 3.3,
+      "on_card": 1.0
+     },
+     {
+      "model": "bonsai-2:9b",
+      "gb": 3.1,
+      "on_card": 1.0
+     }
+    ],
+    "refresh_graphics_mb": 7581,
+    "refresh_cold_s": [
+     16.52,
+     14.35,
+     15.4
+    ],
+    "refresh_warm_s": [
+     9.57,
+     7.98,
+     8.74,
+     9.29,
+     7.47,
+     8.93,
+     9.25,
+     7.43,
+     9.02
+    ]
+   }
+  }
+ }
+}

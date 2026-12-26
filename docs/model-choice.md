@@ -60,5 +60,5 @@ Three runs after a pause, nine with the models loaded. The answers are from the 
 **What to keep in mind:** the sets are small and each model answered them once, so a difference of one or two can be chance. The prompts were written with Bonsai 9B. Nothing was tried on real mail.
 Not tried: loading the small model ahead of time, or keeping both loaded all day, which would take 6 to 7 GB of graphics memory from other programs.
 
-Raw numbers: [answers and the earlier speed run](../bench/model_choice_results.json).
+Raw numbers: [the speed table above](../bench/model_choice_speed.json), [answers and the earlier speed run](../bench/model_choice_results.json).
 To repeat it: `uv run python evals/model_choice.py --small ollama_chat/bonsai-2:4b`.
