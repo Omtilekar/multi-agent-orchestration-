@@ -7,6 +7,8 @@ import sys
 import time
 from array import array
 from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 
@@ -16,7 +18,8 @@ from test_home import Open, Page, ollama, open_page, portal
 from harness import cli
 from harness.agents.run import Run
 from harness.api.home import talker as talker_module
-from harness.schemas import Card
+from harness.connectors.gmail.fake import FakeInbox
+from harness.schemas import Briefing, Card
 from harness.schemas.voice import Spoken
 from harness.storage import BriefingRepository
 from harness.voice import Sound, VoiceKit, VoiceModels
@@ -79,12 +82,20 @@ def room() -> Room:
     return Room()
 
 
-@pytest.fixture
-def page(open_page: Open, speech: Speech, room: Room, tmp_path: Path) -> Page:
+def _briefings() -> BriefingRepository:
     ready = cli._prepare(fake=True)
     assert ready
-    briefings = BriefingRepository(ready[1])
-    kit = VoiceKit(VoiceModels(tmp_path / "voice", ()), speech, room.microphone, room.play)
+    return BriefingRepository(ready[1])
+
+
+@pytest.fixture
+def kit(speech: Speech, room: Room, tmp_path: Path) -> VoiceKit:
+    return VoiceKit(VoiceModels(tmp_path / "voice", ()), speech, room.microphone, room.play)
+
+
+@pytest.fixture
+def page(open_page: Open, kit: VoiceKit) -> Page:
+    briefings = _briefings()
     return open_page(
         voice=kit,
         write_briefing=lambda run: cli._make_briefing(run, briefings, save=False)[0],
@@ -119,12 +130,29 @@ def test_a_question_is_heard_and_its_answer_read_aloud(
     assert speech.said and room.recordings == 1
 
 
-def test_a_briefing_is_read(page: Page, speech: Speech) -> None:
+@pytest.mark.parametrize(
+    ("day", "says"),
+    [
+        (4, "One email needs you today or tomorrow. Oakfield School: Needs an answer."),
+        (8, "2 emails need you today or tomorrow. Oakfield School: Needs an answer."),
+    ],
+    ids=["Monday", "Friday, when the contract is due"],
+)
+def test_a_briefing_is_read(
+    open_page: Open, kit: VoiceKit, speech: Speech, day: int, says: str
+) -> None:
+    now = datetime(2027, 1, day, 9, tzinfo=UTC)
+
+    def write(run: Run) -> Briefing:
+        run = replace(run, now=now, inbox=FakeInbox.from_file(cli.FAKE_INBOX, now))
+        return cli._make_briefing(run, _briefings(), save=False)[0]
+
+    page = open_page(voice=kit, write_briefing=write)
     page.settled("/")
     page.post("/talk/briefing")
-    assert speech.said[0].startswith("Your briefing for")
+    assert speech.said[0] == f"Your briefing for {now:%A}, January {day}."
     said = " ".join(speech.said)
-    assert "One email needs you today or tomorrow. Oakfield School: Needs an answer." in said
+    assert says in said
     assert "Sofia Marin: Needs an answer. Deadline: by Friday noon." in said
     assert "Be careful. One email looks suspicious: from Kai Lund." in said
 
