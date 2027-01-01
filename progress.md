@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 030 results page, 036 search by meaning, 037 step-by-step tracing, 038 smart model choice, 039 voice
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 030 results page, 036 search by meaning, 037 step-by-step tracing, 038 smart model choice, 039 voice, 040 actions with approval
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -67,10 +67,13 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   tokens of each, with a file to save. No text in it, nothing is sent. Tried with stub models and made-up runs only: not yet with Bonsai or in a viewer such as Jaeger.
 - A small model for easy work (task 038, ADR 0027, `docs/model-choice.md`): built, but off, because on Om's PC it saved less than a second per question and cost seconds after a
   pause. `HARNESS_SMALL_MODEL` switches it on.
+- The home page can send a reply after a yes to exactly what it shows (task 040, ADR 0029, `docs/sending-setup.md`): `core/approval.py`, `connectors/outbox`, a sign-in of its own with
+  `gmail.send`. Om chose email replies only: no Slack messages, no tidying of Gmail. Tried with made-up mail and a made-up Google only: no real mail was ever sent.
 - Voice (task 039, ADR 0028, `docs/voice.md`): a Talk page, off until the user switches it on, and `harness --voice`. Speech runs on the processor. `evals/voice.py` with Bonsai on Om's PC, with a synthetic
   voice: 6 of 6 made-up questions understood and answered, 7 to 26 s until the answer starts, of which 3 to 4 s are speech. Not yet tried with a real microphone or a real voice.
 
 ## Known gaps
+- A reply goes to the sender only: no reply to all, no attachments, and the earlier mail is not quoted. After a restart, the page does not know that a mail was answered.
 - The voice knows English only and no follow-ups. It may write a name in another way ("Sophia"), and then a search can miss the mail. The page lets the user correct it.
 - Nothing is said while the agents work, up to 24 s for a briefing.
 - Bonsai picks the wrong headlines for 6 of 16 made-up questions, and all of them if none fits. Qwen3.5 4B got 15 right.

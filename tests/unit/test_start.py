@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -166,6 +167,11 @@ def test_forgetting_goes_on_when_one_sign_out_fails(monkeypatch: pytest.MonkeyPa
             done.append("calendar")
 
     monkeypatch.setattr(cli, "calendar_store", Empty)
+    monkeypatch.setattr(
+        cli,
+        "sending_store",
+        lambda: SimpleNamespace(load=lambda: None, delete=lambda: done.append("sending")),
+    )
     monkeypatch.setattr(cli, "WindowsSignInStore", Empty)
     monkeypatch.setattr(cli, "log_out", fails)
     monkeypatch.setattr(cli, "log_out_of_slack", lambda store: not done.append("slack"))
@@ -175,7 +181,7 @@ def test_forgetting_goes_on_when_one_sign_out_fails(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(cli, "WindowsKeyStore", lambda: keys)
     monkeypatch.setattr(cli, "stop_daily", lambda: done.append("daily"))
     assert start.main(["--forget"]) == 1
-    assert done == ["calendar", "slack", "github", "daily"] and keys.load() is None
+    assert done == ["sending", "calendar", "slack", "github", "daily"] and keys.load() is None
     monkeypatch.setattr(cli, "log_out", lambda store: True)
     assert start.main(["--forget"]) == 1, "the token has to be deleted at GitHub"
     saved = None
@@ -183,7 +189,7 @@ def test_forgetting_goes_on_when_one_sign_out_fails(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize(("app", "all_ended"), [("id-1", True), ("id-2", False)])
-def test_google_is_told_once_for_gmail_and_the_calendar(
+def test_google_is_told_once_for_all_its_sign_ins(
     app: str, all_ended: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Store:
@@ -204,16 +210,17 @@ def test_google_is_told_once_for_gmail_and_the_calendar(
         def load(self) -> None: ...
         def delete(self) -> None: ...
 
-    calendar, gmail = Store(app), Store("id-1")
+    calendar, sending, gmail = Store(app), Store(app), Store("id-1")
     told: list[Store] = []
 
     def log_out(store: Store) -> bool:
-        assert calendar.saved is None, "the calendar goes first"
+        assert calendar.saved is None and sending.saved is None, "the others go first"
         store.delete()
         told.append(store)
         return True
 
     monkeypatch.setattr(cli, "calendar_store", lambda: calendar)
+    monkeypatch.setattr(cli, "sending_store", lambda: sending)
     monkeypatch.setattr(cli, "WindowsSignInStore", lambda: gmail)
     monkeypatch.setattr(cli, "log_out", log_out)
     monkeypatch.setattr(cli, "log_out_of_slack", lambda store: True)
@@ -221,7 +228,8 @@ def test_google_is_told_once_for_gmail_and_the_calendar(
     monkeypatch.setattr(cli, "WindowsKeyStore", MemoryKeyStore)
     monkeypatch.setattr(cli, "stop_daily", lambda: None)
     assert cli.forget_sign_ins() is all_ended
-    assert calendar.saved is None and gmail.saved is None and told == [gmail]
+    assert calendar.saved is None and sending.saved is None and gmail.saved is None
+    assert told == [gmail]
 
 
 def test_the_command_runs_without_a_window_if_it_can(tmp_path: Path) -> None:

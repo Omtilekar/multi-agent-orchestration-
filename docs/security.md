@@ -4,25 +4,33 @@
 
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
-model. Gmail itself receives the search words of each search, except those of the search by meaning. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
+model. Gmail itself receives the search words of each search, except those of the search by meaning. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. Gmail receives a reply that you have said yes to. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
 feeds and for the articles the user opens, or that fit the user's question, and nothing else. The AI of another company receives a public news article only, and only after the user has connected one with an API key (ADR 0021).
 
-## Permissions (V1)
+## Permissions
 | Connector | Scope | Tier | Approval |
 | --- | --- | --- | --- |
 | Gmail | `gmail.readonly` | read | none needed (read-only) |
 | Google Calendar | `calendar.events.owned`, with a sign-in of its own | read, and add one event | a click of the user on Add for each event |
+| Sending replies | `gmail.send`, with a sign-in of its own | send one reply | a yes of the user to exactly what the page shows, for each reply (ADR 0029) |
 | Slack | `:read` and `:history` of channels, private channels, direct and group messages; `users:read` | read | none needed (read-only) |
 | GitHub | fine-grained token: actions, issues, pull requests (read) | read | none needed (read-only) |
 | AI news | public websites | read | none needed (read-only) |
 | AI of another company | an API key of the user | gets public news articles | the user connects it on the Profile page |
-| Any other write action | n/a | write | not available in V1 |
+| Any other write action | n/a | write | not available |
 
 ## Threats and defences
 | Threat | Defence |
 | --- | --- |
 | Slack text reaching Google | In a chat, the email agent sees the earlier questions, email answers and news answers, but nothing that the Slack agent or the chat agent said, because its search words go to Gmail. What you type yourself can still become a search word |
 | Somebody in Slack posing as the user | Lines of the user carry a mark that is removed from every other name |
+| An agent that sends mail | None can. The outbox is no tool, and tests notice an agent that imports it. Only the page behind the user's click calls it |
+| A reply that is not what the user agreed to | The page shows the prepared reply itself: address, subject and text. It cannot change any more, and the yes names it with a random ID that works once. A change, a second click, or signing out of Gmail or sending needs a new yes |
+| An email that steers who gets the reply | Code takes the one address of the email's Reply-To or From header, never a model, and sends no copies. Another address than that of the sender is pointed out. Addresses with letters outside the English alphabet, several addresses, no-reply addresses, newsletters, adverts and suspicious mail get no reply from here |
+| An email that steers what the reply says | The user reads it twice: as a draft and before the yes. Doubts of the critic, links and numbers from nowhere are pointed out. A gap in square brackets must be filled in first. A wrong detail that looks right can still be sent |
+| A reply sent twice | It is never tried again by itself. If the connection broke in the middle, the page says that nobody can know, and to look in Gmail first |
+| Theft of the sign-in for sending | It cannot read, change or delete mail, but somebody who has it could send mail as the user. It is only in Windows Credential Manager, and only once the user has connected it. Programs that run as the same Windows user can still read it |
+| A reply sent from the wrong account | Google's page suggests the account that is read, and a reply names a conversation that only that mailbox should have. Not tried with real accounts |
 | Prompt injection in an email | Read-only tools, so worst case is a bad summary; sender, subject and body sit in a labelled block, from which the closing tag is removed; sources are filled in by code. An email with a known wording is withheld from every model and listed as suspicious; the critic agent looks for others and adds a note (ADR 0008) |
 | Email text posing as part of the briefing | Markdown characters in email text are escaped, so it cannot add headings, pictures or links with another text. A plain web address can still be clickable in some viewers |
 | A disguised order to an AI | Look-alike letters, digits as letters, spelled-out words, Base64 and invisible characters are undone before the check. The usual order is also known in seven other languages. Other disguises and languages reach the model, and only the critic agent looks for them (ADR 0024) |
@@ -48,7 +56,7 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | A write to GitHub | The code has no GitHub request but GET, and the form for the token asks only for read permissions |
 | A title on GitHub that gives orders or poses as part of the update | No model reads it. In the terminal it stays on one line; on the page it is escaped, there are no scripts, and links lead only to github.com |
 | The daily start | A task in the Windows Task Scheduler, with the rights of the user. It runs one fixed command, and exists only after `--github-daily` |
-| A write to Gmail | Only `gmail.readonly` is asked for, any other grant is refused, and the code has no Gmail request but GET |
+| A write to Gmail | The sign-in for reading asks only for `gmail.readonly`, and its code has no Gmail request but GET. The one for sending asks only for `gmail.send`, and its code can only send a message. Any other grant is refused |
 | A write to Google Calendar | Google has no permission that only adds events to the main calendar, so the token could also change and delete them. Besides signing in and out, the code allows three requests: list events, look at one, add one. No agent has a tool for the calendar, and an event is added only by a form that the user sends. No guests are added or told |
 | An email that wants a wrong meeting in the calendar | The model only picks numbers from times that code found. The form shows the words of the email, the day and the time, and the user can change all of it. Title, times, the reminder and an ID that says nothing about the mail are all that is sent. An email with a known order to an AI gets no offer. A sender can still suggest a false meeting, as with any invitation |
 | Text of an event acting on the page | Titles and places can come from strangers. They are escaped, no model reads them, and they are not stored |
@@ -68,7 +76,7 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | The question of a search by meaning reaching Google or Slack | It is compared on this PC. Google and Slack only see which mails and days are read again. For the index, the app reads all mail of the chosen time except adverts, drafts, spam and the trash, so also archived and sent mail |
 | An email that steers an answer of the search | One with a known order to an AI is not in the index. The search agent has no tools and sees only the passages that fit, in labelled blocks. The critic agent looks for others and adds a note, code checks numbers, and every answer shows its sources. A false statement in a mail can still become the answer |
 | Text of one email in the reply to another one | No model sees an earlier reply. Code takes the greeting, a closing of at most three words and a name, and whether the user writes short forms such as "I'll". A whole greeting is used again only for the same address and the same name, and a closing only after two people got it |
-| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change mail, messages or repositories: the ones on the Profile page only start a sign-in or end one, and one in an open mail adds one of the times that were found in that mail to the calendar |
+| A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can change mail, messages or repositories. The one that sends a reply also needs the ID of what the user was shown. The ones on the Profile page only start a sign-in or end one, and one in an open mail adds one of the times that were found in that mail to the calendar |
 | The Agents tab shows past runs on the home page | Only in the technical mode, with the same server, key and rules as the dashboard, and it only reads. An address holds a run ID or a code for the search words, never the words. The simple mode is there for ease and protects nothing: anyone at the page can switch |
 | A secret typed or uploaded on the Profile page | It goes only to the harness on the same PC, from there to Windows Credential Manager, and to the service that it belongs to. It is never shown again, logged, or written to the database. The fields are no password fields, because browsers offer to copy those to a cloud account. Google's downloaded file stays where the browser saved it: the user can delete it |
 | Another website starting a sign-in or disconnecting an account | The same rule as for all forms of the home page. A sign-in still needs the user at Google or Slack, and its answer needs a random state |
@@ -95,13 +103,13 @@ What the AI should remember is kept in the table `notes`, only on this PC, until
 deletes the notes, disconnecting Gmail keeps them. An answer in the chat can have repeated one, which `/forget` deletes.
 
 What the user corrects on the home page is kept in the table `feedback`, only on this PC, for 180 days and at most 1000 entries (ADR 0022): a mail marked as important or not, a rated summary with its text, and a
-reply that was copied, as the AI wrote it and as the user copied it. Each has the address of the sender, the subject and the ID of the mail, but never the mail itself. "Learn from my corrections" on the Profile page
+reply that was copied or sent, as the AI wrote it and as the user left it. Each has the address of the sender, the subject and the ID of the mail, but never the mail itself. "Learn from my corrections" on the Profile page
 switches this off, and "Forget all of it", "Delete what is saved", disconnecting Gmail and `harness --logout gmail` delete it. Connecting another Gmail account without disconnecting the first one does not. No outside AI gets any of it.
 
 The search by meaning (ADR 0025) keeps its index in the tables `search_documents` and `search_passages`, if it is switched on: no text, but vectors and keyed marks of words, with the ID and time of
 each mail, day of a Slack conversation and note, for as many days as the user chose. The questions are in the list of tasks, like all others, and the answers are only in memory.
 
-Other reply drafts, those of `--reply` and `/reply`, and the ideas for all of them are never stored. The home page keeps emails, messages, calendar events, summaries and drafts in memory until it is closed,
+Other reply drafts, those of `--reply` and `/reply`, and the ideas for all of them are never stored. Of a reply that was sent, the records hold only the ID of the email that it answers, and when. The home page keeps emails, messages, calendar events, summaries and drafts in memory until it is closed,
 and forgets an email older than the chosen number of days at the next refresh, unless you drafted a reply to it.
 
 Commands with `--fake` keep everything in `demo.db` instead. It holds no real mail, but the questions that you type. Only commands with

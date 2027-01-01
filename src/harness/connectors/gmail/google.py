@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import ssl
 import time
 from collections.abc import Callable, Mapping
 from http.client import HTTPException
+from socket import gaierror
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -110,6 +112,34 @@ def transmit(request: Request) -> bytes:
             break
         time.sleep(wait)
     raise failure
+
+
+class UnclearError(InboxError):
+    """The request may have worked, although no answer says so."""
+
+    def __init__(self) -> None:
+        super().__init__("It is not certain whether the request reached Google")
+
+
+def transmit_once(request: Request) -> bytes:
+    """For a request that must not be done twice: never tried again. Like `transmit`, it does not check the address.
+    Raises `UnclearError` unless it is certain that nothing was done."""
+    failure: InboxError
+    try:
+        with _opener.open(request, timeout=_TIMEOUT_S) as response:
+            body: bytes = response.read()
+            return body
+    except HTTPError as error:
+        failure = UnclearError() if error.code >= 500 else _explain(error)
+    except (OSError, HTTPException) as error:
+        failure = GmailUnreachableError() if _never_left(error) else UnclearError()
+    raise failure
+
+
+def _never_left(error: Exception) -> bool:
+    """Whether there was no connection yet that the request could have gone through."""
+    reason = error.reason if isinstance(error, URLError) else None
+    return isinstance(reason, (gaierror, ConnectionRefusedError, ssl.SSLCertVerificationError))
 
 
 def get_json(send: Send, token: str, path: str, params: Mapping[str, Any]) -> bytes:

@@ -19,7 +19,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Dashboard with made-up runs, to show or test: `uv run harness --dashboard --fake`. It replaces what is in `demo.db`. Without `--fake` it
   shows Om's real data: never run or open that yourself
 - Home page (mail, news, GitHub, Slack and calendar as cards, needs Ollama): `uv run harness --home --fake`. Never without `--fake`: it shows Om's
-  real mail, messages and calendar. Never add an event to a real calendar yourself
+  real mail, messages and calendar. Never add an event to a real calendar or send a real mail yourself
 - Search mail, Slack and notes by meaning: `uv run harness --fake --search "Who needs my signature?"`. Never without `--fake`
 - Ask by voice (Windows, needs Ollama and the speech models): `uv run harness --fake --voice`. Never without `--fake`, and never open Om's microphone without asking
 - What the desktop icon starts: `uv run python -m harness.start --fake`. Never without `--fake`. Never run `packaging/windows/try-setup.ps1` or the
@@ -53,8 +53,8 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 ## Ask Om before
 - Adding any dependency not already in pyproject.toml.
 - Moving or renaming modules, or any refactor across more than one package.
-- Anything that sends, deletes, labels or posts (V1 is read-only everywhere, except the one meeting that the user adds to their calendar
-  with a click, ADR 0019).
+- Anything that sends, deletes, labels or posts (agents only read. The user can add a meeting with a click, ADR 0019,
+  and send a reply with a yes to exactly what the page shows, ADR 0029).
 - Requesting a new OAuth scope or adding a cloud model call.
 
 ## Conventions
@@ -64,6 +64,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Every tool returns a Pydantic model. Every model output is validated against a schema.
 - An agent gets a tool only if `harness.core.rights` lists it, and what a model wrote for the user goes through `Run.cleaned` (ADR 0024).
 - A new kind of work in a run is a step in `harness.core.tracing` (ADR 0026): only our own names, times and counts in it, never text. Never make its provider global.
+- An action outside the PC goes through `harness.core.approval`: the page shows all of it, and one yes of the user does exactly that, once. No agent imports `connectors/outbox`.
 - Core never imports UI or API code. Scheduler only enqueues jobs; no business logic in it.
 - Only `harness.agents.outside` may ask the AI of another company, and only about a public `Article` (ADR 0021). Never give it another input.
 

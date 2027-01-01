@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Send a reply from the home page: the app shows who gets it and every word of it, and sends it only after your yes. Sending has a sign-in of its own that cannot read mail, and no agent
+  can use it (task 040, ADR 0029).
 - Voice: ask a question or for your briefing aloud, and hear the answer. A Talk page, off until you switch it on, and `harness --voice`. Speech runs on the PC, and no
   sound is saved (task 039).
 - `HARNESS_SMALL_MODEL` lets a small model do the easy work, with the main model as fallback. It is off, because it did not make the app faster on a card with 8 GB:

@@ -82,6 +82,7 @@ from harness.connectors.gmail import (
     log_out,
     secrets_dir,
 )
+from harness.connectors.gmail.credentials import SignInStore
 from harness.connectors.gmail.google import (
     GmailAnswerUnreadableError,
     GmailBusyError,
@@ -91,6 +92,14 @@ from harness.connectors.gmail.google import (
 )
 from harness.connectors.gmail.tools import MAX_DAYS, describe_time
 from harness.connectors.news import NewsClient, NewsError, open_news
+from harness.connectors.outbox import (
+    FakeOutbox,
+    GmailOutbox,
+    OutboxError,
+    sending_store,
+    sending_token,
+)
+from harness.connectors.outbox import log_out as log_out_of_sending
 from harness.connectors.outside_ai import MemoryKeyStore, WindowsKeyStore
 from harness.connectors.slack import (
     FakeWorkspace,
@@ -402,15 +411,17 @@ def forget_sign_ins() -> bool:
         stop_daily()
         return True
 
-    def forget_calendar() -> bool:
+    def with_gmail(store: SignInStore, log_out: Callable[..., bool]) -> bool:
         """Google is told with Gmail, if both use the same app."""
-        calendar, gmail = calendar_store(), WindowsSignInStore()
-        events, mail = calendar.load(), gmail.load()
-        shared = events and mail and events.client_id == mail.client_id
-        return log_out_of_calendar(calendar, gmail) or bool(shared)
+        gmail = WindowsSignInStore()
+        own, mail = store.load(), gmail.load()
+        shared = own and mail and own.client_id == mail.client_id
+        return log_out(store, [gmail]) or bool(shared)
 
     steps: tuple[Callable[[], bool], ...] = (
-        forget_calendar,  # before Gmail
+        # Both before Gmail.
+        lambda: with_gmail(sending_store(), log_out_of_sending),
+        lambda: with_gmail(calendar_store(), log_out_of_calendar),
         lambda: log_out(WindowsSignInStore()),
         lambda: log_out_of_slack(WindowsSlackStore()),
         forget_github,
@@ -502,7 +513,8 @@ def _check_slack() -> int:
 def _sign_in_to_calendar() -> int:
     try:
         load_env()
-        log_in_to_calendar(secrets_dir(), calendar_store(), WindowsSignInStore(), _open_browser)
+        others = [WindowsSignInStore(), sending_store()]
+        log_in_to_calendar(secrets_dir(), calendar_store(), others, _open_browser)
     except ValueError as error:  # from load_env, which never quotes a value
         return _fail(f"Settings problem: {error}")
     except CalendarError as error:
@@ -517,13 +529,13 @@ def _sign_in_to_calendar() -> int:
 
 def _sign_out_of_calendar() -> int:
     try:
-        told_google = log_out_of_calendar(calendar_store(), WindowsSignInStore())
+        told_google = log_out_of_calendar(calendar_store(), [WindowsSignInStore(), sending_store()])
     except CalendarError as error:
         return _fail(f"{error}.")
     print("Signed out. The Google Calendar sign-in is deleted from this computer.")
     if not told_google:
         print(
-            "Google was not told, because that could sign you out of Gmail too. To end both at Google, go to"
+            "Google was not told, because that could end reading and sending mail too. To end all of it at Google, go to"
             " https://myaccount.google.com/connections"
         )
     return 0
@@ -546,7 +558,8 @@ def _check_calendar() -> int:
 
 def _sign_out() -> int:
     try:
-        told_google = log_out(WindowsSignInStore(), shared=calendar_store().load() is not None)
+        shared = any(store.load() for store in (calendar_store(), sending_store()))
+        told_google = log_out(WindowsSignInStore(), shared=shared)
     except InboxError as error:
         return _fail(f"{error}.")
     print("Signed out. The Gmail sign-in is deleted from this computer.")
@@ -554,7 +567,7 @@ def _sign_out() -> int:
         print("Your corrections could not be deleted. Close the home page and sign out again.")
     if not told_google:
         print(
-            "Google was not told, or could not be reached. To end the access there, for Google Calendar too, go to"
+            "Google was not told, or could not be reached. To end the access there, for Google Calendar and sending replies too, go to"
             " https://myaccount.google.com/connections"
         )
     return 0
@@ -928,7 +941,9 @@ def _explain(error: Exception) -> str:
         return f"The Slack agent gave up: {error}"
     if isinstance(error, ToolError):
         return _GMAIL_HELP.get(error.error_type, f"The email agent gave up: {error}")
-    if isinstance(error, (InboxError, SlackError, GitHubError, CalendarError, VoiceError)):
+    if isinstance(
+        error, (InboxError, SlackError, GitHubError, CalendarError, VoiceError, OutboxError)
+    ):
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
@@ -1351,6 +1366,8 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
     token = None if fake else gmail_token
     calendar = calendar_store()
     events_token = calendar_token(calendar)
+    sending = sending_store()
+    send_token = sending_token(sending)
     saved = SettingsRepository(database)
     # Sorting the mail failed without the model, so it is done as soon as that is there.
     ai = ModelSetup(settings, on_ready=lambda: desk.refresh(Card.MAILS))
@@ -1370,6 +1387,8 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
         token=gmail_token,
         calendar=calendar,
         calendar_token=events_token,
+        sending=sending,
+        sending_token=send_token,
         secrets=secrets_dir(),
         slack=WindowsSlackStore(),
         github=github,
@@ -1389,6 +1408,7 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                     portal=portal,
                     explain=_explain,
                     fake_news=FAKE_NEWS if fake else None,
+                    outbox=FakeOutbox() if fake else GmailOutbox(send_token),
                     outside=_outside_news(database, fake=fake),
                     search=SearchIndex(database, embedder),
                     shelves=lambda: _shelves(new_run(), database, token),

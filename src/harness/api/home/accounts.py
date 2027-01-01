@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from threading import Event
 
@@ -13,11 +14,13 @@ from harness.connectors.calendar import log_in as log_in_to_calendar
 from harness.connectors.calendar import log_out as log_out_of_calendar
 from harness.connectors.github import NEW_TOKEN_URL, TokenStore
 from harness.connectors.github import log_in as log_in_to_github
-from harness.connectors.gmail import AccessToken
+from harness.connectors.gmail import AccessToken, InboxError
 from harness.connectors.gmail import log_in as log_in_to_gmail
 from harness.connectors.gmail import log_out as log_out_of_gmail
-from harness.connectors.gmail.auth import has_client_file, read_client
+from harness.connectors.gmail.auth import account_address, has_client_file, read_client
 from harness.connectors.gmail.credentials import SignInStore
+from harness.connectors.outbox import log_in as log_in_to_sending
+from harness.connectors.outbox import log_out as log_out_of_sending
 from harness.connectors.slack import SlackError, client_id
 from harness.connectors.slack import log_in as log_in_to_slack
 from harness.connectors.slack import log_out as log_out_of_slack
@@ -26,6 +29,15 @@ from harness.schemas import Card
 from harness.storage import SettingsRepository
 
 SLACK_CLIENT = "slack_client_id"
+
+
+class Extra(StrEnum):
+    """What the user can connect and that has no card."""
+
+    SENDING = "sending"
+
+
+type Place = Card | Extra
 
 type OpenBrowser = Callable[[str], object]
 
@@ -43,7 +55,7 @@ class Step:
 
 @dataclass(frozen=True)
 class Account:
-    card: Card
+    card: Place
     address: str
     """Of its page, below /profile/."""
     name: str
@@ -70,8 +82,8 @@ class Account:
 
 
 _AT_GOOGLE = (
-    "Google itself still lists the access. You can end it there with the link below, but that ends Gmail and"
-    " Google Calendar together."
+    "Google itself still lists the access. You can end it there with the link below, but that ends reading mail,"
+    " sending replies and Google Calendar together."
 )
 
 _GMAIL = (
@@ -122,13 +134,15 @@ def real_accounts(
     token: AccessToken,
     calendar: SignInStore,
     calendar_token: AccessToken,
+    sending: SignInStore,
+    sending_token: AccessToken,
     secrets: Path,
     slack: SlackSignInStore,
     github: TokenStore,
     settings: SettingsRepository,
     forget_github_page: Callable[[], None] = lambda: None,
-) -> dict[Card, Account]:
-    """`token` reads mail and `calendar_token` the calendar: they must not go on with the account from before.
+) -> dict[Place, Account]:
+    """`token` reads mail, `calendar_token` the calendar, and `sending_token` sends replies: they must not go on with the account from before.
     `forget_github_page` deletes the last page of the daily GitHub update."""
 
     def known_slack_app() -> str | None:
@@ -136,6 +150,10 @@ def real_accounts(
             return settings.get(SLACK_CLIENT) or client_id()
         except SlackError:
             return None
+
+    def is_shared() -> bool:
+        """Whether signing out of Gmail at Google would end another sign-in there."""
+        return any(store.load() for store in (calendar, sending))
 
     def connect_gmail(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
         saved = gmail.load()
@@ -147,7 +165,7 @@ def real_accounts(
                 open_browser,
                 client=client,
                 cancelled=cancelled,
-                shared=calendar.load() is not None,
+                shared=is_shared(),
             )
         except Exception as error:  # such as when the Gmail API is not switched on
             if gmail.load() != saved:
@@ -158,7 +176,7 @@ def real_accounts(
 
     def disconnect_gmail() -> bool:
         try:
-            return log_out_of_gmail(gmail, shared=calendar.load() is not None)
+            return log_out_of_gmail(gmail, shared=is_shared())
         finally:
             token.forget()
 
@@ -168,7 +186,12 @@ def real_accounts(
         client = read_client(form["value"]) if form.get("value", "").strip() else None
         try:
             log_in_to_calendar(
-                secrets, calendar, gmail, open_browser, client=client, cancelled=cancelled
+                secrets,
+                calendar,
+                [gmail, sending],
+                open_browser,
+                client=client,
+                cancelled=cancelled,
             )
         finally:
             calendar_token.forget()
@@ -181,9 +204,37 @@ def real_accounts(
 
     def disconnect_calendar() -> bool:
         try:
-            return log_out_of_calendar(calendar, gmail)
+            return log_out_of_calendar(calendar, [gmail, sending])
         finally:
             calendar_token.forget()
+
+    def connect_sending(
+        form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event
+    ) -> str:
+        client = read_client(form["value"]) if form.get("value", "").strip() else None
+        try:
+            mailbox = account_address(token.get())
+        except InboxError:  # the user can still pick the account at Google
+            mailbox = ""
+        try:
+            log_in_to_sending(
+                secrets,
+                sending,
+                [gmail, calendar],
+                open_browser,
+                client=client,
+                cancelled=cancelled,
+                account=mailbox,
+            )
+        finally:
+            sending_token.forget()
+        return "your Google account"
+
+    def disconnect_sending() -> bool:
+        try:
+            return log_out_of_sending(sending, [gmail, calendar])
+        finally:
+            sending_token.forget()
 
     def connect_slack(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
         app = client_id({CLIENT_ID: form.get("value", "").strip() or known_slack_app() or ""})
@@ -206,7 +257,7 @@ def real_accounts(
             Card.MAILS,
             "gmail",
             "Gmail",
-            "Reads your mail. It cannot send, delete or change anything.",
+            "Reads your mail. This sign-in cannot send, delete or change anything.",
             "Sign in with Google",
             lambda: gmail.load() is not None,
             lambda: gmail.load() is None and not has_client_file(secrets),
@@ -214,6 +265,29 @@ def real_accounts(
             disconnect_gmail,
             _GMAIL,
             "The downloaded file",
+            is_file=True,
+            not_told=_AT_GOOGLE,
+            end_url="https://myaccount.google.com/connections",
+        ),
+        Account(
+            Extra.SENDING,
+            "sending",
+            "Sending replies",
+            "Sends a reply after you have checked it and said yes. It cannot read, change or delete mail.",
+            "Sign in with Google",
+            lambda: sending.load() is not None,
+            lambda: (
+                not (sending.load() or gmail.load() or calendar.load() or has_client_file(secrets))
+            ),
+            connect_sending,
+            disconnect_sending,
+            _GMAIL,
+            "The downloaded file",
+            short_steps=(
+                Step(
+                    "Sign in with the same account as for Gmail, and allow the app to send email."
+                ),
+            ),
             is_file=True,
             not_told=_AT_GOOGLE,
             end_url="https://myaccount.google.com/connections",
@@ -267,11 +341,11 @@ def real_accounts(
     )
 
 
-def fake_accounts(accounts: Mapping[Card, Account]) -> dict[Card, Account]:
+def fake_accounts(accounts: Mapping[Place, Account]) -> dict[Place, Account]:
     """For `--fake`: the same pages, but nothing is opened, sent or saved."""
     connected = set(accounts)
 
-    def fake(card: Card, account: Account) -> Account:
+    def fake(card: Place, account: Account) -> Account:
         def connect(form: Mapping[str, str], open_browser: OpenBrowser, cancelled: Event) -> str:
             connected.add(card)
             return "a made-up account"
@@ -291,5 +365,5 @@ def fake_accounts(accounts: Mapping[Card, Account]) -> dict[Card, Account]:
     return {card: fake(card, account) for card, account in accounts.items()}
 
 
-def _by_card(*accounts: Account) -> dict[Card, Account]:
+def _by_card(*accounts: Account) -> dict[Place, Account]:
     return {account.card: account for account in accounts}

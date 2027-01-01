@@ -196,7 +196,7 @@ def test_nothing_else_can_be_sent(method: str, url: str, monkeypatch: pytest.Mon
 
 def test_login_uses_the_client_of_gmail_and_its_own_permission(tmp_path: Path) -> None:
     store, google, browser = MemoryStore(), FakeGoogle(scope=SCOPE), Browser(code="code-1")
-    log_in(tmp_path, store, MemoryStore(GMAIL), browser, google)
+    log_in(tmp_path, store, [MemoryStore(GMAIL)], browser, google)
     assert store.saved == SAVED
     assert browser.asked["scope"] == "https://www.googleapis.com/auth/calendar.events.owned"
 
@@ -204,7 +204,7 @@ def test_login_uses_the_client_of_gmail_and_its_own_permission(tmp_path: Path) -
 def test_login_works_without_gmail(tmp_path: Path) -> None:
     write_client(tmp_path, "installed")
     store = MemoryStore()
-    log_in(tmp_path, store, MemoryStore(), Browser(code="code-1"), FakeGoogle(scope=SCOPE))
+    log_in(tmp_path, store, [MemoryStore()], Browser(code="code-1"), FakeGoogle(scope=SCOPE))
     assert store.saved == SAVED
 
 
@@ -212,17 +212,17 @@ def test_login_works_without_gmail(tmp_path: Path) -> None:
 def test_any_other_permission_is_not_saved(tmp_path: Path, scope: str) -> None:
     store, google = MemoryStore(), FakeGoogle(scope=scope)
     with pytest.raises(CalendarError, match="did not grant"):
-        log_in(tmp_path, store, MemoryStore(GMAIL), Browser(code="code-1"), google)
+        log_in(tmp_path, store, [MemoryStore(GMAIL)], Browser(code="code-1"), google)
     assert store.saved is None
     assert len(google.forms) == 1, "ending it at Google would end Gmail too"
 
 
 def test_logout_does_not_sign_out_of_gmail() -> None:
     store, google = MemoryStore(SAVED), FakeGoogle()
-    assert not log_out(store, MemoryStore(GMAIL), google)
+    assert not log_out(store, [MemoryStore(GMAIL)], google)
     assert store.saved is None and google.forms == []
     store.saved = SAVED
-    assert log_out(store, MemoryStore(), google)
+    assert log_out(store, [MemoryStore()], google)
     assert store.saved is None and google.forms == [{"token": "refresh-1"}]
 
 

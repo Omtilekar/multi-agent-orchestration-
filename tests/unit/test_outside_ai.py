@@ -350,6 +350,7 @@ def test_no_new_code_can_use_the_internet_unseen() -> None:
         "connectors/github/api.py",
         "connectors/gmail/google.py",
         "connectors/news/web.py",
+        "connectors/outbox/google.py",
         "connectors/outside_ai/api.py",
         "connectors/slack/api.py",
         "llm/client.py",

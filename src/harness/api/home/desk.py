@@ -31,19 +31,21 @@ from harness.agents.meetings import find_meetings, meeting_key, meeting_title, t
 from harness.agents.news import summarize_article
 from harness.agents.outside import OutsideNews
 from harness.agents.remember import suggest_note
-from harness.agents.reply import ReplyWriter, is_withheld
+from harness.agents.reply import ReplyWriter, has_open_gaps, is_withheld
 from harness.agents.run import Run
 from harness.agents.summary import CUT_NOTE, NUMBER_NOTE, summarize_email
 from harness.agents.unconcerned import find_unconcerned
-from harness.api.home.accounts import Account, SavedButFailedError
+from harness.api.home.accounts import Account, Extra, Place, SavedButFailedError
 from harness.api.home.finder import Finder
 from harness.api.home.talker import Talker
 from harness.api.home.words import explain_simply
 from harness.connectors.calendar import Calendar, CalendarError
 from harness.connectors.github import GitHub
 from harness.connectors.news import NewsClient, open_news
+from harness.connectors.outbox import MaybeSentError, Outbox, OutboxError, answer
 from harness.connectors.outside_ai import OutsideAiError
 from harness.connectors.slack.api import SlackSignInNeededError
+from harness.core.approval import Approvals, Proposal
 from harness.core.audit import audited_call
 from harness.core.errors import ToolError
 from harness.core.github_update import collect_updates
@@ -71,6 +73,7 @@ from harness.schemas import (
     HeadlineList,
     HomeSettings,
     NewEvent,
+    NewReply,
     NewsSummary,
     NoteKind,
     ProposedTime,
@@ -102,6 +105,7 @@ _NOT_CONNECTED = {
     "SlackSignInNeededError",
     "GitHubSignInNeededError",
     "CalendarSignInNeededError",
+    "OutboxSignInNeededError",
 }
 MAX_CHANGE_BYTES = 4000
 IMPORTANT = frozenset({EmailCategory.URGENT, EmailCategory.REPLY})
@@ -157,6 +161,8 @@ class Reply:
     note: str = ""
     """What came of the last click."""
     writer: ReplyWriter | None = None
+    sending: Slot[NewReply] = field(default_factory=Slot, repr=False)
+    """What was sent, once it is. There is no second one: the user goes on in Gmail."""
 
 
 @dataclass
@@ -195,6 +201,8 @@ class Sources:
     explain: Callable[[Exception], str]
     """For the user, without any text from an email, a message or a title."""
     fake_news: Path | None = None
+    outbox: Outbox | None = None
+    """Only for a reply that the user has approved. None if nothing can be sent."""
     outside: OutsideNews | None = None
     """The AI of another company, for news only. It is off until the user gives it a key."""
     search: SearchIndex | None = None
@@ -209,10 +217,15 @@ class Sources:
     """Deletes old records. Runs once a day, because the page can stay open for days."""
     delete_records: Callable[[], None] = lambda: None
     """Deletes everything that past runs left on this PC, but not the accounts and settings."""
-    accounts: Mapping[Card, Account] = field(default_factory=dict)
+    accounts: Mapping[Place, Account] = field(default_factory=dict)
     open_browser: Callable[[str], object] = lambda url: None
     first_settings: HomeSettings = HomeSettings()  # noqa: RUF009  (it cannot be changed)
     """Until the user saves their own."""
+
+
+class Sent(BaseModel):
+    email_id: str
+    """Of the email that was answered."""
 
 
 class Added(BaseModel):
@@ -268,6 +281,9 @@ class Desk:
         self._adding: dict[str, Adding] = {}
         self._summaries: dict[str, Slot[EmailSummary]] = {}
         self._replies: dict[str, Reply] = {}
+        self._approvals = Approvals[NewReply]()
+        self._sending: Slot[None] = Slot()
+        """Only says whether the sign-in for sending has ended."""
         self._memos: dict[str, Memo] = {}
         self._drafted: dict[str, Email] = {}
         self._searched: dict[str, Email] = {}
@@ -362,13 +378,14 @@ class Desk:
         for card in failed:
             self._get(card)
 
-    def slot(self, card: Card) -> Slot[Any]:
-        slots: dict[Card, Slot[Any]] = {
+    def slot(self, card: Place) -> Slot[Any]:
+        slots: dict[Place, Slot[Any]] = {
             Card.MAILS: self.mails,
             Card.NEWS: self.headlines,
             Card.GITHUB: self.github,
             Card.SLACK: self.slack,
             Card.CALENDAR: self.agenda,
+            Extra.SENDING: self._sending,
         }
         return slots[card]
 
@@ -377,8 +394,8 @@ class Desk:
             self._get(card)
         self.update_search()
 
-    def _get(self, card: Card) -> None:
-        if card not in self.settings.cards:
+    def _get(self, card: Place) -> None:
+        if not isinstance(card, Card) or card not in self.settings.cards:
             return
         if card is Card.MAILS:
             self._start(self.mails, self._if_connected(card, self._read_mail), self._sort_and_look)
@@ -446,6 +463,7 @@ class Desk:
         with self._lock:
             slots: list[Slot[Any]] = [self.sorting, *(self.slot(card) for card in Card)]
             slots += [reply.slot for reply in self._replies.values()]
+            slots += [reply.sending for reply in self._replies.values()]
             slots += [memo.slot for memo in self._memos.values()]
             slots += self._summaries.values()
             slots += self._articles.values()
@@ -473,7 +491,7 @@ class Desk:
             self.forget_notes()
         return "The saved records are deleted."
 
-    def connect(self, card: Card, form: Mapping[str, str]) -> None:
+    def connect(self, card: Place, form: Mapping[str, str]) -> None:
         """Waits in the background until the user has signed in, in another tab."""
         account, connection = self.accounts[card], self.connections[card]
 
@@ -505,10 +523,10 @@ class Desk:
         connection.slot.value = None
         self._start(connection.slot, sign_in, then=show)
 
-    def cancel_connect(self, card: Card) -> None:
+    def cancel_connect(self, card: Place) -> None:
         self.connections[card].cancelled.set()
 
-    def disconnect(self, card: Card) -> None:
+    def disconnect(self, card: Place) -> None:
         account, connection = self.accounts[card], self.connections[card]
         if connection.slot.busy:
             return
@@ -542,17 +560,17 @@ class Desk:
         self._forget(card)
         self._get(card)
 
-    def _forget_search(self, card: Card) -> bool:
+    def _forget_search(self, card: Place) -> bool:
         """False if it is not gone, such as when another program uses the database."""
         try:
-            if self.finder:
+            if self.finder and isinstance(card, Card):
                 self.finder.forget(card)
         except Exception as error:
             logger.warning("the search index was not deleted: %s", type(error).__name__)
             return False
         return True
 
-    def _empty(self, card: Card) -> None:
+    def _empty(self, card: Place) -> None:
         """What is still on its way ends in the old slot, which nobody looks at any more."""
         with self._lock:
             if card is Card.MAILS:
@@ -563,12 +581,16 @@ class Desk:
                 self.github = Slot()
             elif card is Card.SLACK:
                 self.slack = Slot()
-            else:
+            elif card is Card.CALENDAR:
                 self.agenda, self._adding = Slot(), {}
+            else:
+                self._sending = Slot()
 
-    def _forget(self, card: Card) -> None:
+    def _forget(self, card: Place) -> None:
         """Also what was made from it: it belongs to the account from before."""
         self._empty(card)
+        if card in (Card.MAILS, Extra.SENDING):
+            self._approvals.withdraw_all()
         if self.talker and card in (Card.MAILS, Card.SLACK):
             self.talker.forget()
         if card is Card.MAILS:
@@ -858,7 +880,7 @@ class Desk:
             memo.text = note
         with self._lock:
             reply = self._replies.get(email.id)
-            if reply is None or reply.slot.busy:
+            if reply is None or reply.slot.busy or self.is_settled(email):
                 return
             reply.wish = wish or reply.wish
             if reply.slot.value and text.strip():
@@ -869,7 +891,7 @@ class Desk:
         user left it."""
         reply = self.reply(email)
         with self._lock:
-            if reply.slot.busy:
+            if reply.slot.busy or self.is_settled(email):
                 return
             first = reply.slot.value is None
             reply.wish, reply.note = wish, ""
@@ -899,6 +921,97 @@ class Desk:
             return draft
 
         self._start(reply.slot, write)
+
+    # ------------------------------------------------------------ sending a reply
+
+    def can_send_to(self, email: Email) -> bool:
+        """Whether an answer to this mail could be sent from here, once sending is connected."""
+        return (
+            self._sources.outbox is not None
+            and bool(email.answer_to)
+            and email.kind in (SenderKind.PERSON, SenderKind.AUTOMATED)
+            and not is_withheld(email)
+            and not self.is_suspicious(email)
+        )
+
+    def sending_is_connected(self) -> bool:
+        account = self.accounts.get(Extra.SENDING)
+        try:
+            return account is None or account.is_connected()
+        except Exception as error:  # Credential Manager: the Profile page explains it
+            logger.warning("the sign-in could not be read: %s", type(error).__name__)
+            return False
+
+    def waiting_reply(self, email: Email) -> Proposal[NewReply] | None:
+        """What the page asks the user to approve."""
+        return self._approvals.waiting(email.id)
+
+    def is_settled(self, email: Email) -> bool:
+        """Whether the draft can no longer change: the user is asked about it, or it is on its way or sent."""
+        with_reply = self._replies.get(email.id)
+        sending = with_reply.sending if with_reply else None
+        return self.waiting_reply(email) is not None or bool(
+            sending and (sending.busy or sending.value)
+        )
+
+    def propose_reply(self, email: Email, text: str) -> None:
+        """Sends nothing: the page shows what would go to whom, and asks."""
+        reply = self.reply(email)
+        if reply.slot.busy or self.is_settled(email) or not self.can_send_to(email):
+            return
+        reply.text, reply.note = text, ""
+        if has_open_gaps(reply.slot.value, text):
+            reply.note = "Fill in the [gaps] first."
+            return
+        action = answer(email, text)
+        if action is None:
+            reply.note = "There is nothing to send yet."
+            return
+        reply.sending.problem = None
+        self._approvals.propose(email.id, action)
+
+    def withdraw_reply(self, email: Email) -> None:
+        self._approvals.withdraw(email.id)
+
+    def send_reply(self, email: Email, proposal_id: str) -> None:
+        """Only for the click of the user on Send, below exactly this reply. Each yes counts once."""
+        outbox, reply = self._sources.outbox, self.reply(email)
+        if outbox is None or not self.can_send_to(
+            email
+        ):  # such as when the critic has just read it
+            self.withdraw_reply(email)
+            reply.note = "Not sent, because this app does not answer this mail."
+            return
+        if not self._claim_slot(reply.sending):
+            return
+        action = None if reply.sending.value else self._approvals.approve(email.id, proposal_id)
+        if action is None:
+            reply.sending.busy = False
+            if not reply.sending.value:
+                reply.note = "Not sent, because this was not the latest version. Check it again."
+            return
+
+        async def send_reply(email_id: str) -> Sent:
+            await asyncio.to_thread(outbox.send, action)
+            return Sent(email_id=email_id)
+
+        def work() -> NewReply:
+            try:
+                self._recorded("outbox", send_reply, {"email_id": email.id}, OutboxError)
+            except OutboxError as error:
+                self._sending.needs_sign_in = type(error).__name__ in _NOT_CONNECTED
+                raise
+            except (
+                Exception
+            ) as error:  # something that nobody has thought of, perhaps after it was sent
+                logger.error("sending ended with %s", type(error).__name__)
+                raise MaybeSentError from None
+            return action
+
+        def learn() -> None:
+            self.reply_copied(email, action.text)
+
+        Thread(target=self._fill, args=(reply.sending, work, learn), daemon=True).start()
 
     def new_run(self) -> Run:
         return self._sources.new_run()
@@ -1074,22 +1187,31 @@ class Desk:
     def _ask_calendar[T: BaseModel](
         self, work: Callable[..., Awaitable[T]], args: Mapping[str, Any]
     ) -> T:
-        """Recorded in the audit log, so `args` must hold nothing of an event."""
-        problem: CalendarError | None = None
+        return self._recorded("calendar", work, args, CalendarError)
+
+    def _recorded[T: BaseModel](
+        self,
+        name: str,
+        work: Callable[..., Awaitable[T]],
+        args: Mapping[str, Any],
+        expected: type[Exception],
+    ) -> T:
+        """In the audit log, so `args` must hold nothing of an event or a mail. An `expected` error comes back as it is."""
+        problem: Exception | None = None
 
         @wraps(work)
         async def watched(**given: Any) -> T:
             nonlocal problem
             try:
                 return await work(**given)
-            except CalendarError as error:  # else only its class name would be left
+            except expected as error:  # else only its class name would be left
                 problem = error
                 raise
 
         run = self._sources.new_run()
         try:
             with run_context(run.run_id):
-                return asyncio.run(audited_call(run.audit, "calendar", watched, args))
+                return asyncio.run(audited_call(run.audit, name, watched, args))
         except ToolError:
             if problem is None:
                 raise

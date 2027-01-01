@@ -69,6 +69,7 @@ from harness.schemas.notes import (
     SortedNotes,
     UnconcernedReport,
 )
+from harness.schemas.outbox import MAX_REPLY_CHARS, NewReply
 from harness.schemas.outside import OutsideSend, SendStatus
 from harness.schemas.plan import (
     Plan,
@@ -121,6 +122,7 @@ __all__ = [
     "MAX_GOAL_CHARS",
     "MAX_NOTE_CHARS",
     "MAX_PERSON_CHARS",
+    "MAX_REPLY_CHARS",
     "MAX_TITLE_CHARS",
     "UPDATE_CHOICES",
     "Agenda",
@@ -171,6 +173,7 @@ __all__ = [
     "ModelCallRecord",
     "ModelCallStatus",
     "NewEvent",
+    "NewReply",
     "NewsAnswer",
     "NewsChoice",
     "NewsReport",

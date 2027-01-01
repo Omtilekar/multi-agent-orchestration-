@@ -78,8 +78,8 @@ PARTS = (
     Part(
         "gmail",
         "Gmail",
-        "read-only",
-        "The sign-in allows reading and nothing else. The harness cannot send, delete or label.",
+        "agents only read",
+        "The agents can only read. A reply is sent only after you have seen it and said yes, with a sign-in of its own.",
     ),
     Part(
         "sites",
@@ -118,6 +118,7 @@ AGENT_NAMES = {
     "memory": "Memory agent",
     "search": "Search agent",
     "calendar": "Google Calendar",
+    "outbox": "Sending a reply",
     "github": "GitHub update",
 }
 
@@ -141,8 +142,8 @@ PROMISES = (
         "The model runs on this PC, and no email is given to one in the cloud.",
     ),
     (
-        "It can only read",
-        "There is no code to send, delete, label or post anything. Only you can add a meeting to your calendar.",
+        "Nothing goes out without your yes",
+        "No agent can send, delete, label or post anything. Only you can send a reply or add a meeting.",
     ),
     ("Agents are kept apart", "The news agent never sees what the email agent found."),
     ("Everything is on record", "Each step of each run can be looked up on the pages here."),

@@ -37,7 +37,15 @@ from harness.llm.choices import CHOICES
 from harness.llm.setup import ModelSetup, Stage
 from harness.memory import NoteError
 from harness.memory.people import split_sender
-from harness.schemas import MAX_GOAL_CHARS, MAX_NOTE_CHARS, Card, Email, NewEvent, Verdict
+from harness.schemas import (
+    MAX_GOAL_CHARS,
+    MAX_NOTE_CHARS,
+    MAX_REPLY_CHARS,
+    Card,
+    Email,
+    NewEvent,
+    Verdict,
+)
 from harness.schemas.feedback import SUMMARY_VERDICTS
 from harness.schemas.settings import MAX_PEOPLE, MAX_PERSON_CHARS
 
@@ -45,7 +53,6 @@ logger = logging.getLogger(__name__)
 
 _CSS = Path(__file__).with_name("static") / "home.css"
 _AGENTS_CSS = _CSS.with_name("agents.css")
-MAX_REPLY_CHARS = 10_000
 
 
 class Home:
@@ -120,6 +127,9 @@ class Home:
                     "again"
                     | "reply"
                     | "copy"
+                    | "check"
+                    | "back"
+                    | "send"
                     | "important"
                     | "read"
                     | "meeting"
@@ -468,7 +478,19 @@ class Home:
         if action == "reply":
             self._desk.write_reply(email, wish, text)
             return
+        if action == "check":
+            self._desk.typed(email, wish, text)
+            self._desk.propose_reply(email, text)
+            return
+        if action == "back":
+            self._desk.withdraw_reply(email)
+            return
+        if action == "send":
+            self._desk.send_reply(email, form.get("proposal", ""))
+            return
         reply = self._desk.reply(email)
+        if self._desk.is_settled(email):
+            return
         if self._copy is None or reply.slot.busy or not text.strip():
             return
         reply.text = text

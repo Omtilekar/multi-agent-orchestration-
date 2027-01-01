@@ -29,7 +29,13 @@ from harness.agents.reply import WITHHELD_NOTE
 from harness.agents.summary import NUMBER_NOTE
 from harness.api.dashboard.server import LocalServer
 from harness.api.home import Desk, Home
-from harness.api.home.accounts import Account, SavedButFailedError, fake_accounts, real_accounts
+from harness.api.home.accounts import (
+    Account,
+    Place,
+    SavedButFailedError,
+    fake_accounts,
+    real_accounts,
+)
 from harness.api.home.app import read_event
 from harness.api.home.desk import Sources
 from harness.api.home.notices import Notices
@@ -40,6 +46,7 @@ from harness.connectors.github import FakeGitHub, WindowsTokenStore
 from harness.connectors.github.api import GitHubSignInNeededError, GitHubUnreachableError
 from harness.connectors.gmail import AccessToken, WindowsSignInStore
 from harness.connectors.gmail.google import GmailRefusedError, GmailUnreachableError
+from harness.connectors.outbox import sending_store
 from harness.connectors.outside_ai import MemoryKeyStore, OutsideAiError
 from harness.connectors.slack import WindowsSlackStore
 from harness.schemas import (
@@ -247,7 +254,7 @@ class Page:
         return str(url)
 
 
-def made_up_accounts(database: Database) -> dict[Card, Account]:
+def made_up_accounts(database: Database) -> dict[Place, Account]:
     gmail = WindowsSignInStore()
     return fake_accounts(
         real_accounts(
@@ -255,6 +262,8 @@ def made_up_accounts(database: Database) -> dict[Card, Account]:
             calendar=calendar_store(),
             calendar_token=AccessToken(calendar_store()),
             token=AccessToken(gmail),
+            sending=sending_store(),
+            sending_token=AccessToken(sending_store()),
             secrets=Path("nowhere"),
             slack=WindowsSlackStore(),
             github=WindowsTokenStore(),
@@ -1356,5 +1365,6 @@ def test_signing_out_in_the_terminal_forgets_too(
     monkeypatch.setattr(cli, "log_out", lambda store, shared: True)
     monkeypatch.setattr(cli, "WindowsSignInStore", object)
     monkeypatch.setattr(cli, "calendar_store", lambda: SimpleNamespace(load=lambda: None))
+    monkeypatch.setattr(cli, "sending_store", lambda: SimpleNamespace(load=lambda: None))
     assert cli.main(["--logout", "gmail"]) == 0
     assert learned.all() == []

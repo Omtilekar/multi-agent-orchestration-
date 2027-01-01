@@ -15,7 +15,7 @@ Check the diff (`git diff main...HEAD`) and anything it calls for:
    Ollama endpoint? Look for new HTTP clients, cloud SDKs, telemetry, model strings without
    `ollama_chat/`.
 2. **Read-only:** any write-capable API call or tool exposed to an agent? Tool allow-lists intact?
-3. **Scopes:** OAuth scopes still `gmail.readonly` (and read-only scopes for other connectors)?
+3. **Scopes:** OAuth scopes still `gmail.readonly`, `calendar.events.owned` and `gmail.send`, each in its own sign-in (and read-only scopes for other connectors)?
 4. **Secrets:** credentials only loaded from config/`secrets/`; nothing hard-coded, printed or logged.
 5. **Logs:** could a body, subject, address or token reach a log line or exception message?
 6. **Injection:** untrusted text wrapped and labelled in prompts; critic still checks it; loops capped.

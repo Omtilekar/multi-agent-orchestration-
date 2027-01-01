@@ -25,7 +25,7 @@ WizardStyle=modern
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This installs [name] for you. It shows your mail, Slack, GitHub and AI news on one page.%n%nYour mail, messages and calendar are read only on this PC. It cannot send, change or delete anything.
+WelcomeLabel2=This installs [name] for you. It shows your mail, Slack, GitHub and AI news on one page.%n%nYour mail, messages and calendar are read only on this PC. It never changes or deletes anything, and sends a reply only if you say yes to it.
 
 [Tasks]
 Name: icon; Description: "Put an icon on the desktop"

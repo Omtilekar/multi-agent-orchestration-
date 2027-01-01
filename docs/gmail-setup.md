@@ -34,7 +34,7 @@ uv run harness --fake "What needs my attention?"   # the made-up inbox
 ```
 
 ## Disconnect
-`uv run harness --logout` deletes the sign-in from this computer and tells Google to end it. If Google Calendar is connected too, Google is not told, because it
+`uv run harness --logout` deletes the sign-in from this computer and tells Google to end it. If Google Calendar or sending replies is connected too, Google is not told, because it
 ends all permissions of your app together. Sign out of both, and the last one tells Google.
 
 ## If it does not work

@@ -26,6 +26,14 @@ Setup for the user: [gmail-setup.md](gmail-setup.md). Why there is no client lib
   discussion list counts as `person`. It prefers the plain text of an email, else turns its HTML into text without hidden parts. Attachments
   are never read. An email that cannot be read is skipped and counted as not read. Long links are cut to their site, to save context.
 
+## Sending replies
+Setup for the user: [sending-setup.md](sending-setup.md). Why and when it may send: ADR 0029.
+
+- `connectors/outbox/google.py` can send one message, and sign in and out. It never tries a message twice. Its errors say whether the reply was not sent, or that nobody can know.
+- `compose.py` makes the `NewReply` from the email and the text: only the sender gets it. `message.py` of Gmail finds the address in the headers before decoding them.
+- `real.py` sends it in the same conversation, as plain text. Gmail fills in who it is from.
+- Only `api/home/desk.py` may call it, with what `core/approval.py` hands out after a yes.
+
 ## Slack
 Setup for the user: [slack-setup.md](slack-setup.md). Why it is built this way: ADR 0014.
 
