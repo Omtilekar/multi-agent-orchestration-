@@ -33,7 +33,7 @@ class Loud(LocalLlm):
 def main():
     run_module.LocalLlm = Loud
     now = datetime.now().astimezone()
-    email = Email(id="0", sender="Ana Ruiz <ana@ruiz.example>", subject="Keys", received_at=now - timedelta(minutes=5),
+    email = Email(id="0", received_at=now - timedelta(minutes=5), sender="Ana Ruiz <ana@ruiz.example>", subject="Keys",
                   unread=True, body="I left your keys with the neighbour. Can you pick them up by Friday? Ana")
     settings = LlmSettings.from_env({"HARNESS_MODEL": f"ollama_chat/{sys.argv[1]}", "OLLAMA_API_BASE": os.environ.get("OLLAMA_API_BASE", "")})
     with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
