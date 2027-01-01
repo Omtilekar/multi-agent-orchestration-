@@ -63,6 +63,8 @@ Agents use `harness.llm.LocalLlm`, never `LiteLlm` directly.
   thinking model think when it is missing.
 - **Errors:** failures surface as `ModelCallError` with only the error type and status code. ADK logs
   exceptions with tracebacks, and provider messages can quote the prompt.
+- **Small model:** off unless `HARNESS_SMALL_MODEL` is set. `llm/model_choice.py` lists the agents that may use it, and `Run.ask` asks the main model if it gives no usable
+  answer (ADR 0027, [model-choice.md](model-choice.md)).
 - **GPU lock:** one call at a time per process, first come first served, across threads and event loops.
   It is released before a complete response is handed to ADK, because ADK runs tools at that point and
   a tool may call a model. Partial stream chunks arrive while it is held.
@@ -326,4 +328,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0022 The AI learns from corrections](decisions/0022-learning-from-corrections.md)
 - [0023 The agents remember notes that only the user saves](decisions/0023-notes-that-only-the-user-saves.md)
 - [0026 Traces with OpenTelemetry, only on this PC](decisions/0026-traces-with-opentelemetry-on-this-pc.md)
+- [0027 A small model for easy work, off unless the user sets one](decisions/0027-a-small-model-only-if-the-user-sets-one.md)
 - [0025 Search by meaning, with an index that holds no text](decisions/0025-search-index-without-text.md)

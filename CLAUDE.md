@@ -35,6 +35,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Attacks eval (made-up, needs Ollama): `uv run python evals/attacks.py`
 - Feedback eval (made-up, needs Ollama): `uv run python evals/feedback.py`
 - Search eval (made-up, needs Ollama and `nomic-embed-text`): `uv run python evals/search.py`
+- Small model eval (made-up, needs Ollama, unloads its models): `uv run python evals/model_choice.py --small ollama_chat/<model>`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
 
 ## Workflow
@@ -68,6 +69,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - LiteLlm model strings must be `ollama_chat/<model>`, not `ollama/` (that loops on tool calls).
 - Wrap agent tools in `harness.agents.tools.ModelTool`; ADK sends the model a `repr` of Pydantic results.
 - Every model call goes through the GPU lock in `harness.llm`; one 8 GB GPU cannot run two 8B models.
+- A small model (`HARNESS_SMALL_MODEL`, off) only gets agents in `harness.llm.model_choice.EASY`: no tools, and they only pick (ADR 0027).
 - ADK is pinned to an exact version on purpose; upgrades need an ADR and a green eval run.
 - Windows: use `pathlib`, never hard-coded `/` or `\`; MCP stdio servers need the Proactor event loop.
 - Claude cannot read `secrets/`, `data/`, `logs/` or `.env` (deny rules + hook). Ask Om for what you need.
