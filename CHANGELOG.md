@@ -11,6 +11,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 - A README for people who see the project for the first time: what it does, an architecture diagram, where to look in the code, and measured results (task 029).
+- docs/results.md: one page with all test results of the agents, good and weak, how to repeat them and how far to trust them (task 030).
 - A memory for the agents: write down who somebody is, what matters to you or how replies should sound, in an open mail, on the new Memory page or in the chat with
   "Remember that ...". The AI can suggest a note, and only you save it. Notes can be changed, deleted, limited in time and switched off (task 027).
 - Stronger guardrails: disguised and hidden orders to an AI are found in mail, Slack and news, each agent has fixed rights and limits, and links are left out of what
