@@ -90,7 +90,7 @@ def memory_page(frame: Frame, note: str = "") -> str:
 def _lists(frame: Frame, notes: list[Note]) -> list[Child]:
     if not notes:
         text = (
-            'Nothing yet. Write a note such as "I study in Delaware and work at the library on Fridays", or open a mail'
+            'Nothing yet. Write a note such as "I work at the library on Fridays and look for a new flat", or open a mail'
             " and say who the sender is."
         )
         return [element("section", element("p", text), class_="card")]

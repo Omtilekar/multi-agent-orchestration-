@@ -1,7 +1,6 @@
 # Roadmap
 
-Each milestone ends in something runnable, on fake data first. Full plan:
-[project plan](https://claude.ai/artifact/MUHehUx3vs653iyosRoBat).
+Each milestone ends in something runnable, on fake data first.
 
 - [x] **M0. Runtime and fakes:** pinned ADK, Ollama wrapper with GPU lock, Pydantic message types,
       SQLite task board, audit log, fake Gmail fixtures, model benchmark.

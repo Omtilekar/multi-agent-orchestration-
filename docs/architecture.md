@@ -1,8 +1,5 @@
 # Architecture
 
-> Stub from task 001. Filled in during M0-M1. Source of truth for the plan:
-> [project plan](https://claude.ai/artifact/MUHehUx3vs653iyosRoBat).
-
 ## Overview
 A modular monolith with plugin-ready interfaces. One planner routes each request to read-only
 specialists; their typed results pass through a critic before a synthesizer writes the answer.
