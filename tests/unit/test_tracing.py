@@ -242,3 +242,30 @@ def test_steps_read_back_as_written_and_go_when_old(tmp_path: Path) -> None:
     assert history.run_spans("other") == []
     assert audit.delete_before(START + timedelta(days=1)) == 2
     assert history.run_spans(RUN) == []
+
+
+def test_steps_keep_their_order_while_the_clock_stands_still(
+    recorder: ListRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock of Windows can give the same time to several steps."""
+    now = tracing.time.time_ns()
+    monkeypatch.setattr(tracing.time, "time_ns", lambda: now)
+    email = begin(recorder, RUN, StepKind.AGENT, "email")
+    for seconds in (0, 3):  # the longer one would come first if both had the same start
+        with turn(recorder, RUN, "email"):
+            now += seconds * 10**9
+    email.end()
+    assert tree(recorder.spans) == [(0, "agent", "email"), (1, "turn", "1"), (1, "turn", "2")]
+
+
+def test_a_clock_that_is_set_back_does_not_spoil_later_steps(
+    recorder: ListRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = tracing.time.time_ns()
+    monkeypatch.setattr(tracing.time, "time_ns", lambda: now)
+    begin(recorder, RUN, StepKind.MODEL, "fake").end()
+    now -= 3600 * 10**9
+    later = begin(recorder, RUN, StepKind.MODEL, "fake")
+    now += 2 * 10**9
+    later.end()
+    assert recorder.spans[-1].seconds == 2

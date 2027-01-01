@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -181,7 +182,7 @@ class Step:
             span.set_attributes({**to_attributes(facts), _RUN: self.run_id})
             if status is StepStatus.ERROR:
                 span.set_status(Status(StatusCode.ERROR))
-            span.end()
+            span.end(time.time_ns())
         except Exception as failure:
             _processor.recorders.pop(span.get_span_context().span_id, None)
             logger.error("span record failed: %s (run %s)", type(failure).__name__, self.run_id)
@@ -192,6 +193,20 @@ _current: ContextVar[Step | None] = ContextVar("harness_step", default=None)
 _agents: dict[str, list[Step]] = {}
 """The agents at work, by run. Not in a `ContextVar`, because an agent starts and ends in different steps of a graph."""
 _lock = Lock()
+_last_start = 0
+
+
+def _start_time() -> int:
+    """Now, but never the same for two steps, because their order comes from it. The clock of Windows can stand still for
+    some milliseconds. The smallest difference that is kept is a microsecond."""
+    global _last_start
+    with _lock:
+        now = time.time_ns()
+        # Much earlier than the last one: the clock was set back, so start again from there.
+        if 0 <= _last_start + 1000 - now < 10**9:
+            now = _last_start + 1000
+        _last_start = now
+        return now
 
 
 def _forget(step: Step) -> None:
@@ -235,7 +250,10 @@ def begin(
             SpanKind.CLIENT if kind in (StepKind.MODEL, StepKind.EMBEDDING) else SpanKind.INTERNAL
         )
         step.span = _tracer.start_span(
-            span_name(StepFacts(kind=kind, name=name)), _context(run_id, parent), otel_kind
+            span_name(StepFacts(kind=kind, name=name)),
+            _context(run_id, parent),
+            otel_kind,
+            start_time=_start_time(),
         )
         _processor.recorders[step.span.get_span_context().span_id] = recorder
     except Exception as failure:
