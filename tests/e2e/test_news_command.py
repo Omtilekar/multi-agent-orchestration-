@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from harness import cli
-from harness.agents.news import ORDERS_NOTE
+from harness.agents.news import ORDERS_NOTE, UNFINISHED_NOTE
 from harness.schemas import ModelCallStatus, TaskStatus, ToolCallStatus
 from harness.storage import AuditRepository, Database, TaskRepository
 
@@ -162,6 +162,32 @@ def test_a_bad_answer_is_retried_and_a_failure_does_not_end_the_session(
     assert captured.out.count("Quillmind released Quill-4B.") == 2
     assert "No summary: the model gave no usable summary." in captured.err
     assert "Is Ollama running" in captured.err
+
+
+def test_an_answer_that_was_cut_off_is_still_shown(
+    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    in_the_points = '{"summary": "Quillmind released Quill-4B.", "points": ["It is small.", "It has'
+    in_the_summary = '{"summary": "Quillmind released Quill-4B. It is small. It can also'
+    ollama.replies = [in_the_points, in_the_points, in_the_summary, "{", in_the_points, GOOD]
+    type_in(monkeypatch, "1", "1", "1")
+    assert cli.main(["--news", "--fake"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    first, second, third = captured.out.split("Quillmind released Quill-4B.")[1:]
+    assert "- It is small." in first and "It has" not in first and UNFINISHED_NOTE in first
+    assert "It is small." in second and "It can also" not in second and UNFINISHED_NOTE in second
+    assert "It has 4B parameters." in third and UNFINISHED_NOTE not in third
+
+
+def test_the_model_never_thinks_about_news(
+    ollama: StubOllama, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its thoughts count as output: with them, nothing was left for the summary."""
+    monkeypatch.setenv("HARNESS_THINK", "true")
+    type_in(monkeypatch, "1")
+    assert cli.main(["--news", "--fake"]) == 0
+    assert [request["think"] for request in ollama.requests] == [False]
 
 
 def test_ctrl_c_stops_cleanly(

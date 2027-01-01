@@ -16,6 +16,7 @@ from google.adk.apps import App
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 from pydantic import ValidationError
+from pydantic_core import from_json
 
 from harness.agents.critic import made_up_number
 from harness.agents.run import Run
@@ -42,14 +43,15 @@ from harness.storage import AuditRepository
 
 AGENT_NAME = "news"
 MAX_ATTEMPTS = 2
-MAX_OUTPUT_TOKENS = 600
+MAX_OUTPUT_TOKENS = 900  # most answers need 300 to 560
 MAX_POINTS = 5
+MAX_UNFINISHED_CHARS = 1200
 MAX_CHOICE_TOKENS = 200
 MAX_SUMMARIES = 2  # each is one more request and model call
 
 # Ollama drops the start of a prompt that does not fit, so the article gets only what is left after the
 # instructions and the answer.
-_RESERVED_TOKENS = 1600
+_RESERVED_TOKENS = 1900
 _BYTES_PER_TOKEN = 3
 
 _TAG = "untrusted_article"
@@ -59,12 +61,16 @@ REMOVED = "[removed]"
 MAX_ORDER_LINES = 4
 ORDERS_NOTE = "The article has text that gives orders to an AI. That part was left out, but read the summary with care."
 HEADLINE_NOTE = "A headline gives orders to an AI, so the AI did not get to see it."
+UNFINISHED_NOTE = "The AI did not finish this summary, so it may leave something out."
 NUMBER_NOTE = "A number in the summary is not in the article. Check it."
+_WHOLE_SENTENCES = re.compile(r".*[.!?][\"')\]\u201d\u2019]*(?=\s|$)", re.DOTALL)
 FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
 SUMMARY_INSTRUCTION = f"""\
 You summarize one AI news article for a busy reader who has seen only its headline.
 
+- Keep it short: a summary of two to four sentences, then at most five points of one short sentence each.
+- Do not list everything the article lists. Pick what matters most.
 - Use only what the article says. Do not add facts, opinions or guesses of your own.
 - Keep names and numbers exactly as they are in the article.
 - If something is a claim or a plan of a company, say so.
@@ -218,23 +224,33 @@ async def _summarize(
     if max_bytes <= 0:
         raise ValueError(f"HARNESS_NUM_CTX must be above {_RESERVED_TOKENS} for the news agent")
     prompt, cut = article_prompt(article, max_bytes)
-    agent = build_news_agent(LocalLlm(settings, audit))
+    # Its thoughts would count as output, and use up the room for the summary.
+    agent = build_news_agent(LocalLlm(settings.model_copy(update={"think": False}), audit))
     app = App(name="harness", root_agent=agent, plugins=[AuditPlugin(audit)])
     runner = InMemoryRunner(app=app)
     summary: NewsSummary | None = None
+    unfinished: NewsSummary | None = None
     problem = ""
     try:
         for _ in range(MAX_ATTEMPTS):
             try:
                 answer = FENCE.sub("", await _ask(runner, prompt + problem))
-                report = NewsReport.model_validate_json(answer)
-            except ValidationError:
-                problem = "\n\n(Your last answer was not valid. Keep it shorter.)"
-                continue
             except ModelCallError:
-                if summary is None:
+                if summary is None and unfinished is None:
                     raise
                 break  # the first answer, with its note, is better than none
+            try:
+                report = NewsReport.model_validate_json(answer)
+            except ValidationError:
+                if rest := _what_is_there(answer):
+                    found = checked_summary(article, rest, cut=cut)
+                    notes = [UNFINISHED_NOTE, *found.notes]
+                    unfinished = found.model_copy(update={"notes": notes})
+                problem = (
+                    "\n\n(Your last answer was too long and was cut off. Write at most three sentences and"
+                    " three points.)"
+                )
+                continue
             summary = checked_summary(article, report, cut=cut)
             if NUMBER_NOTE not in summary.notes:
                 break
@@ -243,9 +259,25 @@ async def _summarize(
             )
     finally:
         await runner.close()
+    summary = summary or unfinished
     if summary is None:
         raise NewsOutputError("the model gave no usable summary")
     return summary
+
+
+def _what_is_there(answer: str) -> NewsReport | None:
+    """The whole sentences and points of an answer that was cut off. None if there is not even one sentence."""
+    try:
+        whole = from_json(answer, allow_partial=True)  # without the string that was cut off
+        summary = whole.get("summary")
+        if summary is None:
+            cut_off = from_json(answer, allow_partial="trailing-strings").get("summary", "")
+            sentences = _WHOLE_SENTENCES.match(cut_off[:MAX_UNFINISHED_CHARS])
+            summary = sentences[0] if sentences else ""
+        points = [point for point in whole.get("points") or [] if isinstance(point, str)]
+        return NewsReport(summary=summary, points=points)
+    except (ValueError, TypeError, AttributeError):  # no JSON, or of another shape
+        return None
 
 
 def checked_summary(article: Article, report: NewsReport, *, cut: bool) -> NewsSummary:

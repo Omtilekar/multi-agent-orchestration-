@@ -6,6 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- AI news summaries no longer fail when the model writes too much, or when it may think before it answers (task 035).
 - A setting could fail to save while the agents were busy writing their records: writers now take turns (task 024).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 

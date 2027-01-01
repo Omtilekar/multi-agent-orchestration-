@@ -111,7 +111,11 @@ def options_card(settings: LlmSettings, technical: TechnicalSettings) -> Markup:
                 "Let the model think before it answers",
                 class_="check",
             ),
-            element("p", "Only for models that can. Much slower.", class_="quiet"),
+            element(
+                "p",
+                "Only for models that can. Much slower. Not used for the summaries of AI news.",
+                class_="quiet",
+            ),
             element("div", element("button", "Save options", type="submit"), class_="end"),
             method="post",
             action=OPTIONS_PATH,
