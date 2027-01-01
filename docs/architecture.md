@@ -31,8 +31,8 @@ flowchart LR
 Only five kinds of calls leave the machine by themselves (`harness --home` makes all five at its start, and again every hour): requests for public news (`harness --news`, and questions about news), which hold nothing personal,
 the GitHub API calls of `harness --github`, the Slack API calls, which name only the channels, threads and people to read, the Google Calendar API calls (what the user adds goes there: title, day and times), and the Gmail API call, to fetch your own mail. The Gmail call carries the model's search words, which can
 quote an email or an earlier chat, to Google. No model call leaves it, with one exception that is off at first: if the user connects the AI of another
-company, the news articles that they open on the home page go there (ADR 0021). Installing the AI from the home page downloads Ollama through winget, and the model through
-Ollama. That happens only after a click, and holds nothing personal.
+company, the news articles that they open on the home page go there (ADR 0021). Switching the voice on downloads the speech models from huggingface.co. Installing the AI from the home page downloads Ollama through winget, and the model through
+Ollama. All of that happens only after a click, and holds nothing personal.
 
 ## Modules
 | Package | Owns |
@@ -42,6 +42,7 @@ Ollama. That happens only after a click, and holds nothing personal.
 | `harness.llm` | LiteLlm wrapper, GPU lock, audit hook |
 | `harness.core` | Task board, job queue, audit log, scheduler |
 | `harness.memory` | Finds earlier chat turns for a new question, holds the notes of the user, and the index of the search by meaning |
+| `harness.voice` | Microphone, speakers and the speech models, on the processor. Knows no agents |
 | `harness.storage` | Repositories over SQLite |
 | `harness.schemas` | Pydantic messages and results |
 | `harness.api` | The home page and the dashboard; later the backend of the chat and desktop app |
@@ -204,6 +205,19 @@ until the user switches it on for 30, 90 or 365 days.
 
 `uv run python evals/search.py` compares it with a search by equal words, and checks the answers.
 
+## Voice
+The Talk page, or `harness --voice`, answers a spoken question aloud (ADR 0028, [voice.md](voice.md)). It is off until the user switches it on, which downloads the speech models.
+
+- **Sound** (`voice/sound.py`): microphone and speakers through Windows' `winmm`, in blocks of 0.1 s. Nothing is written to a file.
+- **Listening** (`voice/talk.py`): a tone, then the recording until a pause of 1.2 s, or 30 s at most. The model loads while the user speaks.
+- **Answer** (`agents/aloud.py`): the planner and the agents run as for a typed question, or for a briefing if the question asks for one. Code turns their results into sentences, with the warnings
+  of the critic. No model writes for the voice.
+- **Speaking:** sentence by sentence, the next one is made while one is played.
+- **Page** (`api/home/talker.py`, `talk_page.py`): shows the recognized question and the answer as text too. The user can stop, correct the question by typing, and hear the answer again.
+- **Memory:** the speech models are dropped after each talk. The page keeps the last talk until it is closed.
+
+`uv run python evals/voice.py` asks made-up questions with a synthetic voice through the real models. `bench/speech.py` compares speech models.
+
 ## News agent
 For a question, the agent first picks the headlines that fit, by number. If the user asks what a story is about, at most two articles are
 then summarized as below. The model that reads an article does not get the question.
@@ -329,4 +343,5 @@ appended to `_MIGRATIONS` in `harness.storage.database` and run at the next star
 - [0023 The agents remember notes that only the user saves](decisions/0023-notes-that-only-the-user-saves.md)
 - [0026 Traces with OpenTelemetry, only on this PC](decisions/0026-traces-with-opentelemetry-on-this-pc.md)
 - [0027 A small model for easy work, off unless the user sets one](decisions/0027-a-small-model-only-if-the-user-sets-one.md)
+- [0028 Speech on the processor, with models that the user downloads](decisions/0028-speech-on-the-processor.md)
 - [0025 Search by meaning, with an index that holds no text](decisions/0025-search-index-without-text.md)

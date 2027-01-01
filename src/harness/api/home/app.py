@@ -13,11 +13,21 @@ from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import engine, memory, outside, pages, profile, search_page, technical
+from harness.api.home import (
+    engine,
+    memory,
+    outside,
+    pages,
+    profile,
+    search_page,
+    talk_page,
+    technical,
+)
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
 from harness.api.home.protection import stopped_or_none
+from harness.api.home.talker import Talker
 from harness.clipboard import ClipboardError
 from harness.connectors.outside_ai import OutsideAiError, find_provider
 from harness.core.hardware import Pc
@@ -98,6 +108,8 @@ class Home:
                 | ["profile", "memory", "save" | "delete" | "switch" | "forget"]
                 | ["search"]
                 | ["search", "on" | "off" | "download"]
+                | ["talk"]
+                | ["talk", "listen" | "done" | "stop" | "again" | "briefing" | "on" | "off"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
@@ -173,6 +185,9 @@ class Home:
                     self._with_notice(search_page.PATH), desk.finder, state
                 )
                 return Response(200, page)
+            case ["talk"] if desk.talker:
+                frame = self._with_notice(talk_page.PATH)
+                return Response(200, talk_page.talk_page(frame, desk.talker))
             case ["profile"]:
                 note, self._note = self._note, ""
                 page = profile.profile_page(
@@ -234,6 +249,7 @@ class Home:
                 known = back in desk.settings.cards or f"/{back}" in (
                     pages.AGENTS_PATH,
                     pages.SEARCH_PATH,
+                    pages.TALK_PATH,
                 )
                 return Response(303, location=f"/{back}" if known else "/")
             case ["profile"]:
@@ -293,6 +309,8 @@ class Home:
                 return Response(303, location=outside.PATH)
             case ["search", *action] if desk.finder:
                 return self._search(action, form)
+            case ["talk", *action] if desk.talker:
+                return self._talk(desk.talker, action, form)
             case ["ai"] if self._ai:
                 model = form.get("model")
                 offered = {self._ai.model, *(choice.name for choice in CHOICES)}
@@ -371,6 +389,28 @@ class Home:
         else:
             return Response(400, self.message("Not saved", "Choose one of the times."))
         return Response(303, location=search_page.PATH)
+
+    def _talk(self, talker: Talker, action: Sequence[str], form: Mapping[str, str]) -> Response:
+        """As with the search, what the user asks is in no address."""
+        match action:
+            case []:
+                if question := " ".join(form.get("question", "").split())[:MAX_GOAL_CHARS]:
+                    talker.ask(question)
+            case ["listen"]:
+                talker.listen()
+            case ["done"]:
+                talker.finish()
+            case ["stop"]:
+                talker.stop()
+            case ["again"]:
+                talker.repeat()
+            case ["briefing"]:
+                talker.brief()
+            case ["on"]:
+                talker.turn_on()
+            case ["off"]:
+                talker.turn_off()
+        return Response(303, location=talk_page.PATH)
 
     def _get_search_model(self) -> None:
         """Only if Ollama is there: the notice above the page leads to that."""

@@ -257,3 +257,13 @@ textarea:hover { border-color: var(--edge); }
 .group { margin: 22px 0 12px; }
 .excerpt { margin-block: 8px 12px; overflow-wrap: anywhere; }
 .search-status { margin-top: 18px; }
+
+/* talk */
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+.buttons .primary { min-width: 180px; }
+.found > .buttons { margin-top: 16px; }
+.found > p + p { margin-top: 8px; }
+.found details { margin-top: 14px; font-size: 15px; }
+.asked { color: var(--quiet); font-weight: 600; overflow-wrap: anywhere; }
+.talk .wish { margin-top: 16px; }
+.about { margin-top: 18px; max-width: 760px; }
