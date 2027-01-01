@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- A Project tab on the home page: how the agents work together, the comparison of 14 models and 4 inference engines, test results, and how the app was built (task 034).
+- A report on local inference: 14 models and 4 engines compared on one laptop by speed, memory and quality, in docs/local-inference.md (task 031).
 - docs/results.md: one page with all test results of the agents, good and weak, how to repeat them and how far to trust them (task 030).
 - A memory for the agents: write down who somebody is, what matters to you or how replies should sound, in an open mail, on the new Memory page or in the chat with
   "Remember that ...". The AI can suggest a note, and only you save it. Notes can be changed, deleted, limited in time and switched off (task 027).

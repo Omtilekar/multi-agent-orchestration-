@@ -235,6 +235,8 @@ model takes part. `harness.core.github_update` records it as one task. `harness.
 - **Pop-ups** (`notices.py`, `harness.notifications`, ADR 0017): `Desk.changed` calls `Notices.check` when a part is new and every 20 seconds.
 - **Two modes** (ADR 0020): `Desk.technical` holds the switch of the Profile page and the options that only the technical mode has, saved as `technical`
   in the table `settings`. `with_options` lays them over the settings of the installation for each run. `words.py` says what went wrong in the simple mode.
+- **Project tab** (`project/`), in both modes: how the app works and what was measured. It holds nothing of the user's and starts no model. Its numbers are in `facts.py`, because an
+  installed app does not have the benchmark files, and `tests/unit/test_project_facts.py` compares them. After a new measurement, change both.
 - **Agents tab** (`agents.py`), only in the technical mode: `HistoryRepository.agents` tells what each agent does, and the pages of the dashboard are shown under
   `/agents`, in the frame of the home page (`HomeShell`).
 - **Without a terminal:** `harness.start` is what the icon runs. `core/one_copy.py` lets a second start wake the first, `core/windows_start.py` holds the

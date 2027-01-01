@@ -57,6 +57,7 @@ MAX_SHOWN_MESSAGES = 5
 MAX_MESSAGE_CHARS = 600
 MAX_TAG_CHARS = 18
 AGENTS_PATH = "/agents"
+PROJECT_PATH = "/project"
 IMPORTANT_PERSON = "Important person"
 MARKED = "You marked it"
 ALIKE = "Like one you marked"
@@ -122,7 +123,8 @@ class Frame:
         links = []
         cards = {f"/{card}": CARD_NAMES[card] for card in self.desk.settings.cards}
         agents = {AGENTS_PATH: "Agents"} if self.desk.technical.on else {}
-        for url, name in {"/": "Home", **cards, **agents, "/profile": "Profile"}.items():
+        about = {PROJECT_PATH: "Project", "/profile": "Profile"}
+        for url, name in {"/": "Home", **cards, **agents, **about}.items():
             count = element("b", str(important), class_="count") if important else None
             links.append(
                 element(
@@ -134,7 +136,7 @@ class Frame:
                 )
             )
         updated = self.desk.updated_at
-        here = self.current if self.current in ("/", *cards, *agents) else "/"
+        here = self.current if self.current in ("/", *cards, *agents, PROJECT_PATH) else "/"
         menu = element(
             "header",
             element("a", "My day", href="/", class_="brand"),

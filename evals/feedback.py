@@ -25,16 +25,17 @@ from harness.agents.alike import find_alike
 from harness.agents.flow import sort_mail
 from harness.agents.lessons import SUMMARY_LENGTHS, reply_habits
 from harness.agents.reply import ReplyWriter
-from harness.agents.run import Run
+from harness.agents.run import AgentOutputError, Run
 from harness.agents.summary import summarize_email
 from harness.connectors.gmail import FakeInbox
 from harness.core.task_board import TaskBoard
 from harness.env import load_env
-from harness.llm import LlmSettings
+from harness.llm import LlmSettings, ModelCallError, RunLimitError
 from harness.schemas import Email, EmailCategory, Feedback, Tone, Verdict
 from harness.storage import AuditRepository, Database, TaskRepository
 
 FOLDER = Path(__file__).parent
+GAVE_UP = (AgentOutputError, ModelCallError, RunLimitError)
 NOW = datetime.now().astimezone()
 LONG = "Hi Ann,\n\nI will be able to send you the notes that you asked for on Friday.\n\nBest,\nOm"
 SHORT = "Hi Ann,\n\nI'll send them Friday.\n\nBest,\nOm"
@@ -75,15 +76,24 @@ class Lab:
 
 
 async def sorting(lab: Lab, cases: list[dict[str, Any]]) -> dict[tuple[str, bool], list[bool]]:
-    """Which were right, by the kind of mail and whether the marks were used."""
+    """Which were right, by the kind of mail and whether the marks were used. Without a usable answer, none is."""
     right: dict[tuple[str, bool], list[bool]] = {}
+    failed = 0
     for case in cases:
         emails = [email(number, mail) for number, mail in enumerate(case["mails"])]
         said = [
             feedback(Verdict(c["verdict"]), f"old-{n}", sender=c["sender"], subject=c["subject"])
             for n, c in enumerate(case["corrections"])
         ]
-        result = await sort_mail(lab.run(emails), 2)
+        try:
+            result = await sort_mail(lab.run(emails), 2)
+        except GAVE_UP as error:
+            print(f"NO USABLE ANSWER {case['name']}: {type(error).__name__}")
+            failed += 1
+            for learned in (False, True):
+                for mail in case["mails"]:
+                    right.setdefault((mail["role"], learned), []).append(False)
+            continue
         wanted = {EmailCategory.URGENT, EmailCategory.REPLY}
         before = {item.email_id for item in result.items if item.category in wanted}
         alike = await find_alike(lab.run(emails), said, emails, result.doubtful)
@@ -96,6 +106,7 @@ async def sorting(lab: Lab, cases: list[dict[str, Any]]) -> dict[tuple[str, bool
                 if not ok:
                     when = "with" if learned else "without"
                     print(f"WRONG {when:7} {mail['role']:5} {case['name']}: {mail['subject']}")
+    print(f"No usable answer: {failed} of {len(cases)}")
     return right
 
 

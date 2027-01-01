@@ -82,7 +82,17 @@ def test_all_links_of_the_agent_pages_stay_there(page: Page) -> None:
     page.post("/profile/mode", on="on")
     _, _, found = page.send("POST", "/agents/search", {"view": "flags", "words": "orders"})
     assert found.startswith("/agents/flags?search="), "the words are not in the address"
-    menu = {"/", "/mails", "/news", "/github", "/slack", "/calendar", "/profile", "/refresh"}
+    menu = {
+        "/",
+        "/mails",
+        "/news",
+        "/github",
+        "/slack",
+        "/calendar",
+        "/project",
+        "/profile",
+        "/refresh",
+    }
     for path in ["/agents", *(f"/agents/{name}" for name in LISTS), found]:
         text = page.get(path)
         links = set(re.findall(r'<a [^>]*href="([^"]*)"|action="([^"]*)"', text))

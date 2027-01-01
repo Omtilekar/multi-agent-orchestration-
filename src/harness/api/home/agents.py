@@ -20,7 +20,7 @@ STYLE = "/agents.css"
 PERIOD = timedelta(days=7)
 RELOAD_S = 10
 MAX_RUNS = 6
-_ABOUT = {
+ABOUT = {
     "email": "Sorts the mail by importance, and answers questions about it",
     "critic": "Checks what other agents say, and looks for orders to an AI in mail and messages",
     "alike": "Compares new mail with mail that you marked as important or not",
@@ -134,7 +134,7 @@ class AgentPages:
         seen = {agent.agent for agent in agents}
         rows += [
             (_who(name), element("span", "Not used", class_="unused"), "-", "0", "0", "-")
-            for name in _ABOUT
+            for name in ABOUT
             if name not in seen
         ]
         heads = ["Agent", "Now", "Latest task", "#Tasks", "#Failed", "#Average time"]
@@ -142,7 +142,7 @@ class AgentPages:
 
 
 def _who(name: str) -> Markup:
-    return join(element("b", agent_name(name)), element("small", _ABOUT.get(name)))
+    return join(element("b", agent_name(name)), element("small", ABOUT.get(name)))
 
 
 def _state(agent: AgentActivity) -> Markup:

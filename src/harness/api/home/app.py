@@ -17,6 +17,7 @@ from harness.api.home import engine, memory, outside, pages, profile, technical
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
+from harness.api.home.project import ProjectPages
 from harness.api.home.protection import stopped_or_none
 from harness.clipboard import ClipboardError
 from harness.connectors.outside_ai import OutsideAiError, find_provider
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 _CSS = Path(__file__).with_name("static") / "home.css"
 _AGENTS_CSS = _CSS.with_name("agents.css")
+_PROJECT_CSS = _CSS.with_name("project.css")
 MAX_REPLY_CHARS = 10_000
 
 
@@ -66,6 +68,7 @@ class Home:
         self._llm = llm
         self._note = ""
         self._agents = AgentPages(desk.database, lambda: self._frame(pages.AGENTS_PATH))
+        self._project = ProjectPages(lambda: self._frame(pages.PROJECT_PATH))
         self._ai = ai
         self._pc = pc or Pc()
         self._save_model = save_model
@@ -74,6 +77,7 @@ class Home:
         fonts = {name: file for name, file in FILES.items() if name.endswith(".woff2")}
         self._files = {"home.css": ("text/css; charset=utf-8", _CSS.read_bytes()), **fonts}
         self._files["agents.css"] = ("text/css; charset=utf-8", _AGENTS_CSS.read_bytes())
+        self._files["project.css"] = ("text/css; charset=utf-8", _PROJECT_CSS.read_bytes())
 
     def get(self, target: str) -> Response:
         try:
@@ -162,6 +166,8 @@ class Home:
             case ["agents", *_]:
                 text = "This page belongs to the technical mode. Switch that on in Profile."
                 return Response(200, self.message("Switched off", text))
+            case ["project"] | ["project", _] if about := self._project.get("".join(path[1:])):
+                return about
             case ["profile"]:
                 note, self._note = self._note, ""
                 page = profile.profile_page(
@@ -216,7 +222,10 @@ class Home:
                 card = form.get("card", "")
                 desk.refresh(Card(card) if card in desk.settings.cards else None)
                 back = form.get("back", "").removeprefix("/")
-                known = back in desk.settings.cards or f"/{back}" == pages.AGENTS_PATH
+                known = back in desk.settings.cards or f"/{back}" in (
+                    pages.AGENTS_PATH,
+                    pages.PROJECT_PATH,
+                )
                 return Response(303, location=f"/{back}" if known else "/")
             case ["profile"]:
                 settings = profile.read_settings(form, desk.settings)
