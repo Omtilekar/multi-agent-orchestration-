@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -91,6 +92,22 @@ def test_each_step_belongs_to_the_one_it_was_made_for(recorder: ListRecorder) ->
     assert models == ["email", "email", "critic"]
     assert RUN not in tracing._agents, "nothing is left in memory"
     assert recorder not in tracing._processor.recorders.values()
+
+
+def test_steps_of_one_tick_of_the_clock_keep_their_order(
+    recorder: ListRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock of Windows can stand still for some milliseconds."""
+    now = time.time_ns()
+    for module in ("harness.core.tracing", "opentelemetry.sdk.trace"):
+        monkeypatch.setattr(f"{module}.time_ns", lambda: now)
+    outer = begin(recorder, RUN, StepKind.AGENT, "email")
+    inner = begin(recorder, RUN, StepKind.AGENT, "critic")
+    with turn(recorder, RUN, "email"):
+        pass
+    inner.end()
+    outer.end()
+    assert tree(recorder.spans) == [(0, "agent", "email"), (1, "agent", "critic"), (1, "turn", "1")]
 
 
 def test_runs_at_the_same_time_do_not_mix(recorder: ListRecorder) -> None:

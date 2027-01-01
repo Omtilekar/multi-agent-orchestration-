@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from threading import Lock
+from time import time_ns
 from typing import Any, Protocol
 
 from opentelemetry.context import Context
@@ -192,6 +193,20 @@ _current: ContextVar[Step | None] = ContextVar("harness_step", default=None)
 _agents: dict[str, list[Step]] = {}
 """The agents at work, by run. Not in a `ContextVar`, because an agent starts and ends in different steps of a graph."""
 _lock = Lock()
+_last_start = 0
+
+
+def _start_time() -> int:
+    """Now, but at least a microsecond after the step before. The clock of Windows can stand still for some
+    milliseconds, and the order of the steps comes from their start."""
+    global _last_start
+    with _lock:
+        now = time_ns()
+        # More than a second behind, somebody has set the clock back.
+        if 0 <= _last_start - now < 1_000_000_000 or 0 < now - _last_start < 1000:
+            now = _last_start + 1000
+        _last_start = now
+        return now
 
 
 def _forget(step: Step) -> None:
@@ -235,7 +250,10 @@ def begin(
             SpanKind.CLIENT if kind in (StepKind.MODEL, StepKind.EMBEDDING) else SpanKind.INTERNAL
         )
         step.span = _tracer.start_span(
-            span_name(StepFacts(kind=kind, name=name)), _context(run_id, parent), otel_kind
+            span_name(StepFacts(kind=kind, name=name)),
+            _context(run_id, parent),
+            otel_kind,
+            start_time=_start_time(),
         )
         _processor.recorders[step.span.get_span_context().span_id] = recorder
     except Exception as failure:
