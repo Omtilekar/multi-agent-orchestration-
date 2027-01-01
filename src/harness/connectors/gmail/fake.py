@@ -67,3 +67,14 @@ class FakeInbox:
             )
         ]
         return FoundEmails(emails=emails)
+
+    def ids(self, since: datetime) -> list[str]:
+        return [
+            email.id
+            for email in self._emails
+            if email.received_at >= since and email.kind is not SenderKind.ADVERTISING
+        ]
+
+    def load(self, ids: Sequence[str]) -> list[Email]:
+        emails = {email.id: email for email in self._emails}
+        return [emails[email_id] for email_id in ids if email_id in emails]

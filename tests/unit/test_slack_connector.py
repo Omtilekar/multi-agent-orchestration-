@@ -442,3 +442,35 @@ def test_a_channel_that_is_gone_does_not_hide_the_others() -> None:
     [conversation] = SlackWorkspace(TOKEN, slack).read(SINCE).conversations
     assert conversation.id == "C2"
     assert conversation.messages[0].author == "somebody"
+
+
+def test_reads_one_day_of_a_conversation_and_of_a_thread() -> None:
+    first = {"ts": ts(30), "user": "U1", "text": "first"}
+    slack = FakeSlack(
+        users__info=person,
+        users__conversations={"channels": [{"id": "C1", "name": "a"}]},
+        conversations__history={"messages": [{"ts": ts(3), "user": "U0", "text": "Hi <@U2>"}]},
+        conversations__replies={"messages": [first, {"ts": ts(2), "user": "U2", "text": "yes"}]},
+    )
+    workspace = SlackWorkspace(TOKEN, slack)
+    start, end = NOW - timedelta(hours=4), NOW
+    day = workspace.part("C1", start, end)
+    thread = workspace.part(f"C1:{ts(30)}", start, end)
+    assert day and [(m.author, m.text, m.from_user) for m in day.messages] == [
+        ("Om", "Hi @Lena Vogel", True)
+    ]
+    assert thread and [m.text for m in thread.messages] == ["first", "yes"]
+    assert thread.kind is ConversationKind.THREAD and thread.id == f"C1:{ts(30)}"
+    reads = [params for _, method, params in slack.calls if method.endswith(("history", "replies"))]
+    assert {(p["oldest"], p["latest"]) for p in reads} == {(ts(4), ts(0))}
+    assert workspace.part("C9", start, end) is None, "not in it any more"
+    assert sum(method == "users.conversations" for _, method, _ in slack.calls) == 1
+
+
+def test_a_busy_slack_is_not_taken_for_a_deleted_day() -> None:
+    slack = FakeSlack(
+        users__conversations={"channels": [{"id": "C1", "name": "a"}]},
+        conversations__history={"ok": False, "error": "ratelimited"},
+    )
+    with pytest.raises(SlackBusyError):
+        SlackWorkspace(TOKEN, slack).part("C1", SINCE, NOW)

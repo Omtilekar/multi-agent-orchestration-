@@ -175,7 +175,7 @@ def test_refers_back(question: str, expected: bool) -> None:
 
 
 def test_a_vector_of_another_length_is_no_match() -> None:
-    assert chat_memory._similarity(chat_memory._unit([1.0, 0.0]), b"\0" * 4) == -1.0
+    assert chat_memory.similarity(chat_memory.unit([1.0, 0.0]), b"\0" * 4) == -1.0
 
 
 def email_result(**changes: object) -> EmailResult:

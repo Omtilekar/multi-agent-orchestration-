@@ -16,6 +16,7 @@ from harness.storage import (
     FeedbackRepository,
     NoteRepository,
     OutsideRepository,
+    SearchRepository,
     TaskRepository,
 )
 
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 3650
+SEARCH_DAYS = 365
+"""The longest time that the user can choose for the search index. Its updates keep to what was chosen."""
 FEEDBACK_DAYS = 180
 """Longer than the records, because the AI would forget what it has learned."""
 
@@ -48,6 +51,9 @@ def delete_old_records(database: Database, days: int) -> int:
     deleted += OutsideRepository(database).delete_before(cutoff)
     feedback = cutoff if days < 0 else datetime.now(UTC) - timedelta(days=FEEDBACK_DAYS)
     deleted += FeedbackRepository(database).delete_before(feedback)
+    index = SearchRepository(database)
+    old = datetime.now(UTC) - timedelta(days=SEARCH_DAYS)
+    deleted += index.delete_all() if days < 0 else index.delete_before(old)
     notes = NoteRepository(database)
     deleted += notes.delete_all() if days < 0 else notes.delete_expired(datetime.now(UTC))
     database.compact()  # always, in case an earlier start stopped before it got here

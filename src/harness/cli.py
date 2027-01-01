@@ -42,6 +42,7 @@ from harness.agents.reply import (
     is_withheld,
 )
 from harness.agents.run import AgentOutputError, Run
+from harness.agents.search import NOTHING_FITS, SearchOutputError, answer_from_search
 from harness.agents.slack import SlackOutputError
 from harness.agents.summary import SummaryOutputError
 from harness.api.dashboard import serve
@@ -122,7 +123,10 @@ from harness.env import load_env
 from harness.llm import LlmSettings, LocalEmbedder, ModelCallError, RunLimitError
 from harness.llm.setup import ModelSetup
 from harness.memory import ChatMemory, NoteBook, NoteError, wants_to_remember
+from harness.memory.library import MailShelf, NoteShelf, Shelf, SlackShelf
 from harness.memory.notes import for_chat
+from harness.memory.people import split_sender
+from harness.memory.search import DAY_CHOICES, SearchIndex
 from harness.notifications import NotificationError, can_notify, notify
 from harness.schemas import (
     MAX_GOAL_CHARS,
@@ -145,6 +149,7 @@ from harness.schemas import (
     SlackResult,
     Specialist,
 )
+from harness.schemas.search import FoundPassage, FoundPassages, SearchAnswer, SearchSource
 from harness.storage import (
     AuditRepository,
     BriefingRepository,
@@ -152,6 +157,7 @@ from harness.storage import (
     Database,
     FeedbackRepository,
     OutsideRepository,
+    SearchRepository,
     SettingsRepository,
     TaskRepository,
     database_path,
@@ -203,6 +209,8 @@ CHAT_COMMANDS = (
     " deletes all saved chats."
 )
 MAX_REPLY_CHOICES = 15
+MAX_EXCERPT_CHARS = 200
+_SOURCES = {SearchSource.MAIL: "mail", SearchSource.SLACK: "Slack", SearchSource.NOTE: "note"}
 _NOT_READ = "{} more emails were not looked at. A name or topic finds older ones."
 MAX_SHOWN_CHARS = 1500
 """Of the email that is answered. The user can read the rest in Gmail."""
@@ -236,6 +244,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--reply",
         action="store_true",
         help="draft an answer to an email, for you to copy; the question is then a name or topic to find it",
+    )
+    mode.add_argument(
+        "--search",
+        action="store_true",
+        help="find an answer in your mail, Slack and notes by meaning; switch it on in Search on the home page first",
     )
     mode.add_argument("--news", action="store_true", help="show AI news headlines and summaries")
     mode.add_argument(
@@ -327,11 +340,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--briefing takes no question")
         with _quiet_adk():
             return _run(None, fake=args.fake)
+    if args.search and not (args.question or "").strip():
+        parser.error("--search needs a question")
     question: str = (DEFAULT_QUESTION if args.question is None else args.question).strip()
     if not 0 < len(question) <= MAX_GOAL_CHARS:
         parser.error(f"the question must have 1 to {MAX_GOAL_CHARS} characters")
 
     with _quiet_adk():
+        if args.search:
+            return _search(question, fake=args.fake)
         return _run(question, fake=args.fake)
 
 
@@ -435,6 +452,10 @@ def _sign_out_of_slack() -> int:
     except SlackError as error:
         return _fail(f"{error}.")
     print("Signed out. The Slack sign-in is deleted from this computer.")
+    if not _forget_search(SearchSource.SLACK):
+        print(
+            "What was saved for the search could not be deleted. Switch search off on the home page."
+        )
     if not told_slack:
         print("Slack could not be told. Remove the app in Slack under Settings, Manage apps.")
     return 0
@@ -523,14 +544,26 @@ def _sign_out() -> int:
     return 0
 
 
+def _forget_search(source: SearchSource) -> bool:
+    try:
+        load_env()
+        path = database_path()
+        if path.exists():
+            SearchRepository(Database(path)).delete_source(source)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error):
+        return False
+    return True
+
+
 def _forget_feedback() -> bool:
-    """What was learned from the mail of this account."""
+    """What was learned from the mail of this account, and what the search knows of it."""
     try:
         load_env()
         path = database_path()
         if path.exists():
             database = Database(path)
             FeedbackRepository(database).delete_all()
+            SearchRepository(database).delete_source(SearchSource.MAIL)
             database.compact()
     except (OSError, ValueError, RuntimeError, sqlite3.Error):
         return False
@@ -635,6 +668,68 @@ def _run(question: str | None, *, fake: bool) -> int:
     _print(text)
     _print(f"\nRun {run_id}, saved in {database_path(made_up=fake)}")
     return 0
+
+
+def _shelves(run: Run, database: Database, token: AccessToken | None) -> list[Shelf]:
+    """What can be searched. `token` is None for made-up data."""
+    now = datetime.now().astimezone()
+    mail = GmailInbox(token) if token else FakeInbox.from_file(FAKE_INBOX, now)
+    shelves: list[Shelf] = [NoteShelf(NoteBook(database)), MailShelf(mail)]
+    return [*shelves, SlackShelf(run.workspace)] if run.workspace else shelves
+
+
+def _search(question: str, *, fake: bool) -> int:
+    if (ready := _prepare(fake=fake)) is None:
+        return 1
+    settings, database = ready
+    token = None if fake else AccessToken(WindowsSignInStore())
+    run = _new_run(settings, database, token)
+    index = SearchIndex(database, LocalEmbedder(settings, AuditRepository(database)))
+    if fake and not index.days:
+        index.turn_on(DAY_CHOICES[0])
+    if not index.days:
+        return _fail(
+            "Search is off. Switch it on in Search on the home page: uv run harness --home"
+        )
+    try:
+        shelves = _shelves(run, database, token)
+        print("Looking for what is new...", flush=True)
+        update = asyncio.run(index.update(shelves, run.now))
+        for source, error in update.problems.items():
+            print(f"Not up to date: {_SOURCES[source]}. {_explain(error)}")
+        print(f"Asking {settings.model}...\n", flush=True)
+        found, answer = asyncio.run(answer_from_search(run, question, index, shelves))
+    except KeyboardInterrupt:
+        return _fail(f"Stopped (run {run.run_id})")
+    except Exception as error:
+        return _fail(f"{_explain(error)} (run {run.run_id})")
+    _print(render_found(found, answer, run.now))
+    return 0
+
+
+def render_found(found: FoundPassages, answer: SearchAnswer, now: datetime) -> str:
+    """The answer, and the first words of each source."""
+    if not found.passages:
+        return "Nothing in your mail, Slack and notes fits this question."
+    used = [found.passages[number] for number in answer.used]
+    parts = [_line(answer.text) or NOTHING_FITS, *answer.warnings]
+    parts += [_render_passage(passage, now) for passage in used or found.passages]
+    parts += [
+        f'Read this one yourself: "{_line(found.passages[number].title)}" may have text that gives orders to an AI.'
+        for number in answer.doubtful
+    ]
+    if found.problems:
+        parts.append("Not everything could be read again just now.")
+    return "\n\n".join(parts)
+
+
+def _render_passage(passage: FoundPassage, now: datetime) -> str:
+    name, address = split_sender(passage.author)
+    who = f" from {_line(name or address)}" if passage.author else ""
+    return (
+        f"[{_SOURCES[passage.source]}] {_line(passage.title)}{who}, {describe_time(passage.happened_at, now)}\n"
+        f"  {textwrap.shorten(_line(passage.text), MAX_EXCERPT_CHARS)}"
+    )
 
 
 def _chat(*, fake: bool) -> int:
@@ -821,6 +916,8 @@ def _explain(error: Exception) -> str:
         return f"{error}."
     if isinstance(error, ChatOutputError):
         return f"The chat agent gave up: {error}"
+    if isinstance(error, SearchOutputError):
+        return f"The search agent gave up: {error}"
     if isinstance(error, ReplyOutputError):
         return f"The reply agent gave up: {error}"
     if isinstance(error, SummaryOutputError):
@@ -1188,6 +1285,10 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
         chosen = LlmSettings(**{**settings.model_dump(), "model": f"ollama_chat/{ai.model}"})
         return _new_run(with_options(chosen, desk.technical), database, token)
 
+    # Its model stays the one of the installation, because the index is made with it.
+    embedder = LocalEmbedder(settings, AuditRepository(database))
+    search_ai = ModelSetup(settings, on_ready=lambda: desk.update_search())
+    search_ai.model = settings.embed_model
     accounts = real_accounts(
         gmail=gmail,
         token=gmail_token,
@@ -1213,6 +1314,9 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                     explain=_explain,
                     fake_news=FAKE_NEWS if fake else None,
                     outside=_outside_news(database, fake=fake),
+                    search=SearchIndex(database, embedder),
+                    shelves=lambda: _shelves(new_run(), database, token),
+                    slack_pause_s=0 if fake else 60,
                     clean=lambda: _clean(database),
                     delete_records=partial(_delete_records, database, fake=fake),
                     accounts=fake_accounts(accounts) if fake else accounts,
@@ -1241,6 +1345,7 @@ def _home(*, fake: bool, opened: Callable[[str], None] | None = None) -> int:
                 test_notice=partial(_try_notice, notices) if can_notify() else None,
                 llm=settings,
                 ai=ai,
+                search_ai=search_ai,
                 pc=look_at_pc(),
                 save_model=partial(saved.set, CHOSEN_MODEL),
                 # Windows would start the real app, so made-up data does not offer it.

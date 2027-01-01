@@ -10,6 +10,7 @@ from harness.storage.feedback import FeedbackRepository
 from harness.storage.history import HistoryRepository, Search
 from harness.storage.notes import NoteRepository
 from harness.storage.outside import OutsideRepository
+from harness.storage.search import SearchRepository
 from harness.storage.settings import SettingsRepository
 from harness.storage.tasks import TaskRepository
 
@@ -24,6 +25,7 @@ __all__ = [
     "NoteRepository",
     "OutsideRepository",
     "Search",
+    "SearchRepository",
     "SettingsRepository",
     "TaskRepository",
     "database_path",

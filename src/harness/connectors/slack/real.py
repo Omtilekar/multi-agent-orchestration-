@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from html import unescape
@@ -133,6 +133,40 @@ class SlackWorkspace:
         self._read: dict[datetime, FoundConversations] = {}
         self._names: dict[str, str] = {}
         self._throttled = False
+        self._me = ""
+        self._members: dict[str, _Channel] = {}
+
+    def part(
+        self, conversation_id: str, start: datetime, end: datetime
+    ) -> SlackConversation | None:
+        self._throttled = False
+        if not self._me:
+            self._me = read(self._send, self._token, "auth.test", {}, _Me).user_id
+            self._members = {channel.id: channel for channel in self._channels()[0]}
+        channel_id, _, thread = conversation_id.partition(":")
+        channel = self._members.get(channel_id)
+        if channel is None:
+            return None
+        oldest, latest = f"{start.timestamp():.6f}", f"{end.timestamp():.6f}"
+        if thread:
+            page = self._thread(channel, thread, oldest, latest)
+        else:
+            page = self._history(channel, oldest, latest)
+        if self._throttled:
+            raise SlackBusyError
+        self._learn_names([(channel, page)])
+        return self._conversation(channel, thread, page, self._me)
+
+    def _learn_names(
+        self, pages: Sequence[tuple[_Channel, _Messages]], pool: ThreadPoolExecutor | None = None
+    ) -> None:
+        messages = [message for _, page in pages for message in page.messages]
+        people = {message.user for message in messages if message.user}
+        people |= {channel.user for channel, _ in pages if channel.user}
+        people |= {user for m in messages for user in re.findall(r"<@(\w+)", m.text)}
+        names = pool.map(self._name, people) if pool else map(self._name, people)
+        for user, name in zip(people, names, strict=True):
+            self._names[user] = name
 
     def read(self, since: datetime) -> FoundConversations:
         """The agent may ask again with other words or days, so this goes to Slack only for more days."""
@@ -187,12 +221,7 @@ class SlackWorkspace:
                 for (channel, message), page in zip(asked, threads, strict=True)
                 if page.messages
             ]
-            texts = [m.text for _, _, page in found for m in page.messages]
-            people = {m.user for _, _, page in found for m in page.messages if m.user}
-            people |= {channel.user for channel, _, _ in found if channel.user}
-            people |= {user for text in texts for user in re.findall(r"<@(\w+)", text)}
-            for user, name in zip(people, pool.map(self._name, people), strict=True):
-                self._names[user] = name
+            self._learn_names([(channel, page) for channel, _, page in found], pool)
 
         conversations = [
             conversation
@@ -224,20 +253,21 @@ class SlackWorkspace:
         channels.sort(key=lambda channel: channel.updated, reverse=True)
         return channels, bool(cursor)
 
-    def _history(self, channel: _Channel, oldest: str) -> _Messages:
+    def _history(self, channel: _Channel, oldest: str, latest: str = "") -> _Messages:
         """The newest messages, newest first."""
         params = {
             "channel": channel.id,
             "oldest": oldest,
-            "latest": f"{time.time():.6f}",  # without it, Slack may start from the oldest
+            "latest": latest or f"{time.time():.6f}",  # without it, Slack may start from the oldest
             "inclusive": "true",
             "limit": MAX_MESSAGES,
         }
         return self._messages("conversations.history", params)
 
-    def _thread(self, channel: _Channel, thread: str, oldest: str) -> _Messages:
+    def _thread(self, channel: _Channel, thread: str, oldest: str, latest: str = "") -> _Messages:
         """The first message of the thread, and the newest answers. Slack sends the oldest first."""
         params = {"channel": channel.id, "ts": thread, "oldest": oldest, "limit": MAX_MESSAGES}
+        params |= {"latest": latest} if latest else {}
         messages: list[_Message] = []
         for _ in range(_MAX_PAGES):
             page = self._messages("conversations.replies", params)

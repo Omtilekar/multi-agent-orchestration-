@@ -97,12 +97,12 @@ class ChatMemory:
         if recent and refers_back(question):
             query = f"{recent[-1].question}\n{question}"
         vectors = await self._embedder.embed([_AS_QUERY + query, *map(_as_document, new)])
-        wanted, *made = [_unit(vector) for vector in vectors]
+        wanted, *made = [unit(vector) for vector in vectors]
         added = {turn.id: vector.tobytes() for turn, vector in zip(new, made, strict=True)}
         if added:
             self._chats.save_vectors(model, added)
         scores = {
-            turn_id: _similarity(wanted, vector)
+            turn_id: similarity(wanted, vector)
             for turn_id, vector in (stored | added).items()
             if turn_id not in known
         }
@@ -115,12 +115,12 @@ def _as_document(turn: ChatTurn) -> str:
     return (_AS_DOCUMENT + "\n".join(part for part in parts if part))[:MAX_EMBEDDED_CHARS]
 
 
-def _unit(vector: Sequence[float]) -> array[float]:
+def unit(vector: Sequence[float]) -> array[float]:
     length = sqrt(sumprod(vector, vector)) or 1.0
     return array("f", [value / length for value in vector])
 
 
-def _similarity(one: array[float], stored: bytes) -> float:
+def similarity(one: array[float], stored: bytes) -> float:
     """The cosine, from -1 to 1. Vectors of another length cannot be compared."""
     other = array("f")
     if len(stored) != len(one) * one.itemsize:

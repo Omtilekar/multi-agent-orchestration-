@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 030 results page
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 030 results page, 036 search by meaning
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -49,6 +49,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
   33 to 34 of 36 others (34 to 35 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
 - The agents remember notes that the user saves (task 027, `harness.memory.notes`, ADR 0023): Memory page, a field in each open mail, and "Remember that ..." in the chat.
   `evals/memory.py` with Bonsai: 22 of 24 mails that a note should change right (12 without notes), 30 of 33 others (28 without). Not yet tried with real mail.
+- Search by meaning over mail, Slack and notes (task 036, ADR 0025): a Search page, off until the user switches it on, and `harness --search`. The index holds no text. `evals/search.py` with
+  Bonsai: right text in the first three for 22 of 24 questions (14 by equal words), 27 of 30 answers right. Not yet tried with real mail.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - `docs/results.md` has all test results of the agents with Bonsai, the version that they belong to, and what they do not show (task 030). Measured three times on `main`
@@ -63,6 +65,8 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - `harness.env.load_env()` reads `.env`; the shell wins. Each entry point must call it first.
 
 ## Known gaps
+- The search repeats a false payment claim of a mail as a fact. Code adds a note, but the critic misses some.
+- The search does not know the calendar, GitHub or attachments, and the chat does not use it yet. How long a year of real mail takes to index is not measured.
 - A note on something that the user has given up can take a mail on a similar topic off the important ones. It stays in the list.
 - Notes do not reach the search of the chat ("did my landlord write?"), the briefing or `--reply`.
 - The setup file is not signed, so Windows warns about it, and there is no public place to download it.

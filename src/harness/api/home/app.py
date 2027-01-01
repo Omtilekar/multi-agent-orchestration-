@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -13,7 +13,7 @@ from harness.agents.meetings import meeting_key
 from harness.agents.reply import is_withheld
 from harness.api.dashboard.app import FILES, Response
 from harness.api.dashboard.server import LocalServer
-from harness.api.home import engine, memory, outside, pages, profile, technical
+from harness.api.home import engine, memory, outside, pages, profile, search_page, technical
 from harness.api.home.accounts import Account
 from harness.api.home.agents import AgentPages
 from harness.api.home.desk import Desk
@@ -24,7 +24,7 @@ from harness.core.hardware import Pc
 from harness.core.windows_start import StartupError
 from harness.llm import LlmSettings
 from harness.llm.choices import CHOICES
-from harness.llm.setup import ModelSetup
+from harness.llm.setup import ModelSetup, Stage
 from harness.memory import NoteError
 from harness.memory.people import split_sender
 from harness.schemas import MAX_GOAL_CHARS, MAX_NOTE_CHARS, Card, Email, NewEvent, Verdict
@@ -50,6 +50,7 @@ class Home:
         test_notice: Callable[[], str] | None = None,
         llm: LlmSettings | None = None,
         ai: ModelSetup | None = None,
+        search_ai: ModelSetup | None = None,
         pc: Pc | None = None,
         save_model: Callable[[str], None] = lambda model: None,
         startup: profile.Startup | None = None,
@@ -58,7 +59,8 @@ class Home:
         """`copy` puts text on the clipboard of this PC. None if that does not work here. `test_notice` shows a
         pop-up and returns what to say about it, also None if there are none. `startup` is the
         choice to open with Windows, also None if there is none. `close` ends the app soon after the call.
-        `llm` are the settings of the installation, for the technical options."""
+        `llm` are the settings of the installation, for the technical options. `ai` gets the model of the agents, and
+        `search_ai` the small one of the search."""
         self._desk = desk
         self._copy = copy
         self._made_up = made_up
@@ -67,6 +69,7 @@ class Home:
         self._note = ""
         self._agents = AgentPages(desk.database, lambda: self._frame(pages.AGENTS_PATH))
         self._ai = ai
+        self._search_ai = search_ai
         self._pc = pc or Pc()
         self._save_model = save_model
         self._startup = startup
@@ -93,6 +96,8 @@ class Home:
                 | ["profile", "outside-ai"]
                 | ["profile", "outside-ai", "off"]
                 | ["profile", "memory", "save" | "delete" | "switch" | "forget"]
+                | ["search"]
+                | ["search", "on" | "off" | "download"]
                 | ["ai"]
                 | ["quit"]
                 | ["profile", _, "connect" | "cancel" | "disconnect"]
@@ -162,6 +167,12 @@ class Home:
             case ["agents", *_]:
                 text = "This page belongs to the technical mode. Switch that on in Profile."
                 return Response(200, self.message("Switched off", text))
+            case ["search"] if desk.finder:
+                state = self._search_ai.look() if self._search_ai else None
+                page = search_page.search_page(
+                    self._with_notice(search_page.PATH), desk.finder, state
+                )
+                return Response(200, page)
             case ["profile"]:
                 note, self._note = self._note, ""
                 page = profile.profile_page(
@@ -193,6 +204,9 @@ class Home:
             case ["mail", key] if email := desk.find_mail(key):
                 behind = _behind(parts.query)
                 first = not desk.was_opened(email)
+                frame, below = self._frame(behind), None
+                if behind == search_page.PATH and desk.finder:
+                    below = search_page.search_content(frame, desk.finder, None)
                 view = pages.OpenMail(
                     email,
                     None if is_withheld(email) else desk.summary(email),
@@ -200,8 +214,9 @@ class Home:
                     None if is_withheld(email) else desk.meetings(email),
                     can_copy=self._copy is not None,
                     slide_in=first,
+                    below=below,
                 )
-                return Response(200, pages.mail_page(self._frame(behind), view))
+                return Response(200, pages.mail_page(frame, view))
             case ["news", key] if headline := desk.find_headline(key):
                 desk.article(headline)
                 return Response(200, pages.news_page(self._frame("/news"), headline))
@@ -216,7 +231,10 @@ class Home:
                 card = form.get("card", "")
                 desk.refresh(Card(card) if card in desk.settings.cards else None)
                 back = form.get("back", "").removeprefix("/")
-                known = back in desk.settings.cards or f"/{back}" == pages.AGENTS_PATH
+                known = back in desk.settings.cards or f"/{back}" in (
+                    pages.AGENTS_PATH,
+                    pages.SEARCH_PATH,
+                )
                 return Response(303, location=f"/{back}" if known else "/")
             case ["profile"]:
                 settings = profile.read_settings(form, desk.settings)
@@ -273,6 +291,8 @@ class Home:
                 except OutsideAiError as error:
                     self._note = f"{error}."
                 return Response(303, location=outside.PATH)
+            case ["search", *action] if desk.finder:
+                return self._search(action, form)
             case ["ai"] if self._ai:
                 model = form.get("model")
                 offered = {self._ai.model, *(choice.name for choice in CHOICES)}
@@ -300,7 +320,7 @@ class Home:
                 return Response(303, location=f"{_behind(parts.query)}#mail-{key}")
             case ["mail", key, action] if email := desk.find_mail(key):
                 self._mail_action(email, action, form)
-                back = "?from=mails" if _behind(parts.query) == "/mails" else ""
+                back = pages.from_page(_behind(parts.query))
                 return Response(303, location=f"/mail/{key}{back}")
         text = "This is no longer here. Go back to the start."
         return Response(404, self.message("Not found", text))
@@ -334,6 +354,28 @@ class Home:
                 self._note = "Saved. The AI uses it from now on."
         desk.notes_changed()
         return Response(303, location=memory.PATH)
+
+    def _search(self, action: Sequence[str], form: Mapping[str, str]) -> Response:
+        """The question is in no address, because browsers save those."""
+        finder, days = self._desk.finder, search_page.read_days(form.get("days", ""))
+        if finder and not action:
+            if question := " ".join(form.get("question", "").split())[:MAX_GOAL_CHARS]:
+                finder.ask(question)
+        elif finder and action == ["off"]:
+            finder.turn_off()
+        elif action == ["download"]:
+            self._get_search_model()
+        elif finder and days:
+            self._get_search_model()
+            finder.turn_on(days)
+        else:
+            return Response(400, self.message("Not saved", "Choose one of the times."))
+        return Response(303, location=search_page.PATH)
+
+    def _get_search_model(self) -> None:
+        """Only if Ollama is there: the notice above the page leads to that."""
+        if self._search_ai and self._search_ai.check().stage is Stage.NO_MODEL:
+            self._search_ai.begin()
 
     def _llm_now(self) -> LlmSettings | None:
         """With the model that the user chose."""
@@ -429,8 +471,9 @@ def _after_agents(target: str) -> str:
 
 
 def _behind(query: str) -> str:
-    """The page under the open email. Only these two, so that no address can lead elsewhere."""
-    return "/mails" if dict(parse_qsl(query)).get("from") == "mails" else "/"
+    """The page under the open email. Only these, so that no address can lead elsewhere."""
+    named = f"/{dict(parse_qsl(query)).get('from', '')}"
+    return named if named in ("/mails", pages.SEARCH_PATH) else "/"
 
 
 def serve_home(home: Home, opened: Callable[[str], None]) -> None:

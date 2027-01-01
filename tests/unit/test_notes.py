@@ -10,6 +10,7 @@ import pytest
 from freezegun import freeze_time
 
 from harness.core.retention import delete_old_records
+from harness.core.rights import rights_of
 from harness.memory import NoteBook, NoteError, wants_to_remember
 from harness.memory.notes import (
     KEEP,
@@ -187,6 +188,7 @@ def test_only_the_page_and_the_commands_read_the_notes() -> None:
     allowed = {
         "memory/__init__.py",
         "memory/notes.py",
+        "memory/library.py",  # for the search of ADR 0025, see the test below
         "agents/reply.py",
         "agents/unconcerned.py",
         "api/home/app.py",
@@ -209,3 +211,16 @@ def test_only_the_page_and_the_commands_read_the_notes() -> None:
             ):
                 users.add(file.relative_to(source).as_posix())
     assert users <= allowed
+
+
+def test_only_the_search_reads_the_library() -> None:
+    """It holds notes, and the only agent that gets them from it has no tools (ADR 0025)."""
+    allowed = {"memory/search.py", "agents/search.py", "api/home/desk.py", "api/home/finder.py"}
+    source = PROJECT_ROOT / "src" / "harness"
+    users = {
+        file.relative_to(source).as_posix()
+        for file in source.rglob("*.py")
+        if "harness.memory.library" in file.read_text(encoding="utf-8")
+    }
+    assert users - {"cli.py"} <= allowed
+    assert not rights_of("search").tools

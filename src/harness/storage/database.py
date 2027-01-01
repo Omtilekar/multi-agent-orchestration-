@@ -145,6 +145,27 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         ) STRICT
         """,
     ),
+    (
+        """
+        CREATE TABLE search_documents (
+            source TEXT NOT NULL,
+            id TEXT NOT NULL,
+            happened_at TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            PRIMARY KEY (source, id)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE search_passages (
+            source TEXT NOT NULL,
+            document_id TEXT NOT NULL,
+            number INTEGER NOT NULL,
+            vector BLOB NOT NULL,
+            words BLOB NOT NULL,
+            PRIMARY KEY (source, document_id, number)
+        ) STRICT
+        """,
+    ),
 )
 
 

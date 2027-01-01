@@ -19,6 +19,8 @@ Setup for the user: [gmail-setup.md](gmail-setup.md). Why there is no client lib
 - `real.py` searches the inbox only, not spam, trash or archived mail. It reads the 50 newest matches and reports the IDs
   of the others (at most 450). If there are more than 50, mail that Gmail sorted as promotions comes last. Each of the model's words is quoted, so it cannot act as a Gmail operator. Gmail
   matches whole words, while the made-up inbox also matches parts of words.
+- For the search by meaning, `real.py` also lists all mail of the chosen time, archived and sent mail too, but no adverts, drafts, spam or trash (at most 20,000), and
+  reads single mails by ID. Agents have no tool for that.
 - `message.py` works out who is behind an email: `advertising` if Gmail put it in promotions, `bulk` if it has an
   unsubscribe header or comes from a social site, `automated` if it comes from a no-reply address, else `person`. Mail from a
   discussion list counts as `person`. It prefers the plain text of an email, else turns its HTML into text without hidden parts. Attachments
@@ -32,6 +34,7 @@ Setup for the user: [slack-setup.md](slack-setup.md). Why it is built this way: 
 - `auth.py` signs in and out with PKCE, without a client secret. The token is in Windows Credential Manager.
 - `real.py` reads the newest 200 messages of at most 45 conversations, direct messages first but channels too, and at most 40 threads with new
   answers. It turns Slack's codes for people, channels and links into plain names. Files are only mentioned.
+- For the search by meaning, `real.py` also reads one day of one conversation (`part`).
 - `tools.py` looks for the words on this PC and shows the model at most 10 messages per conversation. What concerns the user
   gets the text budget first: direct messages, and conversations that mention the user.
 

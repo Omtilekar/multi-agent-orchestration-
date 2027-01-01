@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from harness.schemas import FoundConversations
+from harness.schemas import FoundConversations, SlackConversation
 
 
 class SlackError(Exception):
@@ -21,4 +21,11 @@ class Workspace(Protocol):
 
     def read(self, since: datetime) -> FoundConversations:
         """Every conversation of the user with a message since then. Runs in a worker thread."""
+        ...
+
+    def part(
+        self, conversation_id: str, start: datetime, end: datetime
+    ) -> SlackConversation | None:
+        """The messages of one conversation from `start` until before `end`, for the search. A thread also has its
+        first message, whenever that was. None if there is nothing, or the user can no longer read it."""
         ...

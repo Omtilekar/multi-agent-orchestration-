@@ -4,7 +4,7 @@
 
 ## Boundary
 Personal data (email, messages, calendar, memory, briefings) is processed only by the local Ollama
-model. Gmail itself receives the search words of each search. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
+model. Gmail itself receives the search words of each search, except those of the search by meaning. Slack receives none, only which channels are read. Google Calendar receives the title, day and times of a meeting that you add. GitHub receives your token, your account name, names of your repositories and the start of the period. The news sites receive plain requests for their public
 feeds and for the articles the user opens, or that fit the user's question, and nothing else. The AI of another company receives a public news article only, and only after the user has connected one with an API key (ADR 0021).
 
 ## Permissions (V1)
@@ -64,6 +64,9 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | An email that uses a note to stay unseen | Nothing is hidden. A mail that a note rules out only loses its mark as important, stays in the list and says why. The relevance agent has no tools, sees only notes and mails that were important, and answers with numbers |
 | A note reaching Google or a news site | Agents that search, the planner, the news agents and the outside AI get none. A test notices other code that reads them |
 | An email that teaches the AI something wrong | Only a click of the user makes a correction. The matching agent has no tools, sees only subjects of marked mails and new mail of the same sender, in labelled blocks, and answers with numbers. It sees no mail with a known order to an AI, and none that the critic doubted. The worst case is a wrongly marked mail, and only of a sender that the user has marked before |
+| The search index giving away mail or messages | It holds no text: only vectors, marks of words made with a key, IDs and times. That is not anonymous: somebody with the file, which also holds the key, could guess topics and test for single words. It is off until the user switches it on. Switching it off, disconnecting an account and "Delete what is saved" delete it |
+| The question of a search by meaning reaching Google or Slack | It is compared on this PC. Google and Slack only see which mails and days are read again. For the index, the app reads all mail of the chosen time except adverts, drafts, spam and the trash, so also archived and sent mail |
+| An email that steers an answer of the search | One with a known order to an AI is not in the index. The search agent has no tools and sees only the passages that fit, in labelled blocks. The critic agent looks for others and adds a note, code checks numbers, and every answer shows its sources. A false statement in a mail can still become the answer |
 | Text of one email in the reply to another one | No model sees an earlier reply. Code takes the greeting, a closing of at most three words and a name, and whether the user writes short forms such as "I'll". A whole greeting is used again only for the same address and the same name, and a closing only after two people got it |
 | A form sent by another website to the home page | The cookie with the key is only sent by the page itself (`SameSite=Strict`), and other host names are refused. No form can send or change mail, messages or repositories: the ones on the Profile page only start a sign-in or end one, and one in an open mail adds one of the times that were found in that mail to the calendar |
 | The Agents tab shows past runs on the home page | Only in the technical mode, with the same server, key and rules as the dashboard, and it only reads. An address holds a run ID or a code for the search words, never the words. The simple mode is there for ease and protects nothing: anyone at the page can switch |
@@ -88,6 +91,9 @@ deletes the notes, disconnecting Gmail keeps them. An answer in the chat can hav
 What the user corrects on the home page is kept in the table `feedback`, only on this PC, for 180 days and at most 1000 entries (ADR 0022): a mail marked as important or not, a rated summary with its text, and a
 reply that was copied, as the AI wrote it and as the user copied it. Each has the address of the sender, the subject and the ID of the mail, but never the mail itself. "Learn from my corrections" on the Profile page
 switches this off, and "Forget all of it", "Delete what is saved", disconnecting Gmail and `harness --logout gmail` delete it. Connecting another Gmail account without disconnecting the first one does not. No outside AI gets any of it.
+
+The search by meaning (ADR 0025) keeps its index in the tables `search_documents` and `search_passages`, if it is switched on: no text, but vectors and keyed marks of words, with the ID and time of
+each mail, day of a Slack conversation and note, for as many days as the user chose. The questions are in the list of tasks, like all others, and the answers are only in memory.
 
 Other reply drafts, those of `--reply` and `/reply`, and the ideas for all of them are never stored. The home page keeps emails, messages, calendar events, summaries and drafts in memory until it is closed,
 and forgets an email older than the chosen number of days at the next refresh, unless you drafted a reply to it.

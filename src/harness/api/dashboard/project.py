@@ -116,6 +116,7 @@ AGENT_NAMES = {
     "relevance": "Relevance agent",
     "meetings": "Meeting agent",
     "memory": "Memory agent",
+    "search": "Search agent",
     "calendar": "Google Calendar",
     "github": "GitHub update",
 }

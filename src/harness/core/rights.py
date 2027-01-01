@@ -30,6 +30,9 @@ RIGHTS = {
     "reply": Rights(
         reads="The one mail that you answer, what you type, and your notes about replies and the sender"
     ),
+    "search": Rights(
+        reads="Your question, and the parts of your mail, Slack messages and notes that fit it best"
+    ),
     "memory": Rights(reads="The one mail that you want a note from"),
     "meetings": Rights(reads="One mail at a time"),
     "news": Rights(reads="Public news, and your question about it"),

@@ -26,6 +26,8 @@ from harness.schemas import Email, FoundEmails
 MAX_LOADED = 50
 """Emails read per search. More would rarely fit the model's context, and Gmail limits the rate."""
 _MAX_LISTED = 500  # the most that Gmail lists at once
+MAX_ARCHIVE = 20_000
+"""Emails in the search index."""
 _PARALLEL = 5
 
 
@@ -39,6 +41,7 @@ class _ListPage(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
 
     messages: list[_Listed] = []
+    nextPageToken: str = ""  # noqa: N815  (Google's name)
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,29 @@ class GmailInbox:
             adverts_not_loaded=[email_id for email_id in missed if email_id in adverts],
         )
 
+    def ids(self, since: datetime) -> list[str]:
+        """Also archived and sent mail. Gmail leaves out spam and the trash by itself."""
+        found: list[str] = []
+        page_token = ""
+        while len(found) < MAX_ARCHIVE:
+            params = {
+                "q": f"-category:promotions -in:drafts -in:chats {gmail_query([], since)}",
+                "maxResults": _MAX_LISTED,
+                "fields": "messages/id,nextPageToken,resultSizeEstimate",
+                **({"pageToken": page_token} if page_token else {}),
+            }
+            page = _parse_list(get_json(self._send, self._token.get(), "messages", params))
+            found += [message.id for message in page.messages]
+            page_token = page.nextPageToken
+            if not page_token:
+                break
+        return found[:MAX_ARCHIVE]
+
+    def load(self, ids: Sequence[str]) -> list[Email]:
+        """Not kept in memory, because it can be a year of mail."""
+        with ThreadPoolExecutor(_PARALLEL) as pool:
+            return [email for email in pool.map(self._fetch, ids) if isinstance(email, Email)]
+
     def _list(
         self, words: Sequence[str], since: datetime, unread_only: bool, *labels: str
     ) -> list[str]:
@@ -87,29 +113,38 @@ class GmailInbox:
             # The second one is always there: without it, no match could mean an empty answer.
             "fields": "messages/id,resultSizeEstimate",
         }
-        answer = get_json(self._send, self._token.get(), "messages", params)
-        if not answer.strip():
-            return []
-        try:
-            return [message.id for message in _ListPage.model_validate_json(answer).messages]
-        except ValidationError as error:
-            raise GmailAnswerUnreadableError(f"list, {describe(error)}") from None
+        page = _parse_list(get_json(self._send, self._token.get(), "messages", params))
+        return [message.id for message in page.messages]
 
     def _get(self, email_id: str) -> Email | _Unreadable | None:
         """None if the email was deleted in the meantime."""
         if email_id not in self._read:
-            params = {"format": "full", "fields": "id,internalDate,labelIds,snippet,payload"}
-            path = f"messages/{email_id}"
-            try:
-                answer = get_json(self._send, self._token.get(), path, params)
-            except NotFoundError:
-                return None
-            try:
-                self._read[email_id] = GmailMessage.model_validate_json(answer).to_email()
-            except Exception as error:  # a broken email must not hide the others
-                self.problems[f"email, {describe(error)}"] += 1
-                return _Unreadable(email_id)
+            email = self._fetch(email_id)
+            if not isinstance(email, Email):
+                return email
+            self._read[email_id] = email
         return self._read[email_id]
+
+    def _fetch(self, email_id: str) -> Email | _Unreadable | None:
+        params = {"format": "full", "fields": "id,internalDate,labelIds,snippet,payload"}
+        try:
+            answer = get_json(self._send, self._token.get(), f"messages/{email_id}", params)
+        except NotFoundError:
+            return None
+        try:
+            return GmailMessage.model_validate_json(answer).to_email()
+        except Exception as error:  # a broken email must not hide the others
+            self.problems[f"email, {describe(error)}"] += 1
+            return _Unreadable(email_id)
+
+
+def _parse_list(answer: bytes) -> _ListPage:
+    if not answer.strip():
+        return _ListPage()
+    try:
+        return _ListPage.model_validate_json(answer)
+    except ValidationError as error:
+        raise GmailAnswerUnreadableError(f"list, {describe(error)}") from None
 
 
 def gmail_query(words: Sequence[str], since: datetime) -> str:

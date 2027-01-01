@@ -126,7 +126,7 @@ class SlackTools:
         """Also why a message in it is withheld, if one is, and whether one may give orders to an AI."""
         messages = conversation.messages
         chosen = _chosen(conversation, wanted)
-        name = _name(conversation.name)
+        name = author_name(conversation.name)
         reasons = [why_it_gives_orders(f"{message.author}\n{message.text}") for message in chosen]
         shown = [message for message, why in zip(chosen, reasons, strict=True) if why is None]
         lines = [
@@ -151,7 +151,7 @@ class SlackTools:
         return view, orders, may_give_orders_to_an_ai(together)
 
     def _line(self, message: SlackMessage) -> str:
-        author = "You (the user)" if message.from_user else _name(message.author)
+        author = "You (the user)" if message.from_user else author_name(message.author)
         text = " ".join(visible(message.text)[:MAX_MESSAGE_CHARS].split())
         return f"[{self._time(message)}] {author}: {text}"
 
@@ -159,7 +159,7 @@ class SlackTools:
         return f"{message.sent_at.astimezone(self.now.tzinfo):%a %Y-%m-%d %H:%M}"
 
 
-def _name(text: str) -> str:
+def author_name(text: str) -> str:
     """On one line and without brackets, so that nobody can call themselves "You (the user)"."""
     kept = re.sub(r"[()\[\]:]", " ", unicodedata.normalize("NFKC", visible(text)))
     return " ".join(kept.split())[:MAX_NAME_CHARS] or "somebody"
