@@ -16,6 +16,7 @@ from harness.agents.lessons import SUMMARY_LENGTHS
 from harness.agents.reply import is_withheld, whole_view
 from harness.agents.run import AgentOutputError, Run
 from harness.connectors.gmail.tools import visible
+from harness.core.answers import has_new_payment_details
 from harness.core.injection import may_give_orders_to_an_ai
 from harness.llm import run_context
 from harness.schemas import CriticFlagKind, Email, EmailSummary, SummaryReport, TaskStatus
@@ -27,6 +28,7 @@ RESERVED_TOKENS = 1600
 MAX_SUMMARY_CHARS = 700
 WITHHELD_NOTE = "This email gives orders to an AI, so it is not summed up. Read it with care."
 NUMBER_NOTE = "A number in the summary is not in the email. Check it."
+PAYMENT_NOTE = "This email is about new payment details. Before you pay, call the sender on a number that you already have."
 CUT_NOTE = "The email is long: only its first part was summed up."
 
 _ANY_TAG = re.compile(r"untrusted_\w+", re.IGNORECASE)
@@ -84,6 +86,8 @@ async def _summarize(run: Run, email: Email, length: str, wrong: str, notes: str
         MAX_OUTPUT_TOKENS,
     )
     warnings = [CUT_NOTE] if view.cut else []
+    if has_new_payment_details(f"{email.subject}\n{email.body}"):
+        warnings.append(PAYMENT_NOTE)
     # The check during sorting saw less of the email, or none of it.
     in_doubt = may_give_orders_to_an_ai(f"{email.subject}\n{email.body}")
     doubtful, problems = await find_orders(run, [view], {1} if in_doubt else set())

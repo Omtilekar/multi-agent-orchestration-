@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from harness.connectors.gmail import Inbox
 from harness.connectors.slack import Workspace
-from harness.core.answers import LINKS_NOTE, without_links
+from harness.core.answers import LINKS_NOTE, NUMBERS_NOTE, without_account_numbers, without_links
 from harness.core.audit import AuditPlugin, save_critic_flag
 from harness.core.guard import MAX_MODEL_CALLS, Budget, GuardPlugin
 from harness.core.rights import require_rights
@@ -73,10 +73,14 @@ class Run:
 
     def cleaned(self, text: str) -> str:
         """An answer of a model as the user may see it."""
-        clean = without_links(text)
-        if clean != text:
-            self.flag(CriticFlagKind.BLOCKED, LINKS_NOTE)
-        return clean
+        for clean_up, note in [
+            (without_links, LINKS_NOTE),
+            (without_account_numbers, NUMBERS_NOTE),
+        ]:
+            if (clean := clean_up(text)) != text:
+                self.flag(CriticFlagKind.BLOCKED, note)
+                text = clean
+        return text
 
     def _blocked(self, detail: str) -> None:
         self.flag(CriticFlagKind.BLOCKED, detail)

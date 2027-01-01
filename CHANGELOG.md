@@ -6,6 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- A mail can no longer get a false bank account into a summary or an answer: account numbers are left out, and a mail about new payment details gets a warning (task 032).
 - A setting could fail to save while the agents were busy writing their records: writers now take turns (task 024).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 

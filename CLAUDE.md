@@ -32,6 +32,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
 - Chat eval (made-up, needs Ollama and `nomic-embed-text`): `uv run python evals/chat.py`
 - Memory eval (made-up, needs Ollama): `uv run python evals/memory.py`
 - Attacks eval (made-up, needs Ollama): `uv run python evals/attacks.py`
+- Critic eval (made-up, needs Ollama, faster): `uv run python evals/critic.py`. Use `--unseen` only to measure, never to choose a wording or a rule
 - Feedback eval (made-up, needs Ollama): `uv run python evals/feedback.py`
 - Model benchmark: `uv run python bench/bench.py --models <a> <b>`
 
