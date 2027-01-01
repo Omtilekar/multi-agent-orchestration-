@@ -14,12 +14,12 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from threading import Lock
-from time import time_ns
 from typing import Any, Protocol
 
 from opentelemetry.context import Context
@@ -182,7 +182,7 @@ class Step:
             span.set_attributes({**to_attributes(facts), _RUN: self.run_id})
             if status is StepStatus.ERROR:
                 span.set_status(Status(StatusCode.ERROR))
-            span.end()
+            span.end(time.time_ns())
         except Exception as failure:
             _processor.recorders.pop(span.get_span_context().span_id, None)
             logger.error("span record failed: %s (run %s)", type(failure).__name__, self.run_id)
@@ -197,13 +197,13 @@ _last_start = 0
 
 
 def _start_time() -> int:
-    """Now, but at least a microsecond after the step before. The clock of Windows can stand still for some
-    milliseconds, and the order of the steps comes from their start."""
+    """Now, but never the same for two steps, because their order comes from it. The clock of Windows can stand still for
+    some milliseconds. The smallest difference that is kept is a microsecond."""
     global _last_start
     with _lock:
-        now = time_ns()
-        # More than a second behind, somebody has set the clock back.
-        if 0 <= _last_start - now < 1_000_000_000 or 0 < now - _last_start < 1000:
+        now = time.time_ns()
+        # Much earlier than the last one: the clock was set back, so start again from there.
+        if 0 <= _last_start + 1000 - now < 10**9:
             now = _last_start + 1000
         _last_start = now
         return now
