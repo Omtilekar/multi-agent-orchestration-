@@ -23,6 +23,8 @@
 | Types | `uv run mypy` |
 | Everything | `uv run pre-commit run --all-files` |
 
+The evals in `evals/` need Ollama too. Their commands and last results are in [results.md](results.md): update that page after each run that counts.
+
 ## The setup file for Windows
 `packaging/windows/build.ps1` makes `dist/My-day-setup.exe` with Inno Setup. CI does the same for each pull request that changes it (workflow **Windows setup file**):
 it installs the file, opens the made-up page, updates and uninstalls it. The file is then at the end of the page of that run, for 14 days.
