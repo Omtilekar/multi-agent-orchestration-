@@ -175,7 +175,16 @@ def test_the_database_holds_no_text(index: SearchIndex, database: Database) -> N
     talk = FakeWorkspace([conversation("The banner is green")])
     update(index, shelf(LEASE), SlackShelf(talk))
     stored = b"".join(file.read_bytes() for file in database.path.parent.iterdir())
-    for word in (b"rent", b"contract", b"June", b"Maria", b"homes.example", b"Hello", b"banner"):
+    # Not "rent" alone: it is a part of the column name "parent_id".
+    for word in (
+        b"rent contract",
+        b"contract",
+        b"June",
+        b"Maria",
+        b"homes.example",
+        b"Hello",
+        b"banner",
+    ):
         assert word not in stored
     assert b"lease" in stored, "the ID, so the check can fail"
 

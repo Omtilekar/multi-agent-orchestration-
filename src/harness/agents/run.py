@@ -23,10 +23,16 @@ from harness.core.audit import AuditPlugin, save_critic_flag
 from harness.core.guard import MAX_MODEL_CALLS, Budget, GuardPlugin
 from harness.core.rights import require_rights
 from harness.core.task_board import TaskBoard
+from harness.core.tracing import Step, begin, turn
 from harness.llm import LlmSettings, LocalLlm, ModelCallError, RunLimitError
-from harness.schemas import CriticFlag, CriticFlagKind, Task, TaskStatus
+from harness.schemas import CriticFlag, CriticFlagKind, StepKind, StepStatus, Task, TaskStatus
 from harness.storage import AuditRepository
 
+STEP_STATUS = {
+    TaskStatus.DONE: StepStatus.OK,
+    TaskStatus.PARTIAL: StepStatus.PARTIAL,
+    TaskStatus.CANCELLED: StepStatus.CANCELLED,
+}
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
 
@@ -47,6 +53,7 @@ class Run:
     workspace: Workspace | None = None
     """None if the user has not connected Slack."""
     _open: dict[str, Task] = field(default_factory=dict, init=False)
+    _steps: dict[str, Step] = field(default_factory=dict, init=False)
     _budget: Budget = field(default_factory=Budget, init=False)
 
     def begin(self, agent: str, goal: str) -> None:
@@ -58,8 +65,10 @@ class Run:
             task = self.board.add(self.run_id, agent, goal)
             self.board.start(task.id)
             self._open[agent] = task
+            self._steps[agent] = begin(self.audit, self.run_id, StepKind.AGENT, agent)
 
     def end(self, agent: str, status: TaskStatus, error_type: str | None = None) -> None:
+        self._steps.pop(agent).end(STEP_STATUS.get(status, StepStatus.ERROR), error_type)
         self.board.finish(self._open.pop(agent).id, status, error_type)
 
     def end_all(self, status: TaskStatus, error_type: str | None = None) -> None:
@@ -105,6 +114,12 @@ class Run:
     async def ask(self, root: LlmAgent | Workflow, message: str) -> str:
         """Run in a new session, so nothing of earlier answers fills the context. Returns the answer,
         without the code fence that models like to put around JSON."""
+        if isinstance(root, Workflow):  # its agents are the steps, not the graph around them
+            return await self._ask(root, message)
+        with turn(self.audit, self.run_id, root.name):
+            return await self._ask(root, message)
+
+    async def _ask(self, root: LlmAgent | Workflow, message: str) -> str:
         output = root.output_schema if isinstance(root, LlmAgent) else None
         guard = GuardPlugin(self._blocked, output if isinstance(output, type) else None)
         plugins = [AuditPlugin(self.audit), guard]

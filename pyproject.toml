@@ -12,6 +12,9 @@ dependencies = [
     "google-adk==2.17.1",
     "litellm>=1.114",
     "mcp>=2.4,<3",
+    # Already installed for ADK. Traces are made with a provider of our own and stay on the PC (ADR 0026).
+    "opentelemetry-api>=1.40,<2",
+    "opentelemetry-sdk>=1.40,<2",
     "pydantic>=2.10",
 ]
 

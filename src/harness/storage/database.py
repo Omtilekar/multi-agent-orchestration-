@@ -166,6 +166,27 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         ) STRICT
         """,
     ),
+    (
+        """
+        CREATE TABLE spans (
+            id INTEGER PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            span_id TEXT NOT NULL,
+            parent_id TEXT,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            agent TEXT,
+            status TEXT NOT NULL,
+            error_type TEXT,
+            waited_s REAL,
+            prompt_tokens INTEGER,
+            output_tokens INTEGER,
+            started_at TEXT NOT NULL,
+            ended_at TEXT NOT NULL
+        ) STRICT
+        """,
+        "CREATE INDEX spans_run ON spans (run_id)",
+    ),
 )
 
 

@@ -521,3 +521,25 @@ def test_the_overview_agrees_with_the_documents() -> None:
     )
     for result in RESULTS:
         assert f"{result.right} of {result.total}" in decisions
+
+
+def test_a_run_shows_its_trace_and_gives_it_as_a_file(demo: DashboardServer) -> None:
+    browser = Browser(demo)
+    runs = browser.search("runs", SHOWCASE.question)
+    [address, *_] = re.findall(r'href="(/runs/\w+)"', browser.get(runs))
+    text = browser.get(address)
+    for shown in ("Where the time went", "Step by step", "By agent", "Turn 2", "search_emails"):
+        assert shown in text
+    assert f'href="{address}/trace.json"' in text
+    response, file = browser.send("GET", f"{address}/trace.json")
+    assert response.headers["Content-Disposition"] == 'attachment; filename="trace.json"'
+    assert SHOWCASE.question not in file and "invoke_agent email" in file
+    assert browser.send("GET", "/runs/none/trace.json")[0].status == 404
+
+
+def test_a_run_from_before_there_were_traces_shows_its_tasks(
+    made_up: MadeUpHistory, browser: Browser
+) -> None:
+    made_up.task("r", datetime.now(UTC) - timedelta(minutes=1))
+    text = browser.get("/runs/r")
+    assert "Step by step" in text and "Where the time went" not in text

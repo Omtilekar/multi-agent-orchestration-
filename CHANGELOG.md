@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - An answer about email no longer fails when the model names the kind of sender as its category (task 014).
 
 ### Added
+- Step-by-step traces: the page of a run shows every step of each agent with its time and tokens, where the time went, and the sums of each agent. A trace can be saved
+  as an OpenTelemetry file. It holds no text, and nothing is sent anywhere (task 037).
 - Search by meaning: ask your own mail, Slack and notes a question in your own words, and get an answer with its sources. A Search page, off until you switch it
   on, and `harness --search`. It keeps no text, only numbers that stand for it, and only on the PC (task 036).
 - docs/results.md: one page with all test results of the agents, good and weak, how to repeat them and how far to trust them (task 030).

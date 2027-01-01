@@ -17,7 +17,7 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 
 from harness.llm import LlmSettings, LocalLlm, ModelCallError
-from harness.schemas import ModelCallRecord
+from harness.schemas import ModelCallRecord, SpanRecord
 
 PROMPT = "prompt-fixture-7f3a"
 ANSWER = {
@@ -33,6 +33,9 @@ ANSWER = {
 
 class NullRecorder:
     def record(self, call: ModelCallRecord) -> None:
+        pass
+
+    def record_span(self, span: SpanRecord) -> None:
         pass
 
 

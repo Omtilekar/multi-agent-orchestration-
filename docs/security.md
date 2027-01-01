@@ -78,6 +78,7 @@ feeds and for the articles the user opens, or that fit the user's question, and 
 | A name in a pop-up that acts as a command | The text reaches PowerShell only through environment variables, and is set as plain text |
 | A changed setup file | It is not signed, so nobody can check who made it: only use one that comes straight from this project. It holds the exact packages of `uv.lock`, compared with their hashes. winget checks the download of Ollama |
 | The app running without a window | It opens only for the icon or, if the user chose so, for the start of Windows. The page and the uninstaller close it. The signals between two starts hold no data, and any program of the same Windows user could send them: they can only show the page to the user, or close the app |
+| Prompts or mail in a trace | Traces hold only names from our code, times, token counts and error classes, and stay in the database. ADK and other libraries cannot write into them, and nothing sends them. The file that the user can save holds the same |
 | Secrets committed | gitleaks in pre-commit and CI; `.gitignore`; staged-file hook |
 | Personal data in logs | Log IDs and counts only; test that asserts fixture strings never appear in logs |
 | Email text in an error message | `ModelTool` replaces any exception of a tool with a `ToolError` that names only the tool and the exception class; tool names that the model made up are neither logged nor stored |

@@ -9,7 +9,17 @@ from datetime import UTC, date, datetime, timedelta
 from harness.api.dashboard.html import Markup, element, join
 from harness.api.dashboard.layout import agent_name, took
 from harness.api.dashboard.project import PARTS
-from harness.schemas import CallEntry, CallKind, DayCount, RunStatus, RunSummary, Task
+from harness.schemas import (
+    CallEntry,
+    CallKind,
+    DayCount,
+    RunStatus,
+    RunSummary,
+    SpanRecord,
+    StepKind,
+    StepStatus,
+    Task,
+)
 
 # ------------------------------------------------------------------------------ architecture
 
@@ -253,6 +263,43 @@ def timeline(run: RunSummary, tasks: Sequence[Task], calls: Sequence[CallEntry])
         class_="timeline",
         role="img",
         aria_label="Who worked when in this run",
+    )
+
+
+def shares(parts: Sequence[tuple[str, float]]) -> Markup:
+    """One bar, cut into the parts of a whole. The page says the numbers next to it."""
+    whole = sum(seconds for _, seconds in parts) or 1
+    pieces, x = [], 0.0
+    for kind, seconds in parts:
+        width = _PLOT * seconds / whole
+        pieces.append(
+            element("rect", x=round(x, 1), y=0, width=round(width, 1), height=20, class_=kind)
+        )
+        x += width
+    return element(
+        "svg", *pieces, viewBox=f"0 0 {_PLOT} 20", preserveAspectRatio="none", aria_hidden="true"
+    )
+
+
+def step_bar(span: SpanRecord, start: float, whole: float) -> Markup:
+    """When in the run a step was at work. The numbers are in the same row of the table."""
+    whole = whole or 1
+    failed = span.status is StepStatus.ERROR
+    kind = "model" if span.kind is StepKind.EMBEDDING else str(span.kind)
+
+    def bar(from_s: float, seconds: float, look: str) -> Markup:
+        width = max(_PLOT * seconds / whole, 3)
+        x = min(_PLOT * from_s / whole, _PLOT - width)
+        return element("rect", x=round(x, 1), y=0, width=round(width, 1), height=20, class_=look)
+
+    waited = min(span.waited_s or 0, span.seconds)
+    return element(
+        "svg",
+        bar(start, waited, "wait") if waited else None,
+        bar(start + waited, span.seconds - waited, "error" if failed else kind),
+        viewBox=f"0 0 {_PLOT} 20",
+        preserveAspectRatio="none",
+        aria_hidden="true",
     )
 
 

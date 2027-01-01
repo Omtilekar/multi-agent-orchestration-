@@ -15,8 +15,9 @@ import pytest
 from harness import cli
 from harness.agents.news import _clean
 from harness.connectors.gmail.google import GmailSignInNeededError
+from harness.core.traces import build_trace, to_otlp
 from harness.schemas import EmailCategory, FoundEmails, TaskStatus
-from harness.storage import AuditRepository, Database, TaskRepository
+from harness.storage import AuditRepository, Database, HistoryRepository, Search, TaskRepository
 
 BOTH = "What does the school want, and is there news about Quillmind?"
 EMAIL_PART, NEWS_PART = "What does the school want?", "Is there news about Quillmind?"
@@ -131,6 +132,42 @@ def test_a_question_for_both_agents_gets_two_parts(
         ("news", TaskStatus.PARTIAL),  # one made-up site does not answer
         ("news", TaskStatus.DONE),
     ]
+
+
+def test_the_trace_shows_every_step_and_holds_no_text(ollama: StubOllama, tmp_path: Path) -> None:
+    assert cli.main(["--fake", BOTH]) == 0
+    history = HistoryRepository(Database(tmp_path / "demo.db"))
+    [run] = history.runs(Search()).entries
+    spans = history.run_spans(run.run_id)
+    trace = build_trace(spans)
+    assert trace
+    assert [(step.depth, step.span.kind.value, step.span.name) for step in trace.steps] == [
+        (0, "agent", "planner"),
+        (1, "turn", "1"),
+        (2, "model", "fake"),
+        (0, "agent", "email"),
+        (1, "turn", "1"),
+        (2, "model", "fake"),
+        (2, "tool", "search_emails"),
+        (2, "model", "fake"),
+        (2, "tool", "set_model_response"),  # how ADK takes the answer
+        (1, "agent", "critic"),
+        (2, "turn", "1"),
+        (3, "model", "fake"),
+        (0, "agent", "news"),
+        (1, "tool", "list_headlines"),
+        (1, "turn", "1"),
+        (2, "model", "fake"),
+        (1, "tool", "read_article"),
+        (1, "agent", "news"),
+        (2, "turn", "1"),
+        (3, "model", "fake"),
+    ]
+    assert len([s for s in spans if s.kind.value == "model"]) == run.model_calls
+    assert len([s for s in spans if s.kind.value == "tool"]) == run.tool_calls
+    kept = (to_otlp(run.run_id, spans) + "".join(s.model_dump_json() for s in spans)).casefold()
+    for text in (*EMAIL_ONLY_TEXT, "Quillmind", "school", "fever", "http"):
+        assert text.casefold() not in kept
 
 
 def test_no_email_text_reaches_the_planner_the_news_agent_or_a_news_request(

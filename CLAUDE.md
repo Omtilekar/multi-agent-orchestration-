@@ -60,6 +60,7 @@ Ollama on one 8 GB GPU, SQLite. **Personal data never leaves the machine** (see 
   `schemas/` Pydantic messages, `api/` dashboard.
 - Every tool returns a Pydantic model. Every model output is validated against a schema.
 - An agent gets a tool only if `harness.core.rights` lists it, and what a model wrote for the user goes through `Run.cleaned` (ADR 0024).
+- A new kind of work in a run is a step in `harness.core.tracing` (ADR 0026): only our own names, times and counts in it, never text. Never make its provider global.
 - Core never imports UI or API code. Scheduler only enqueues jobs; no business logic in it.
 - Only `harness.agents.outside` may ask the AI of another company, and only about a public `Article` (ADR 0021). Never give it another input.
 

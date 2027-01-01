@@ -12,10 +12,11 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from pydantic import BaseModel, FiniteFloat
 
+from harness.core.tracing import begin
 from harness.llm.client import ModelCallError, ModelCallRecorder, current_run_id, record_call
 from harness.llm.gpu_lock import GPU_LOCK
 from harness.llm.settings import LlmSettings
-from harness.schemas import ModelCallRecord, ModelCallStatus
+from harness.schemas import ModelCallRecord, ModelCallStatus, StepKind, StepStatus
 
 TIMEOUT_S = 30
 
@@ -53,6 +54,7 @@ class LocalEmbedder:
         request = Request(  # noqa: S310
             self._url, json.dumps(body).encode(), {"Content-Type": "application/json"}
         )
+        step = begin(self._recorder, current_run_id(), StepKind.EMBEDDING, self.model)
         queued_at = time.perf_counter()
         started_at: float | None = None
         status, reply = ModelCallStatus.CANCELLED, None
@@ -69,6 +71,12 @@ class LocalEmbedder:
                     status, failure = ModelCallStatus.ERROR, ModelCallError(error)
         finally:
             ended_at = time.perf_counter()
+            step.end(
+                StepStatus(status),
+                failure.error_type if failure else None,
+                waited_s=(started_at or ended_at) - queued_at,
+                prompt_tokens=reply.prompt_eval_count if reply else None,
+            )
             record_call(
                 self._recorder,
                 ModelCallRecord(

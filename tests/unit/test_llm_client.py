@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from harness.llm import LlmSettings, LocalLlm, ModelCallError, run_context
 from harness.llm.gpu_lock import GPU_LOCK
-from harness.schemas import ModelCallRecord, ModelCallStatus
+from harness.schemas import ModelCallRecord, ModelCallStatus, SpanRecord
 
 MODEL = "ollama_chat/fake:8b"
 PROMPT = "prompt-fixture-7f3a"
@@ -35,6 +35,9 @@ class ListRecorder:
 
     def record(self, call: ModelCallRecord) -> None:
         self.calls.append(call)
+
+    def record_span(self, span: SpanRecord) -> None:
+        pass
 
 
 def message(
@@ -251,6 +254,9 @@ def test_model_reported_error_is_recorded(recorder: ListRecorder) -> None:
 def test_broken_recorder_neither_loses_the_answer_nor_hides_the_error() -> None:
     class BrokenRecorder(ListRecorder):
         def record(self, call: ModelCallRecord) -> None:
+            raise OSError("disk full")
+
+        def record_span(self, span: SpanRecord) -> None:
             raise OSError("disk full")
 
     assert asyncio.run(ask(make_llm(BrokenRecorder()))) == REPLY

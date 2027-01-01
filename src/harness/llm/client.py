@@ -17,10 +17,11 @@ from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from pydantic import PrivateAttr
 
+from harness.core.tracing import SpanRecorder, begin
 from harness.llm.gpu_lock import GPU_LOCK
 from harness.llm.settings import LlmSettings, require_local_model
 from harness.llm.tokenizer import use_bundled_tokenizers
-from harness.schemas import ModelCallRecord, ModelCallStatus
+from harness.schemas import ModelCallRecord, ModelCallStatus, StepKind, StepStatus
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ class CallBudget(Protocol):
     def spent(self, seconds: float) -> None: ...
 
 
-class ModelCallRecorder(Protocol):
+class ModelCallRecorder(SpanRecorder, Protocol):
     """Where call records go. In the harness this is `harness.storage.AuditRepository`."""
 
     def record(self, call: ModelCallRecord) -> None: ...
@@ -227,7 +228,9 @@ class LocalLlm(LiteLlm):
         output_tokens: int | None = None
         status = ModelCallStatus.ERROR
         error_type: str | None = None
-        queued_at = time.perf_counter()
+        name = model.removeprefix("ollama_chat/")
+        step = begin(self._recorder, current_run_id(), StepKind.MODEL, name)
+        begun_at = queued_at = time.perf_counter()
         started_at: float | None = None
         try:
             if self._budget:
@@ -276,6 +279,13 @@ class LocalLlm(LiteLlm):
             raise
         finally:
             ended_at = time.perf_counter()
+            step.end(
+                StepStatus(status),
+                error_type,
+                waited_s=(started_at or ended_at) - begun_at,
+                prompt_tokens=prompt_tokens,
+                output_tokens=output_tokens,
+            )
             if self._budget and started_at:
                 self._budget.spent(ended_at - started_at)
             record_call(

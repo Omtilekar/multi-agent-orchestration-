@@ -1039,6 +1039,8 @@ dependencies = [
     { name = "google-adk" },
     { name = "litellm" },
     { name = "mcp" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-sdk" },
     { name = "pydantic" },
 ]
 
@@ -1057,6 +1059,8 @@ requires-dist = [
     { name = "google-adk", specifier = "==2.17.1" },
     { name = "litellm", specifier = ">=1.114" },
     { name = "mcp", specifier = ">=2.4,<3" },
+    { name = "opentelemetry-api", specifier = ">=1.40,<2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.40,<2" },
     { name = "pydantic", specifier = ">=2.10" },
 ]
 

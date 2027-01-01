@@ -23,6 +23,7 @@ from harness.api.dashboard.layout import (
     status_with_error,
     took,
 )
+from harness.core.traces import Trace, build_trace, tasks_by_span
 from harness.schemas import (
     CallEntry,
     CallKind,
@@ -31,6 +32,9 @@ from harness.schemas import (
     HistoryPage,
     RunStatus,
     RunSummary,
+    SpanRecord,
+    StepKind,
+    StepStatus,
     Task,
     TaskStatus,
 )
@@ -38,6 +42,8 @@ from harness.storage.history import UNFINISHED_AFTER
 
 MAX_WORDS_CHARS = 200
 MAX_LISTED_GOAL = 200
+MAX_STEPS = 300
+MAX_DEPTH = 5
 NO_GOAL = "No task, only calls"
 PERIODS = {"1": "Last 24 hours", "7": "Last 7 days", "30": "Last 30 days", "all": "All"}
 DEFAULT_PERIOD = "7"
@@ -117,6 +123,7 @@ def run_page(
     tasks: Sequence[Task],
     calls: Sequence[CallEntry],
     flags: Sequence[FlagEntry],
+    spans: Sequence[SpanRecord] = (),
 ) -> str:
     """Reloads by itself while the run is going on."""
     running = run.status is RunStatus.RUNNING
@@ -164,7 +171,9 @@ def run_page(
     ]
     if flags:
         content += [element("h2", "What the critic flagged"), _flag_table(flags)]
-    if tasks:
+    if trace := build_trace(spans):
+        content += _trace(shell, run, trace, tasks_by_span(tasks, spans))
+    elif tasks:  # a run from before there were traces, or one that has just begun
         content += [
             element("h2", "Step by step"),
             element("ol", *_steps(run, tasks), class_="steps"),
@@ -235,6 +244,107 @@ def _steps(run: RunSummary, tasks: Sequence[Task]) -> Iterable[Markup]:
             status_with_error(RunStatus.UNFINISHED if old else task.status, task.error_type),
             element("span", seconds or "-", class_="number"),
         )
+
+
+def _trace(shell: Shell, run: RunSummary, trace: Trace, tasks: dict[str, Task]) -> list[Child]:
+    parts = [
+        ("model", "Model at work", trace.model_s),
+        ("wait", "Waiting for the model", trace.waited_s),
+        ("tool", "Tools", trace.tool_s),
+        ("rest", "Everything else", trace.other_s),
+    ]
+    rows: list[Row] = []
+    for shown in trace.steps[:MAX_STEPS]:
+        span = shown.span
+        start = (span.started_at - trace.started_at).total_seconds()
+        task = tasks.get(span.span_id)
+        goal = task.goal if task and task.goal != run.goal else None
+        name = {
+            StepKind.AGENT: agent_name(span.name),
+            StepKind.TURN: f"Turn {span.name}",
+        }.get(span.kind, span.name)
+        fine = span.status is StepStatus.OK
+        rows.append(
+            (
+                element(
+                    "div",
+                    element("b", name) if span.kind is StepKind.AGENT else name,
+                    element("small", _short(goal)) if goal else None,
+                    None if fine else status_with_error(span.status, span.error_type),
+                    class_=f"depth-{min(shown.depth, MAX_DEPTH)}",
+                ),
+                pictures.step_bar(span, start, trace.seconds),
+                took(start),
+                took(span.seconds),
+                _number(span.prompt_tokens),
+                _number(span.output_tokens),
+            )
+        )
+    left = len(trace.steps) - MAX_STEPS
+    agents: list[Row] = [
+        (
+            agent_name(sums.agent) if sums.agent else "No agent",
+            str(sums.model_calls),
+            took(sums.model_s),
+            f"{sums.prompt_tokens:,}",
+            f"{sums.output_tokens:,}",
+            str(sums.tool_calls),
+            took(sums.tool_s),
+        )
+        for sums in trace.agents
+    ]
+    return [
+        element("h2", "Where the time went"),
+        element("div", pictures.shares([(kind, s) for kind, _, s in parts]), class_="shares"),
+        element(
+            "p",
+            *(
+                element("span", f"{name}: {took(seconds)}", class_=f"key {kind}")
+                for kind, name, seconds in parts
+            ),
+            class_="legend",
+        ),
+        element(
+            "div",
+            element("h2", "Step by step"),
+            element(
+                "a",
+                "Save as an OpenTelemetry file",
+                href=f"{run_url(shell, run.run_id)}/trace.json",
+            ),
+            class_="title",
+        ),
+        element(
+            "p",
+            "An agent has another turn when its draft was sent back, or when its work has several parts.",
+            class_="lead",
+        ),
+        element(
+            "div",
+            table(["Step", "When", "#Start", "#Took", "#Tokens in", "#Tokens out"], rows),
+            class_="trace",
+        ),
+        element("p", f"And {count(left, 'more step')}. The file has all of them.")
+        if left > 0
+        else None,
+        element("h2", "By agent"),
+        table(
+            [
+                "Agent",
+                "#Model calls",
+                "#Model time",
+                "#Tokens in",
+                "#Tokens out",
+                "#Tool calls",
+                "#Tool time",
+            ],
+            agents,
+        ),
+    ]
+
+
+def _number(value: int | None) -> str:
+    return "" if value is None else f"{value:,}"
 
 
 def _call_table(calls: Iterable[CallEntry], links: Shell | None = None) -> Markup:

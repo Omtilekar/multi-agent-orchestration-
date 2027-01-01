@@ -19,8 +19,9 @@ from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
 from harness.core.errors import ToolError
+from harness.core.tracing import Step, begin, step
 from harness.llm import current_run_id
-from harness.schemas import CriticFlag, ToolCallRecord, ToolCallStatus
+from harness.schemas import CriticFlag, StepKind, StepStatus, ToolCallRecord, ToolCallStatus
 from harness.storage import AuditRepository
 
 logger = logging.getLogger(__name__)
@@ -46,12 +47,14 @@ class AuditPlugin(BasePlugin):
         super().__init__(name="audit")
         self._audit = audit
         # ADK passes the same context object to the callbacks of one call.
-        self._started: WeakKeyDictionary[ToolContext, float] = WeakKeyDictionary()
+        self._started: WeakKeyDictionary[ToolContext, tuple[float, Step]] = WeakKeyDictionary()
 
     async def before_tool_callback(
         self, *, tool: BaseTool, tool_args: dict[str, Any], tool_context: ToolContext
     ) -> None:
-        self._started[tool_context] = time.perf_counter()
+        name, agent = _name(tool), tool_context.agent_name
+        trace = begin(self._audit, current_run_id(), StepKind.TOOL, name, agent)
+        self._started[tool_context] = time.perf_counter(), trace
 
     async def after_tool_callback(
         self,
@@ -95,22 +98,28 @@ class AuditPlugin(BasePlugin):
         result_sha256: str | None = None,
         error_type: str | None = None,
     ) -> None:
-        started_at = self._started.pop(tool_context, None)
-        if started_at is None:  # already recorded as an error that another callback then handled
+        started = self._started.pop(tool_context, None)
+        if started is None:  # already recorded as an error that another callback then handled
             return
-        # ADK stands in a plain BaseTool for a tool that does not exist.
-        name = UNKNOWN_TOOL if type(tool) is BaseTool else tool.name
+        started_at, trace = started
+        seconds = time.perf_counter() - started_at
+        trace.end(StepStatus(status), error_type)
         args = tool_args if isinstance(tool, FunctionTool) else _OMITTED
         _save(
             self._audit,
             tool_context.agent_name,
-            name,
+            _name(tool),
             args,
             status,
-            time.perf_counter() - started_at,
+            seconds,
             result_sha256=result_sha256,
             error_type=error_type,
         )
+
+
+def _name(tool: BaseTool) -> str:
+    """ADK stands in a plain BaseTool for a tool that does not exist."""
+    return UNKNOWN_TOOL if type(tool) is BaseTool else tool.name
 
 
 async def audited_call[Result: BaseModel](
@@ -123,7 +132,8 @@ async def audited_call[Result: BaseModel](
     name = getattr(tool, "__name__", "tool")
     started_at = time.perf_counter()
     try:
-        result = await tool(**args)
+        with step(audit, current_run_id(), StepKind.TOOL, name, agent):
+            result = await tool(**args)
     except asyncio.CancelledError:
         _save(audit, agent, name, args, ToolCallStatus.CANCELLED, time.perf_counter() - started_at)
         raise

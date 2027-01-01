@@ -17,7 +17,15 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pydantic import BaseModel
 
-from harness.schemas import Article, HeadlineList, ToolCallRecord, ToolCallStatus
+from harness.core.tracing import begin
+from harness.schemas import (
+    Article,
+    HeadlineList,
+    StepKind,
+    StepStatus,
+    ToolCallRecord,
+    ToolCallStatus,
+)
 from harness.storage import AuditRepository
 
 logger = logging.getLogger(__name__)
@@ -45,6 +53,7 @@ class NewsClient:
         return await self._call("read_article", {"article_id": article_id}, Article)
 
     async def _call[T: BaseModel](self, tool: str, args: dict[str, str], kind: type[T]) -> T:
+        trace = begin(self._audit, self._run_id, StepKind.TOOL, tool, AGENT_NAME)
         started = time.perf_counter()
         status, error_type, digest = ToolCallStatus.ERROR, None, None
         try:
@@ -62,6 +71,7 @@ class NewsClient:
         except Exception as error:
             error_type = type(error).__name__
         finally:
+            trace.end(StepStatus(status), error_type)
             self._record(
                 ToolCallRecord(
                     run_id=self._run_id,

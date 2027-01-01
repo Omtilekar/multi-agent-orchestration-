@@ -113,6 +113,7 @@ from harness.schemas.slack import (
 from harness.schemas.task import MAX_GOAL_CHARS, Task, TaskStatus
 from harness.schemas.technical import CONTEXT_CHOICES, TechnicalSettings
 from harness.schemas.tool_call import ToolCallRecord, ToolCallStatus
+from harness.schemas.trace import SpanRecord, StepFacts, StepKind, StepStatus
 
 __all__ = [
     "CONTEXT_CHOICES",
@@ -204,7 +205,11 @@ __all__ = [
     "SlackSearchResult",
     "SlackSource",
     "SortedNotes",
+    "SpanRecord",
     "Specialist",
+    "StepFacts",
+    "StepKind",
+    "StepStatus",
     "SummaryReport",
     "Task",
     "TaskStatus",

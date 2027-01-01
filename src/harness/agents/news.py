@@ -25,7 +25,8 @@ from harness.core.answers import LINKS_NOTE, without_links
 from harness.core.audit import AuditPlugin, save_critic_flag
 from harness.core.injection import gives_orders_to_an_ai
 from harness.core.task_board import TaskBoard
-from harness.llm import LlmSettings, LocalLlm, ModelCallError, run_context
+from harness.core.tracing import step, turn
+from harness.llm import LlmSettings, LocalLlm, ModelCallError, current_run_id, run_context
 from harness.schemas import (
     MAX_GOAL_CHARS,
     Article,
@@ -36,6 +37,8 @@ from harness.schemas import (
     NewsChoice,
     NewsReport,
     NewsSummary,
+    StepKind,
+    StepStatus,
     TaskStatus,
 )
 from harness.storage import AuditRepository
@@ -100,8 +103,10 @@ async def summarize_article(
     task = board.add(run_id, AGENT_NAME, f"Summarize: {article.headline.title}"[:MAX_GOAL_CHARS])
     board.start(task.id)
     try:
-        with run_context(run_id):
+        with run_context(run_id), step(audit, run_id, StepKind.AGENT, AGENT_NAME) as trace:
             result = await _summarize(article, settings, audit)
+            partial = result.cut or result.maybe_partial
+            trace.end(StepStatus.PARTIAL if partial else StepStatus.OK)
     except asyncio.CancelledError:
         board.finish(task.id, TaskStatus.CANCELLED)
         raise
@@ -115,7 +120,6 @@ async def summarize_article(
     ):
         if note in result.notes:
             save_critic_flag(audit, CriticFlag(run_id=run_id, kind=kind, detail=note))
-    partial = result.cut or result.maybe_partial
     board.finish(task.id, TaskStatus.PARTIAL if partial else TaskStatus.DONE)
     return result
 
@@ -226,7 +230,8 @@ async def _summarize(
     try:
         for _ in range(MAX_ATTEMPTS):
             try:
-                answer = FENCE.sub("", await _ask(runner, prompt + problem))
+                with turn(audit, current_run_id(), AGENT_NAME):
+                    answer = FENCE.sub("", await _ask(runner, prompt + problem))
                 report = NewsReport.model_validate_json(answer)
             except ValidationError:
                 problem = "\n\n(Your last answer was not valid. Keep it shorter.)"
