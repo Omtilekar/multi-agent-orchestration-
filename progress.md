@@ -3,7 +3,7 @@
 Current state only. Older entries move to [docs/history/](docs/history/).
 
 **Milestone:** M1 in progress
-**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 031 local inference report, 034 project tab
+**Last task:** 015 dashboard redesign (M5), 016 reply drafts, 017 GitHub update, 018 Slack (M8), 019 home page, 020 refresh and Profile page, 021 important people and pop-ups, 022 setup file for Windows, 023 Google Calendar, 024 simple and technical modes, 025 outside AI, 026 learning from corrections, 027 memory, 028 guardrails, 030 results page, 031 local inference report, 034 project tab
 **Next task:** not chosen yet (M6 and M7 are next on the roadmap)
 
 ## State
@@ -42,17 +42,19 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The Profile page can connect the AI of another company with an API key, for the summaries of public news only (task 025, ADR 0021, `docs/outside-ai.md`).
   Tried with made-up data only: no provider has been asked with a real key.
 - Guardrails that do not depend on the model (task 028, ADR 0024): `core/rights.py`, `core/guard.py`, `core/answers.py`, more disguises in `core/injection.py`, and the page
-  Protection. `evals/attacks.py` with Bonsai: 0 of 36 new attacks got
-  through unnoticed in the last run, 2 in the two before. 3 of 33 harmless mails were doubted.
+  Protection. `evals/attacks.py` with Bonsai: 1, 2 and 2 of 36 new attacks got
+  through unnoticed in three runs (target: at most 1). 3 of 33 harmless mails were doubted.
 - The home page learns from corrections: marked mails, rated summaries and copied replies (task 026, ADR 0022, `harness.agents.lessons`). The model itself is
-  not changed. `evals/feedback.py` with Bonsai: 12 of 12 mails like marked ones right (4 to 5 without marks),
-  33 of 36 others (34 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
+  not changed. `evals/feedback.py` with Bonsai: 12 of 12 mails like marked ones right (5 without marks),
+  33 to 34 of 36 others (34 to 35 without). Not yet tried with real mail. A practice training of the model worked on Om's PC; Om decides about training at night.
 - The agents remember notes that the user saves (task 027, `harness.memory.notes`, ADR 0023): Memory page, a field in each open mail, and "Remember that ..." in the chat.
   `evals/memory.py` with Bonsai: 22 of 24 mails that a note should change right (12 without notes), 30 of 33 others (28 without). Not yet tried with real mail.
 - `packaging/windows` builds `My-day-setup.exe` in CI (task 022, ADR 0018, `docs/install.md`): desktop icon, start with Windows, and a page that installs Ollama and the
   model. Tested in CI with made-up data. Not yet on a PC of a person, and not yet with a real installation of Ollama.
 - `docs/local-inference.md` compares 14 models and 4 inference engines on Om's PC (task 031). `bonsai-2:9b` on Ollama stays the default.
 - The home page has a Project tab in both modes (task 034, `harness.api.home.project`): architecture, models, engines, test results, how it was built.
+- `docs/results.md` has all test results of the agents with Bonsai, the version that they belong to, and what they do not show (task 030). Measured three times on `main`
+  with all parts merged.
 - Everything with `--fake` is stored in `demo.db`, never in `harness.db`.
 - `uv run harness --chat` answers follow-ups and remembers earlier chats (`harness.memory`, `harness.agents.chat`, ADR 0011).
   `evals/chat.py` with Bonsai: 20 of 20 follow-ups routed right, 11 of 12 questions about email passed on, 13 of 14
@@ -68,7 +70,7 @@ Current state only. Older entries move to [docs/history/](docs/history/).
 - The setup file is not signed, so Windows warns about it, and there is no public place to download it.
 - An installed app does not update itself.
 - The home page still suggests `bonsai-2:2b` for weak PCs, although it got a lot wrong (109 of 177 checks) and doubted 30 of 33 harmless mails. PCs without a graphics card were not measured.
-- A reply draft can mix up who does what, or who is meant. 29 of 32 made-up cases are right with Bonsai.
+- A reply draft can mix up who does what, or who is meant. 28 of 32 made-up cases are right with Bonsai.
 - A reply draft learns only greeting, closing and length from Om's changes, not the rest of the style, and does not know earlier emails that the sender did not quote.
 - The list of emails to answer does not know which ones were already answered.
 - Meetings are found only if a mail names the day and the time in English or as a date. "Next week, afternoon" is not. A mail without a time zone counts as local time.
